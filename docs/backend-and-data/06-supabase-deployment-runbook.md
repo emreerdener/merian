@@ -15,6 +15,26 @@ protective-pause latency. Publication, hosted validation and the exact
 restart/protection approval remain required. No site promotion or TestFlight
 operation is included.
 
+### Monitor installation and production scope
+
+Installing the observer must not implicitly run database migration, ACL,
+secret-synchronization or activation steps. The production scope detector
+excludes only the observer module tree, its contract test, the workflow security
+test, the cleanup worker README, and the detector plus its regression tests.
+These are operational controls, tests and documentation; they are not deployed
+Edge or database inputs. Observer workflows and canonical documentation are
+already outside the production path list.
+
+All other Supabase paths retain the existing production selection rule. In
+particular, migrations, Edge runtime and shared dependencies, configuration,
+ordinary operational scripts, and the deployment workflow still select
+production execution. The detector checks the complete undeployed source range:
+a monitor-only commit cannot hide an earlier undeployed backend change, and a
+mixed monitor/runtime range still deploys. Manual deployment remains an explicit
+full selection. Source validation, environment protections, exact restart and
+protective-pause authority remain unchanged; a no-deployment result is not
+permission to restart cleanup.
+
 ## November 24 proposed beta source-hold clearance
 
 The local release-candidate proposal sets the History integration source hold

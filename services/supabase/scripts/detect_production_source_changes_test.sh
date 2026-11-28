@@ -57,6 +57,60 @@ expect_scope true
 export DEPLOY_BASE_SHA="$backend_sha"
 expect_scope false
 
+# Monitor installation, its security contract and detector are control-plane
+# source only. Check each exemption independently from a known deployed base.
+for control_path in \
+  services/supabase/scripts/private_evidence_observation/hosted.py \
+  services/supabase/scripts/private_evidence_observation/protect.sql \
+  services/supabase/scripts/private_evidence_observation/nested/test_fixture.py \
+  services/supabase/scripts/private_evidence_observation_contract_test.ts \
+  services/supabase/functions/_tests/workflowSecurity.test.ts \
+  services/supabase/functions/erase-observation-evidence/README.md \
+  services/supabase/scripts/detect_production_source_changes.sh \
+  services/supabase/scripts/detect_production_source_changes_test.sh; do
+  export DEPLOY_BASE_SHA="$(git rev-parse HEAD)"
+  mkdir -p "$(dirname "$control_path")"
+  printf 'control only\n' > "$control_path"
+  git add "$control_path"
+  git commit -qm control-only
+  expect_scope false
+  # Mixing any exempt control with a runtime change still selects deployment.
+  printf 'runtime\n' >> services/supabase/functions/example.ts
+  git add services/supabase/functions/example.ts
+  git commit -qm control-plus-runtime
+  expect_scope true
+done
+
+# Near-matches, ordinary scripts, schema, dependency and activation inputs are
+# still deployment inputs. Renames out of runtime remain covered below.
+for backend_path in \
+  services/supabase/scripts/private_evidence_observation_other/hosted.py \
+  services/supabase/scripts/private_evidence_observation_contract.ts \
+  services/supabase/scripts/enforce_privileged_function_acl.sql \
+  services/supabase/functions/erase-observation-evidence/index.ts \
+  services/supabase/functions/_shared/runtime.ts \
+  services/supabase/functions/deno.lock \
+  services/supabase/config.toml \
+  services/supabase/migrations/20990101000000_example.sql \
+  .github/workflows/deploy.yml; do
+  export DEPLOY_BASE_SHA="$(git rev-parse HEAD)"
+  mkdir -p "$(dirname "$backend_path")"
+  printf 'backend input\n' > "$backend_path"
+  git add "$backend_path"
+  git commit -qm required-backend-input
+  expect_scope true
+done
+
+# An undeployed backend change is not hidden by a later monitor-only commit.
+export DEPLOY_BASE_SHA="$(git rev-parse HEAD)"
+printf 'backend pending\n' >> services/supabase/functions/example.ts
+git add services/supabase/functions/example.ts
+git commit -qm pending-backend
+printf 'monitor later\n' >> services/supabase/scripts/private_evidence_observation/hosted.py
+git add services/supabase/scripts/private_evidence_observation/hosted.py
+git commit -qm monitor-after-backend
+expect_scope true
+
 # More than GitHub's path-filter window, including a nested security owner.
 export DEPLOY_BASE_SHA="$(git rev-parse HEAD)"
 for ((i=0; i<305; i++)); do printf 'doc\n' > "docs/$i.md"; done
