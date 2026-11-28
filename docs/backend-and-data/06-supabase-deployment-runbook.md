@@ -15,6 +15,18 @@ protective-pause latency. Publication, hosted validation and the exact
 restart/protection approval remain required. No site promotion or TestFlight
 operation is included.
 
+A recovery successor must bind the completed predecessor observation, guardian
+and immutable artifacts. The reviewed private attempt/result and no-effect
+readback remain separately bound by the local restart operator; checked-in
+hashes are attestations, not independent proof of their contents. The first
+successor dispatch owns that generation across source SHAs, preventing a
+documentation-only commit from creating retry authority. Complete all remote
+identity and approval reads before the final drain, within the original
+nonadvancing 90-second deadline. No remote read may follow a positive final
+drain before the single reserved SQL send. Preserve the transaction-time guard,
+the original cutoff, and consumed-attempt evidence when transient activity
+rejects execution; do not classify an uncertain worker as drained or retry it.
+
 ### Monitor installation and production scope
 
 Installing the observer must not implicitly run database migration, ACL,

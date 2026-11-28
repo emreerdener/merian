@@ -118,6 +118,58 @@ def verify_source(identity, github, request=json_request):
         first_dispatch(identity,listing)
 
 
+def verify_predecessor(identity, github, request=json_request, *, record=None):
+    """Bind one successor to retained, terminal, unchanged predecessor artifacts.
+
+    The checked-in record attests the reviewed artifact contents/private hashes;
+    live metadata verifies their immutable identity, not a new human approval.
+    """
+    record = record or json.loads((HERE/'recovery-predecessor.json').read_text())
+    need(record['schema']==1 and record['generation']==1 and record['target']==TARGET
+         and record['attempt']==1 and type(record['run']) is int
+         and record['run']<identity['run'] and record['source']!=identity['source']
+         and re.fullmatch('[0-9a-f]{40}',record['source']) is not None,
+         'predecessor_identity')
+    need(record['failure']=='restart_wait_expired' and record['guardian_action']=='none'
+         and record['guardian_reason']=='already_paused_unqualified', 'predecessor_disposition')
+    run = request(GITHUB+'/actions/runs/'+str(record['run']),github)
+    need(run['head_sha']==record['source'] and run['head_branch']=='main'
+         and run['path']==WORKFLOW and run['event']=='workflow_dispatch'
+         and run['run_attempt']==1 and run['status']=='completed'
+         and run['conclusion']=='failure','predecessor_not_terminal')
+    jobs = request(GITHUB+'/actions/runs/'+str(record['run'])+'/jobs?per_page=100',github)
+    need(jobs['total_count']==len(jobs['jobs'])==2
+         and {j['name']:j['conclusion'] for j in jobs['jobs']}=={'observe':'failure','guardian':'success'}
+         and all(j['status']=='completed' and j['run_id']==record['run'] for j in jobs['jobs']),
+         'predecessor_guardian_not_terminal')
+    listing=request(GITHUB+'/actions/runs/'+str(record['run'])+'/artifacts?per_page=100',github)
+    need(listing['total_count']==len(listing['artifacts'])==len(record['artifacts'])==3,
+         'predecessor_artifact_inventory')
+    actual=sorted(listing['artifacts'],key=lambda a:a['id'])
+    for a,e in zip(actual,record['artifacts']):
+        need({k:a[k] for k in ('id','name','digest','size_in_bytes')}==e
+             and a['expired'] is False and 0<a['size_in_bytes']<=1048576,
+             'predecessor_artifact_changed')
+        wr=a['workflow_run']
+        need(wr['id']==record['run'] and wr['head_sha']==record['source']
+             and wr['head_branch']=='main'
+             and wr['repository_id']==wr['head_repository_id']==1174814681,
+             'predecessor_artifact_origin')
+    # One successor across sources: a documentation change cannot mint retries.
+    runs=request(GITHUB+'/actions/workflows/private-evidence-recovery-observation.yml/runs?event=workflow_dispatch&per_page=100',github)
+    need(type(runs['total_count']) is int and runs['total_count']==len(runs['workflow_runs'])<=100
+         and all(x['path']==WORKFLOW and x['event']=='workflow_dispatch' for x in runs['workflow_runs']),
+         'successor_inventory')
+    successors=[x for x in runs['workflow_runs'] if x['id']>record['run']]
+    if identity['mode']=='readiness':
+        need(not successors,'successor_already_dispatched')
+    else:
+        need(successors and min(x['id'] for x in successors)==identity['run'],
+             'successor_already_dispatched')
+    return {'generation':1,'run':record['run'],'source':record['source'],
+            'record_sha256':digest(json.dumps(record,sort_keys=True).encode())}
+
+
 def verify_runtime(token, github, request=json_request):
     # Observer SHA is deliberately distinct from the deployed application's SHA.
     deployment = request(GITHUB + '/actions/runs/' + str(CONTRACT['deployment_run']), github)
@@ -200,6 +252,7 @@ def require_start_slot(state, identity):
 
 def prepare(directory, identity, token, github):
     verify_source(identity, github)
+    predecessor=verify_predecessor(identity, github)
     verify_runtime(token, github)
     guard = protocol.Continuity()
     trace = []
@@ -213,7 +266,8 @@ def prepare(directory, identity, token, github):
               'purpose':'observe separately authorized restart; no restart authority',
               'deployed_source':CONTRACT['deployed_source'], 'baseline':initial,
               'sources':source_manifest(), 'runtime_contract_sha256':digest((HERE/'runtime-contract.json').read_bytes()),
-              'duration_seconds':14400, 'start_wait_seconds':900}
+              'duration_seconds':14400, 'start_wait_seconds':900,
+              'predecessor':predecessor}
     save(directory, 'intent.json', intent)
     print(json.dumps({'status':'ready_while_paused','source':identity['source'],'run':identity['run']}), flush=True)
 

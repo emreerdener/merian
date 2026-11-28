@@ -54,6 +54,25 @@ Mac packet remains blocked and must not be enabled or reused.
 
 ## One execution and two owners
 
+The reviewed successor generation binds `recovery-predecessor.json` before
+readiness. It requires the earlier observation and guardian to be terminal and
+verifies the retained artifact IDs, digests, repository and source identities.
+The record's private attempt hashes and descriptions are reviewed attestations;
+the local restart packet must additionally verify those original files. A
+different commit alone cannot create another attempt: the first successor
+dispatch after the bound predecessor owns this generation across source SHAs.
+Neither this record nor a successful readiness check grants restart authority.
+
+The restart operator must finish remote source, runtime, observer, artifact and
+approval checks before its final positive-drain wait. Those reads consume the
+same nonadvancing 90-second checkpoint. After a positive drain, only local
+rendering, source/approval verification and durable reservation may precede the
+single SQL send; check the deadline again before reservation and transport. Do
+not reset the budget or change the SQL's transaction-time drain predicates. This
+reduces the stale-read interval; it does not guarantee success if database
+activity changes between the final read and SQL execution. A rejected or
+ambiguous attempt remains consumed and must never be replayed.
+
 1. Resolve any held request under its separately approved recovery packet while
    cleanup remains paused. The read-only readiness check may inspect a held
    pair, but observation preparation refuses one; reconciliation must finish

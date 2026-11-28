@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "generation": 1,
+  "target": "qlarqavoqhkuwzmevrmf",
+  "source": "48c06f1555497ebdae545a0adff58407adab763a",
+  "run": 46198465457,
+  "attempt": 1,
+  "failure": "restart_wait_expired",
+  "guardian_action": "none",
+  "guardian_reason": "already_paused_unqualified",
+  "artifacts": [
+    {
+      "id": 15284721478,
+      "name": "cleanup-observation-intent-46198465457-attempt-1",
+      "digest": "sha256:d4826e5a8850dee79503cbf196fe9aae64c3e2a42cde808e6362538583543b94",
+      "size_in_bytes": 1883
+    },
+    {
+      "id": 15285665455,
+      "name": "cleanup-observation-result-46198465457-attempt-1",
+      "digest": "sha256:aad358d5ca2799bebafccda5a51a7ca9f48049ab9919ed5845665bd00e142034",
+      "size_in_bytes": 5134
+    },
+    {
+      "id": 15285675363,
+      "name": "cleanup-guardian-46198465457-attempt-1",
+      "digest": "sha256:2732cca0daffc9112f2a996e34ea10a6ae4ecdb5247a002aad36b362b4181cf1",
+      "size_in_bytes": 632
+    }
+  ],
+  "reviewed_local_evidence": {
+    "restart.sql": "c41dd0a3d3a4676f604992d839077adfebd8a824999a87d68ef29e4dba0a6e96",
+    "restart-may-have-sent.json": "99bc05cf7694e7719dc8f56369d10a2405743bb0b9ea6f83e2b0537b3f8d4f4b",
+    "restart-result.json": "4881e4bb8d69c5ff8611edee5e42286517c614c8c27486058a3feac1c6016734",
+    "after-attempt-readback.json": "91b2da111012375e3e5b112c0a673cc3bb9506af6ae724615f262a09fc55e517",
+    "restart-rejection-diagnosis.json": "03c3ec7fb5f008dc943bfd4c43a23f05b70e719672ffe16622f657b04842fd4f"
+  },
+  "authority": "Predecessor evidence only; no restart or protection authorization. Private evidence hashes are reviewed attestations, not independently authenticated by hosted verification."
+}
