@@ -1,0 +1,1 @@
+SELECT current_setting('transaction_read_only')='on' AS read_only,(SELECT count(*) FROM supabase_migrations.schema_migrations) AS migration_count,(SELECT md5(string_agg(version,',' ORDER BY version)) FROM supabase_migrations.schema_migrations) AS versions_md5;

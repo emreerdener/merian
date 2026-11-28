@@ -1,0 +1,16 @@
+{
+  "origin": "Reviewed local restart-after-suspension-20261128 preparation; no previous mutation or approval markers copied",
+  "unchanged_components": {
+    "receipt.py": "c05a2856190a3d92c1448d04532dd9bc739e91651d3ca13aba734fecc3506510",
+    "observation_protocol.py": "ddfe158d2657b9b581601988b0ab5ab8070c9ab3b7b22355073e5b6e262ab045",
+    "observation_state.sql": "b16c22e19140c5b389608922d7059e6a73d3f53a9d93f2381e0a147c6867cfd2"
+  },
+  "deployed_source": "80fc0e58edaeaa1b51d355f52a9753c751685db9",
+  "purpose": "portable hosted observer; does not clear or restart cleanup",
+  "adapted_components": {
+    "observation_reads.py": {
+      "original_sha256": "0d3513f08daf0e39fa466a18883ac944c763325d273450e9cef81cb8a21a3a6b",
+      "change": "Adds one hash-pinned read-only migration inventory query; original state/receipt transport and retry bounds unchanged."
+    }
+  }
+}

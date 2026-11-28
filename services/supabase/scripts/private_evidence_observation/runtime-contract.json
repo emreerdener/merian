@@ -1,0 +1,173 @@
+{
+  "schema": 1,
+  "target": "qlarqavoqhkuwzmevrmf",
+  "deployed_source": "80fc0e58edaeaa1b51d355f52a9753c751685db9",
+  "deployment_run": 46109835014,
+  "function": {
+    "slug": "erase-observation-evidence",
+    "version": 57,
+    "status": "ACTIVE",
+    "verify_jwt": false
+  },
+  "bundle": {
+    "bytes": 41952918,
+    "returned_eszip_sha256": "ab563afb9fb132d6372f5a3c026b0b23e4441332e28037c0e2f03991045165d9"
+  },
+  "catalog": {
+    "internal.dispatch_observation_evidence_erasure()": {
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\"",
+        "statement_timeout=5s"
+      ],
+      "volatility": "v",
+      "anon_execute": false,
+      "public_execute": false,
+      "service_execute": false,
+      "security_definer": false,
+      "authenticated_execute": false,
+      "body_md5": "2c79832a6798a40b3cca321403a02fb7",
+      "body_sha256": "dea5b41cb844e199a49bc7e882c2d6b8f1e8a7fbcf83e171e03e1d9d595e1bda"
+    },
+    "public.get_observation_evidence_erasure_health()": {
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\"",
+        "statement_timeout=5s"
+      ],
+      "volatility": "s",
+      "anon_execute": false,
+      "public_execute": false,
+      "service_execute": true,
+      "security_definer": true,
+      "authenticated_execute": false,
+      "body_md5": "40591fa393d8adf0553be3e62a6cf550",
+      "body_sha256": "32c199cf270cb34b01606b32d5feba69bf123b98c5a778a3085322c22c99cfb9"
+    },
+    "internal.require_observation_evidence_dispatch(uuid)": {
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "volatility": "v",
+      "anon_execute": false,
+      "public_execute": false,
+      "service_execute": false,
+      "security_definer": true,
+      "authenticated_execute": false,
+      "body_md5": "ca32a81aa84dd7c377205d379f0539b0",
+      "body_sha256": "efb05c958300989818115f204dc16d9845fb584d67574e1296403ce62baef6a5"
+    },
+    "internal.valid_composition_evidence_worker_counts(jsonb)": {
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "volatility": "i",
+      "anon_execute": false,
+      "public_execute": false,
+      "service_execute": false,
+      "security_definer": false,
+      "authenticated_execute": false,
+      "body_md5": "5170590eaf8d093c678caea1d43865ce",
+      "body_sha256": "03f3216c02d038b4a31653b4c66fa1332bfca713277fc991b84f116fec5ee0fc"
+    },
+    "public.claim_private_evidence_erasure_v4_for_dispatch(uuid)": {
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\"",
+        "statement_timeout=10s"
+      ],
+      "volatility": "v",
+      "anon_execute": false,
+      "public_execute": false,
+      "service_execute": true,
+      "security_definer": true,
+      "authenticated_execute": false,
+      "body_md5": "8ddd87bcf8fd59e0e8589f775cfb6d9d",
+      "body_sha256": "b472974f883c83977f024bbe89f641b3959d1230c006d31bf000dfb14861f9ba"
+    },
+    "public.retire_expired_observation_evidence_for_dispatch(uuid)": {
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\"",
+        "statement_timeout=10s"
+      ],
+      "volatility": "v",
+      "anon_execute": false,
+      "public_execute": false,
+      "service_execute": true,
+      "security_definer": true,
+      "authenticated_execute": false,
+      "body_md5": "f09d57306cf02a0344c13e4135cdc705",
+      "body_sha256": "e6336703cb5a0322adc66a132a8ebb6b32c07a024edc7c11f0ca8d449cf85fe9"
+    },
+    "internal.valid_observation_evidence_worker_receipt(jsonb,uuid)": {
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\""
+      ],
+      "volatility": "i",
+      "anon_execute": false,
+      "public_execute": false,
+      "service_execute": false,
+      "security_definer": false,
+      "authenticated_execute": false,
+      "body_md5": "2b766ff2ab3aa509be0d85237cd75282",
+      "body_sha256": "2620d8623687ea4bebd62fd4bd812a7b633e3736e5dca2906e97ec5a0dc2cb72"
+    },
+    "public.retire_expired_observation_video_evidence_for_dispatch(uuid)": {
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\"",
+        "statement_timeout=10s"
+      ],
+      "volatility": "v",
+      "anon_execute": false,
+      "public_execute": false,
+      "service_execute": true,
+      "security_definer": true,
+      "authenticated_execute": false,
+      "body_md5": "678fdd55a6a544f79dd42c8619ce9519",
+      "body_sha256": "703075ffdac2e40a13c167e62018c5cd6ce172fbaa225cfac1ba64191fb14eb8"
+    },
+    "public.finish_private_evidence_erasure_v4(text,uuid,uuid,text,boolean)": {
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\"",
+        "statement_timeout=10s"
+      ],
+      "volatility": "v",
+      "anon_execute": false,
+      "public_execute": false,
+      "service_execute": true,
+      "security_definer": true,
+      "authenticated_execute": false,
+      "body_md5": "9a5c61bd3ad7f4e1fda093e9abc0a635",
+      "body_sha256": "82547d849994eb21a3f3f311d18336fb4c133e38eb0d44f316eb857399ce5831"
+    },
+    "public.retire_expired_observation_composition_evidence_for_dispatch(uuid)": {
+      "owner": "postgres",
+      "config": [
+        "search_path=\"\"",
+        "statement_timeout=10s"
+      ],
+      "volatility": "v",
+      "anon_execute": false,
+      "public_execute": false,
+      "service_execute": true,
+      "security_definer": true,
+      "authenticated_execute": false,
+      "body_md5": "ff171d51bf3b76ab73103d744cc61aca",
+      "body_sha256": "d1cc8ad059343d589810e63a4749a6833e0c7184617229a0e3d8f38e1ff11191"
+    }
+  },
+  "migration_count": 590,
+  "versions_md5": "a0878aa1f435c65905d9eec137476547",
+  "duration_seconds": 14400,
+  "start_wait_seconds": 900,
+  "heartbeat_seconds": 180,
+  "qualification_seconds": 300,
+  "observation_gap_seconds": 90,
+  "max_clock_divergence_seconds": 2
+}

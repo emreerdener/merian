@@ -1,3 +1,20 @@
+## Prepared hosted recovery observation
+
+The
+[hosted recovery observer](../../scripts/private_evidence_observation/README.md)
+prepares a manual GitHub Production run independent of the developer Mac. It is
+separate from the scheduled aggregate health monitor and does not reconcile,
+clear or restart cleanup. A source-bound first dispatch can observe a separately
+approved restart for four hours; its sole guardian owns one separately
+authorized protective-pause attempt. The restart packet must remove local
+protection and appoint this post-observer job as the sole protection sender; it
+is not a concurrently running watchdog. Missing evidence or runner/platform loss
+is unverified and requires manual recovery; GitHub is not a guaranteed pause
+watchdog. The 90-second bound qualifies observation continuity, not
+protective-pause latency. Publication, hosted validation and the exact
+restart/protection approval remain required. No site promotion or TestFlight
+operation is included.
+
 ## November 20 — typed capture-stage cleanup
 
 The local V4 successor also drains retired capture stages through the existing
