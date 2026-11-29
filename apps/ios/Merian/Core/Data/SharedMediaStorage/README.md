@@ -1,3 +1,15 @@
+## November 28 — existing-directory access under App Sandbox
+
+`SharedMediaStorageFileOwner.openDirectory` validates the lexical path, then
+opens the target once with `O_NOFOLLOW_ANY`. This preserves all-component
+symlink rejection without demanding read access to system ancestor directories.
+It is shared by store-fence acquisition/revalidation and existing native owners;
+descriptor-relative child creation, inode checks and locks are unchanged. See
+the
+[startup contract](../../../../../../docs/backend-and-data/08-startup-store-recovery.md).
+Separate legacy inbox/retirement directory walkers are outside this incident
+change; this does not claim to qualify those paths on a physical device.
+
 ## Current Capture ownership — November 21, 2026
 
 The integrated Capture source supersedes the older candidate-status paragraphs

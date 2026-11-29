@@ -109,10 +109,16 @@ of that coverage.
    Application Support or construct a second configuration during retry.
 2. Retain an exclusive `SharedMediaStoreReadFence` through the synchronous
    bootstrap. First-launch parent creation is descriptor-relative beneath the
-   entitlement-backed App Group root. Recheck parent/control ownership before
-   and after construction and archive/replacement. Legitimate SQLite/WAL/SHM
-   evolution is allowed; this is cooperative writer exclusion, not an
-   adversarial filesystem or private framework-drain guarantee.
+   entitlement-backed App Group root. Opening an existing directory uses one
+   `O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC` call after lexical
+   validation. The kernel rejects symlinks in every path component without
+   requiring independent read opens of system ancestors outside the container
+   grant. Do not fall back to leaf-only `O_NOFOLLOW` or resolve symlinks to
+   admit a rejected path. Child creation remains descriptor-relative and
+   no-follow. Recheck parent/control ownership before and after construction and
+   archive/replacement. Legitimate SQLite/WAL/SHM evolution is allowed; this is
+   cooperative writer exclusion, not an adversarial filesystem or private
+   framework-drain guarantee.
 3. Choose the narrowest startup strategy: no artifacts or current V67 opens
    without a plan; known recent V42 through V66 selects its source-isolated
    forward plan; unknown older state uses the full historical plan. V50 requires
@@ -165,6 +171,11 @@ continuity grant. Activation remains disabled.
 
 Generic current-store startup failures must not move local store files. They
 skip quarantine/rescue and go directly to safe mode.
+
+`StartupStoreFenceTests` covers searchable-but-unreadable ancestors with a
+readable target, all-component symlink rejection, target read denial, exclusive
+ownership, later revalidation/reopen and unchanged synthetic store bytes. This
+filesystem regression does not replace physical-device library-opening proof.
 
 Quarantine and rescue are rollback-protected archive transactions. The operation
 reports success only after every discovered SQLite/WAL/SHM artifact has moved

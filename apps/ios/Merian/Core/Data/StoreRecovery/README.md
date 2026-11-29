@@ -1,3 +1,13 @@
+## November 28 — sandbox-compatible startup directory opening
+
+The shared directory opener uses kernel-enforced `O_NOFOLLOW_ANY` for the full
+path. It opens the intended container directory without separately requesting
+read access to system ancestors. Descriptor-relative child creation, exclusive
+fencing and parent/control identity revalidation remain unchanged. The
+[startup recovery contract](../../../../../../docs/backend-and-data/08-startup-store-recovery.md)
+owns the mechanism and its regression coverage. A source fix is not proof that
+the affected phone library has reopened.
+
 ## November 8 CST — primary-app qualification preparation
 
 Completion269 follows the user's primary-app testing decision. The qualification

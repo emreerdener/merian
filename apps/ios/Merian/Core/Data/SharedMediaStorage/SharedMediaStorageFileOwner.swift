@@ -232,21 +232,17 @@ final class SharedMediaStorageFileOwner {
 
     static func openDirectory(_ url: URL, measurement: SharedMediaNativeInspectionMeasurement? = nil) throws -> Int32 {
         let measurement = measurement ?? SharedMediaNativeInspectionMeasurement()
-        let components = try measurement.measure(.directoryLexicalValidation) {
+        try measurement.measure(.directoryLexicalValidation) {
             guard url.isFileURL, url.path.hasPrefix("/") else { throw SharedMediaStorageFailure.invalid }
             let components = url.pathComponents
             guard !components.contains("..") else { throw SharedMediaStorageFailure.invalid }
-            return components
         }
         return try measurement.measure(.directoryDescriptorWalk) {
-            var fd = Darwin.open("/", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            // The sandbox grants access to the container, not read access to
+            // every system ancestor. Let the kernel resolve the full path while
+            // still refusing symlinks at ANY component, not only the leaf.
+            let fd = Darwin.open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
             guard fd >= 0 else { throw SharedMediaStorageFailure.unavailable }
-            for part in components.dropFirst() {
-                let next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-                Darwin.close(fd)
-                guard next >= 0 else { throw SharedMediaStorageFailure.unavailable }
-                fd = next
-            }
             return fd
         }
     }

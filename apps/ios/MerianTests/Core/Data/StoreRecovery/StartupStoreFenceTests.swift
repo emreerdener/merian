@@ -1,9 +1,67 @@
+import Darwin
 import Foundation
 @testable import Merian
 import XCTest
 
 @MainActor
 final class StartupStoreFenceTests: XCTestCase {
+    func testSearchOnlyAncestorDoesNotPreventContainerFenceOrRevalidation() throws {
+        let root = try StoreRecoveryTestSupport.makeTempDirectory().resolvingSymlinksInPath()
+        let ancestor = root.appendingPathComponent("search-only")
+        let anchor = ancestor.appendingPathComponent("container")
+        try FileManager.default.createDirectory(at: anchor, withIntermediateDirectories: true)
+        defer {
+            _ = chmod(ancestor.path, 0o700)
+            try? FileManager.default.removeItem(at: root)
+        }
+        XCTAssertEqual(chmod(ancestor.path, 0o111), 0)
+        // This is the operation the old component-by-component walk required.
+        let denied = Darwin.open(ancestor.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        let deniedError = errno
+        if denied >= 0 { Darwin.close(denied) }
+        XCTAssertLessThan(denied, 0)
+        XCTAssertEqual(deniedError, EACCES)
+
+        let store = anchor.appendingPathComponent("Library/Support/default.store")
+        var fence: SharedMediaStoreReadFence? = try SharedMediaStoreReadFence(
+            store: store, access: .sharedWriter, creationAnchor: anchor
+        )
+        let binding = try XCTUnwrap(fence).binding()
+        let bytes = Data("synthetic retained store".utf8)
+        try bytes.write(to: store)
+        try XCTUnwrap(fence).check()
+        XCTAssertThrowsError(try SharedMediaStoreReadFence(store: store, access: .sharedWriter))
+        fence = nil
+        let reopened = try SharedMediaStoreReadFence(store: store, access: .sharedWriter, requireExisting: true)
+        XCTAssertEqual(try reopened.binding(), binding)
+        XCTAssertEqual(try Data(contentsOf: store), bytes)
+    }
+
+    func testDirectoryOpenRejectsAncestorAndLeafSymlinks() throws {
+        let root = try StoreRecoveryTestSupport.makeTempDirectory().resolvingSymlinksInPath()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let real = root.appendingPathComponent("real")
+        let child = real.appendingPathComponent("child")
+        try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
+        let link = root.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        for path in [link, link.appendingPathComponent("child")] {
+            XCTAssertThrowsError(try SharedMediaStorageFileOwner.openDirectory(path))
+        }
+        let descriptor = try SharedMediaStorageFileOwner.openDirectory(child)
+        Darwin.close(descriptor)
+    }
+
+    func testDirectoryOpenStillRequiresReadAccessToTarget() throws {
+        let root = try StoreRecoveryTestSupport.makeTempDirectory().resolvingSymlinksInPath()
+        defer {
+            _ = chmod(root.path, 0o700)
+            try? FileManager.default.removeItem(at: root)
+        }
+        XCTAssertEqual(chmod(root.path, 0o111), 0)
+        XCTAssertThrowsError(try SharedMediaStorageFileOwner.openDirectory(root))
+    }
+
     func testCreatesOnlyAnchoredParentsAndRetainsExclusiveOwnership() throws {
         let root = try StoreRecoveryTestSupport.makeTempDirectory().resolvingSymlinksInPath()
         defer { try? FileManager.default.removeItem(at: root) }

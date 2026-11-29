@@ -128,4 +128,40 @@ Automatic prompts remain paused throughout this investigation.
 
 ## Dated corrections
 
-None yet.
+### November 28, 9:24 PM Central — diagnostic and directory-access reproduction
+
+The user supplied a sanitized boundary report from source `d74eb32c`, version
+1.1.0 (275). It reports `fenceAcquisition`, both paths categorized
+`private_var`, and the store parent lexically inside its anchor. The domain and
+description fingerprints exactly match `SharedMediaStorageFailure.unavailable`,
+code 0. This attempt failed during bootstrap-session initialization, before
+SwiftData construction. It does not support the earlier `/var` alias hypothesis
+or prove database corruption, lock contention, or migration failure. It is
+user-supplied runtime evidence, not an agent installation receipt or deployment
+approval.
+
+The shared directory opener required `O_RDONLY` access to each component from
+`/` through the container. A synthetic POSIX permission test reproduces `EACCES`
+on an unreadable but searchable ancestor. A separate synthetic macOS Seatbelt
+policy reproduces `EPERM` at `openat(..., O_RDONLY | O_DIRECTORY, ...)` on a
+read-denied ancestor while permitting access to the actual container. In both
+cases a single target open with `O_NOFOLLOW_ANY` succeeds. Ancestor and leaf
+symlinks remain rejected. The exact syscall/errno on the physical phone was not
+captured by the existing report, so this reproduction establishes a compatible
+failure mechanism, not a completed phone diagnosis or recovery.
+
+The repository repair replaces the shared opener's global descriptor walk with
+that kernel-enforced no-symlink open. Lexical checks, descriptor-relative parent
+creation, identity checks, locking, store location and recovery policy remain
+unchanged. All 92 focused native tests passed with zero failures or skips in
+`6b192ca4cdcd4b3db2a4fdf9d9aef42d.xcresult`: `StartupStoreFenceTests`,
+`PersistentStoreBootstrapSessionTests`, `SharedMediaStorageTests`,
+`SharedMediaPhotoAcquisitionTests` and `SharedMediaNativeControlParentTests`.
+Native input hashes remained unchanged throughout the run. Independent review,
+managed preflight and changed-Markdown validation passed. The unchanged backend
+compatibility checks are reused; no new hosted action is included.
+
+The additional user log's LaunchServices `NSOSStatusErrorDomain -54` messages
+concern Apple's service database and are not evidence of the app's SwiftData
+failure. No scan contents were read, and no library files were reset, moved or
+deleted. Physical-device reopen and data-integrity confirmation remain open.
