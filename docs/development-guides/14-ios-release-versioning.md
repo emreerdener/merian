@@ -66,6 +66,13 @@ HistoryQualification still refuse archive/distribution. Follow the
 [current candidate checklist](../release-evidence/identification-history-release-checklist-2026-11-13.md)
 for remaining exact-source, device and distribution gates.
 
+The main Merian scheme's Run action uses Release so ordinary phone runs include
+the same normal-OAuth History composition. Debug remains the test configuration;
+it does not install production History access. Regenerate schemes from
+`project.yml` with `make xcodegen` when changing this setting. A scheme change
+does not replace an already prepared signed artifact: device updates approved
+for an exact artifact must still install that preserved artifact.
+
 ## Policy
 
 Xcode Organizer is the sole distribution authority for Naturebook iOS builds. It

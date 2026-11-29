@@ -315,7 +315,7 @@ schemes:
       targets:
         Merian: all
     run:
-      config: Debug
+      config: Release
       environmentVariables:
         MERIAN_ALLOW_PRODUCTION_SUPABASE_IN_DEBUG_SIMULATOR: "1"
     test:
