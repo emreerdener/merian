@@ -1,5 +1,68 @@
 import Foundation
 
+/// Available even when the persistent boundary cannot admit metadata reads.
+/// Path categories describe only the system prefix, never container identities.
+struct StartupStoreBoundaryDiagnostic: Codable, Sendable {
+    enum Stage: String, Codable, Sendable {
+        case appGroupConfiguration, appGroupContainer, fenceAcquisition
+        case configuration, ownership, indeterminateConstruction, unknownBoundary
+    }
+
+    let stage: Stage
+    let appVersion: String
+    let buildNumber: String
+    let sourceRevision: String?
+    let timestamp: String
+    let errorSummaries: [StartupStoreDiagnosticError]
+    let storePathCategory: String?
+    let anchorPathCategory: String?
+    let storeParentLexicallyInsideAnchor: Bool?
+
+    init(stage: Stage, error: Error? = nil, storeURL: URL? = nil, anchor: URL? = nil) {
+        self.stage = stage
+        appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+        buildNumber = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+        sourceRevision = Bundle.main.object(forInfoDictionaryKey: "MERIAN_SOURCE_REVISION") as? String
+        timestamp = ISO8601DateFormatter().string(from: Date())
+        errorSummaries = error.map(ModelStoreRecoveryCoordinator.diagnosticErrorSummaries(for:)) ?? []
+        storePathCategory = storeURL.map(Self.pathCategory)
+        anchorPathCategory = anchor.map(Self.pathCategory)
+        if let storeURL, let anchor {
+            storeParentLexicallyInsideAnchor = storeURL.deletingLastPathComponent()
+                .standardizedFileURL.pathComponents.starts(with: anchor.standardizedFileURL.pathComponents)
+        } else {
+            storeParentLexicallyInsideAnchor = nil
+        }
+    }
+
+    static func text(for error: Error) -> String? {
+        let diagnostic: Self
+        switch error {
+        case StoreBootstrapBoundaryFailure.diagnosed(let value): diagnostic = value
+        case StoreBootstrapBoundaryFailure.configuration: diagnostic = .init(stage: .configuration)
+        case StoreBootstrapBoundaryFailure.ownership: diagnostic = .init(stage: .ownership)
+        case StoreBootstrapBoundaryFailure.indeterminateConstruction:
+            diagnostic = .init(stage: .indeterminateConstruction)
+        default: diagnostic = .init(stage: .unknownBoundary, error: error)
+        }
+        return (try? StoreRecoveryJSONCoding.encode(diagnostic)).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    /// Boundary summaries contain no store contents and remain available without
+    /// an App Store receipt. Re-encoding excludes any unrelated payload fields.
+    static func shareableText(from text: String) -> String? {
+        guard let diagnostic = try? JSONDecoder().decode(Self.self, from: Data(text.utf8)),
+              let data = try? StoreRecoveryJSONCoding.encode(diagnostic) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func pathCategory(_ url: URL) -> String {
+        if url.pathComponents.starts(with: ["/", "private", "var"]) { return "private_var" }
+        if url.pathComponents.starts(with: ["/", "var"]) { return "var_alias" }
+        return "other"
+    }
+}
+
 struct StartupStoreDiagnostic: Codable, Equatable {
     let schemaVersion: Int
     let timestamp: String
@@ -169,7 +232,7 @@ struct StartupStoreDiagnosticArtifact: Codable, Equatable {
     let sizeBytes: Int64?
 }
 
-struct StartupStoreDiagnosticError: Codable, Equatable {
+struct StartupStoreDiagnosticError: Codable, Equatable, Sendable {
     let domain: String
     let code: Int
     let descriptionFingerprint: String?

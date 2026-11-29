@@ -646,6 +646,14 @@
       "counter": "segments",
       "ceiling": 600
     },
+    "apps/ios/Merian/Core/Data/StoreRecovery/Models/StartupStoreDiagnostic.swift": {
+      "counter": "segments",
+      "ceiling": 600
+    },
+    "apps/ios/Merian/Core/Data/StoreRecovery/Services/PersistentStoreBootstrapSession.swift": {
+      "counter": "segments",
+      "ceiling": 600
+    },
     "apps/ios/Merian/Core/Network/Auth/Coordinators/AuthSessionRecoveryCoordinator.swift": {
       "counter": "physical",
       "ceiling": 600
@@ -992,6 +1000,10 @@
     },
     "apps/ios/Merian/Core/Data/OfflineSync/Services/CaptureAdmission/OfflineQueueManager+CaptureEnqueue.swift": {
       "counter": "physical",
+      "ceiling": 600
+    },
+    "apps/ios/Merian/App/Presentation/AppRootPresentation.swift": {
+      "counter": "segments",
       "ceiling": 600
     }
   },

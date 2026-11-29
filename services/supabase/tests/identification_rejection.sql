@@ -1,7 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT extensions.plan(10);
+SELECT extensions.plan(11);
 CREATE TEMP TABLE rejection_fixture AS SELECT
  '00000000-0000-4000-8000-00000000cf01'::UUID owner_id,
  '00000000-0000-4000-8000-00000000cf02'::UUID other_id,
@@ -69,18 +69,49 @@ DO $$ DECLARE f rejection_fixture%ROWTYPE; receipt JSONB; denied BOOLEAN; BEGIN
  RESET ROLE;
 END $$;
 SELECT extensions.pass('reanalysis carries the original rejection and requires explicit acceptance');
-DO $$ DECLARE f rejection_fixture%ROWTYPE; denied BOOLEAN; BEGIN
+DO $$ DECLARE f rejection_fixture%ROWTYPE; denied BOOLEAN; protocol TEXT; visible_rows BIGINT; BEGIN
  SELECT * INTO f FROM rejection_fixture;
  PERFORM set_config('request.headers','{"x-merian-identification-protocol":"5"}',TRUE);
  SET LOCAL ROLE authenticated;
  denied := FALSE;
  BEGIN PERFORM id FROM public.scans WHERE id=f.scan_id; EXCEPTION WHEN SQLSTATE 'PT426' THEN denied:=TRUE; END;
  IF NOT denied THEN RAISE EXCEPTION 'old reader misread rejection'; END IF;
- PERFORM set_config('request.headers','{"x-merian-identification-protocol":"6"}',TRUE);
- PERFORM id FROM public.scans WHERE id=f.scan_id;
+ FOREACH protocol IN ARRAY ARRAY['6','7'] LOOP
+   PERFORM set_config('request.headers',jsonb_build_object('x-merian-identification-protocol',protocol)::TEXT,TRUE);
+   SELECT COUNT(*) INTO visible_rows FROM public.scans WHERE id=f.scan_id;
+   IF visible_rows <> 1 THEN RAISE EXCEPTION 'compatible reader lost reviewed scan'; END IF;
+ END LOOP;
+ FOREACH protocol IN ARRAY ARRAY['', '8', 'invalid'] LOOP
+   PERFORM set_config('request.headers',jsonb_build_object('x-merian-identification-protocol',protocol)::TEXT,TRUE);
+   denied := FALSE;
+   BEGIN PERFORM id FROM public.scans WHERE id=f.scan_id; EXCEPTION WHEN SQLSTATE 'PT426' THEN denied:=TRUE; END;
+   IF NOT denied THEN RAISE EXCEPTION 'unsupported review reader accepted'; END IF;
+ END LOOP;
+ FOREACH protocol IN ARRAY ARRAY['{}', 'not-json'] LOOP
+   PERFORM set_config('request.headers',protocol,TRUE);
+   denied := FALSE;
+   BEGIN PERFORM id FROM public.scans WHERE id=f.scan_id; EXCEPTION WHEN SQLSTATE 'PT426' THEN denied:=TRUE; END;
+   IF NOT denied THEN RAISE EXCEPTION 'missing or malformed reader headers accepted'; END IF;
+ END LOOP;
+ PERFORM set_config('request.headers','{"x-merian-identification-protocol":"7"}',TRUE);
  RESET ROLE;
 END $$;
-SELECT extensions.pass('old readers fail explicitly; protocol 6 reads affected owner records');
+SELECT extensions.pass('only protocols 6 and 7 read affected owner records; unsupported readers fail explicitly');
+DO $$ DECLARE f rejection_fixture%ROWTYPE; reader_role TEXT; visible_rows BIGINT; BEGIN
+ SELECT * INTO f FROM rejection_fixture;
+ PERFORM set_config('request.jwt.claim.sub',f.other_id::TEXT,TRUE);
+ PERFORM set_config('request.headers','{"x-merian-identification-protocol":"7"}',TRUE);
+ FOREACH reader_role IN ARRAY ARRAY['authenticated','anon'] LOOP
+   EXECUTE 'SET LOCAL ROLE ' || quote_ident(reader_role);
+   SELECT COUNT(*) INTO visible_rows FROM public.scans WHERE id=f.scan_id;
+   IF visible_rows <> 1 THEN RAISE EXCEPTION 'I7 public reader lost open reviewed scan'; END IF;
+   SELECT COUNT(*) INTO visible_rows FROM public.scans WHERE id=f.replacement_id;
+   IF visible_rows <> 0 THEN RAISE EXCEPTION 'I7 public reader exposed private scan'; END IF;
+   RESET ROLE;
+ END LOOP;
+ PERFORM set_config('request.jwt.claim.sub',f.owner_id::TEXT,TRUE);
+END $$;
+SELECT extensions.pass('I7 public readers retain open reviewed scans without exposing another owner private scan');
 DO $$ DECLARE f rejection_fixture%ROWTYPE; node_id UUID; post_id UUID; request_id UUID; identity JSONB; saved JSONB; denied BOOLEAN; BEGIN
  SELECT * INTO f FROM rejection_fixture;
  INSERT INTO public.taxon_nodes(path,rank,scientific_name,taxonomy_version_id,gbif_taxon_key)

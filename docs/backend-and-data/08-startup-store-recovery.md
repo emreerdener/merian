@@ -11,6 +11,17 @@ no user store is used for the regression fixtures.
 
 # Startup Store Recovery
 
+Boundary failures also provide a privacy-safe diagnostic in the existing Profile
+“Local library status” notice. It distinguishes App Group configuration,
+container resolution and fence acquisition from later configuration, ownership
+or indeterminate-construction failures. It contains build identity, sanitized
+error summaries and system path categories only; it does not open a denied
+store, export container paths or inspect account/scan contents. The diagnostic
+remains available if the in-memory fallback also fails. Sanitized boundary
+summaries are shareable without an App Store receipt; detailed diagnostics
+retain Debug/TestFlight eligibility. All retry, preservation and admission rules
+are unchanged.
+
 Naturebook must never turn a damaged local SwiftData store into account loss.
 This document defines the startup recovery contract for `ModelContainer`
 failures, quarantined local store files, legacy-store rescue archives,
@@ -172,10 +183,14 @@ also checks Application Support for archives produced by older builds.
 When a persistent or safe-mode container is available, startup recovery and
 configuration notices never overlay Capture, Explore, Scans, or onboarding.
 Profile exposes the notice in a collapsed **Local library status** disclosure
-within its scrollable content. Recovery details and the existing
-Debug/TestFlight diagnostic sharing action appear only when the user expands it.
-The startup-blocked fallback remains a full-screen surface because there is no
-usable workspace or Profile page behind it.
+within its scrollable content. Recovery details and the existing diagnostic
+sharing action appear only when the user expands it. Sanitized boundary
+summaries are shareable in every build, including locally signed Release builds
+without an App Store receipt. Other startup diagnostics retain the existing
+Debug/TestFlight sharing restriction. Boundary sharing re-encodes the typed
+summary and excludes unrelated fields. The startup-blocked fallback remains a
+full-screen surface because there is no usable workspace or Profile page behind
+it.
 
 A successful persistent open or lossless migration is intentionally silent and
 returns no startup notice. Quarantine, rescue, and safe-mode outcomes retain

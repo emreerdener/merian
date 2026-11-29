@@ -5,6 +5,21 @@ import XCTest
 
 @MainActor
 final class PersistentStoreBootstrapSessionTests: XCTestCase {
+    func testBoundaryFailureProvidesDiagnosticWithoutPersistentRetry() throws {
+        var attempts = 0
+        let outcome = ModelContainerBootstrapper.fixtureBootstrap {
+            attempts += 1
+            throw StoreBootstrapBoundaryFailure.diagnosed(.init(stage: .appGroupContainer))
+        }
+        XCTAssertEqual(attempts, 1)
+        XCTAssertEqual(outcome.startupStoreState, .safeMode)
+        XCTAssertNil(outcome.nativeReleaseAdmission)
+        let text = try XCTUnwrap(outcome.startupNotice?.diagnosticText)
+        let diagnostic = try JSONDecoder().decode(StartupStoreBoundaryDiagnostic.self, from: Data(text.utf8))
+        XCTAssertEqual(diagnostic.stage, .appGroupContainer)
+        XCTAssertEqual(outcome.telemetryEvent?.reason, "persistent_store_boundary_unavailable")
+    }
+
     func testRetainedAdmissionReacquiresExactFenceAfterStartupSessionEnds() throws {
         let root = try temporaryRoot()
         let outcome = ModelContainerBootstrapper.fixtureBootstrap { try self.fixture(root) }
@@ -149,6 +164,9 @@ final class PersistentStoreBootstrapSessionTests: XCTestCase {
             XCTAssertFalse(FileManager.default.fileExists(atPath: session.storeURL.path))
             XCTAssertThrowsError(try session.construct { try ModelContainerFactory.makeInMemoryContainer() })
             XCTAssertEqual(session.attempts, 1)
+            let text = try XCTUnwrap(outcome.startupNotice?.diagnosticText)
+            let diagnostic = try JSONDecoder().decode(StartupStoreBoundaryDiagnostic.self, from: Data(text.utf8))
+            XCTAssertEqual(diagnostic.stage, .indeterminateConstruction)
         }
     }
 

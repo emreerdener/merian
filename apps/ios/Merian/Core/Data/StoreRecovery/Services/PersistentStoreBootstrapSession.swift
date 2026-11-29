@@ -6,6 +6,7 @@ enum StoreBootstrapBoundaryFailure: Error {
     case configuration
     case ownership
     case indeterminateConstruction
+    case diagnosed(StartupStoreBoundaryDiagnostic)
 }
 
 @MainActor
@@ -77,10 +78,14 @@ final class PersistentStoreBootstrapSession {
     static func production() throws -> PersistentStoreBootstrapSession {
         let schema = Schema(versionedSchema: CurrentSchema.self)
         let configuration = ModelStoreRecoveryCoordinator.productionStoreConfiguration(for: schema)
-        guard configuration.groupAppContainerIdentifier == "group.app.merian.shared",
-              let anchor = FileManager.default.containerURL(
+        guard configuration.groupAppContainerIdentifier == "group.app.merian.shared" else {
+            throw StoreBootstrapBoundaryFailure.diagnosed(.init(stage: .appGroupConfiguration))
+        }
+        guard let anchor = FileManager.default.containerURL(
                 forSecurityApplicationGroupIdentifier: "group.app.merian.shared"
-              ) else { throw StoreBootstrapBoundaryFailure.configuration }
+              ) else {
+            throw StoreBootstrapBoundaryFailure.diagnosed(.init(stage: .appGroupContainer))
+        }
         return try PersistentStoreBootstrapSession(schema: schema, configuration: configuration,
                                                   anchor: anchor)
     }
@@ -97,7 +102,12 @@ final class PersistentStoreBootstrapSession {
             fence = try SharedMediaStoreReadFence(store: configuration.url, access: .sharedWriter,
                                                   creationAnchor: anchor, synchronization: synchronization)
             try fence.check()
-        } catch { throw StoreBootstrapBoundaryFailure.ownership }
+        } catch {
+            throw StoreBootstrapBoundaryFailure.diagnosed(.init(
+                stage: .fenceAcquisition, error: error,
+                storeURL: configuration.url, anchor: anchor
+            ))
+        }
     }
 
     #if DEBUG

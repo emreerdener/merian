@@ -8,6 +8,13 @@ moderation effectiveness, confidence calibration, and chat quality remain
 
 ## Release sequence and authorization
 
+The library review-reader check accepts explicit identification capabilities 6
+and 7: I7 retains the I6 review representation. Unsupported or missing
+capabilities still receive `client_update_required` for reviewed records. This
+compatibility repair changes no row ownership, public visibility, review data,
+provider routing or activation control. It requires its own reviewed forward
+migration; updating the result-envelope reader alone is insufficient.
+
 1. Authorize and deploy additive compatibility while ordinary routing remains
    unchanged. The cutoff is independently deployable and must reach production
    before November 30, 2026 at 00:00 UTC, even if activation is delayed.

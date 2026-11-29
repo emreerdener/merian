@@ -336,6 +336,12 @@ existing 600-physical-line Auth-owner limit. Account-recovery alert copy does
 not increase the aggregate Auth budget or change account-transition
 authorization.
 
+Startup boundary diagnostics add exact preflight coverage for
+`StartupStoreDiagnostic.swift`, `PersistentStoreBootstrapSession.swift` and
+`AppRootPresentation.swift`, using the same existing 600 newline-segment Store
+Recovery ceiling. Their owning architecture and startup tests remain required;
+no limit is raised.
+
 Candidate paths must use canonical repository-relative file spelling; aliases,
 symlinks and directory arguments are rejected. Policy-only changes enter native
 CI through the iOS build scope detector.

@@ -42,12 +42,14 @@ final class ModelContainerBootstrapperTests: XCTestCase {
     func testFallbackInMemoryBootstrapReportsBlockedWhenMemoryStoreFails() {
         let outcome = ModelContainerBootstrapper.fallbackInMemoryBootstrap(
             reason: "Unit safe mode",
+            boundaryDiagnosticText: "Synthetic boundary diagnostic",
             makeInMemoryContainer: { throw StubError.containerUnavailable }
         )
 
         XCTAssertNil(outcome.container)
         XCTAssertEqual(outcome.startupStoreState, .safeMode)
         XCTAssertEqual(outcome.startupNotice?.title, "Startup Blocked")
+        XCTAssertEqual(outcome.startupNotice?.diagnosticText, "Synthetic boundary diagnostic")
         XCTAssertEqual(
             outcome.telemetryEvent?.outcome,
             "blocked"

@@ -5,6 +5,36 @@ const sql = await Deno.readTextFile(
     import.meta.url,
   ),
 );
+const protocolRepair = await Deno.readTextFile(
+  new URL(
+    "../../migrations/20261129023034_allow_protocol7_identification_review_readers.sql",
+    import.meta.url,
+  ),
+);
+Deno.test("review reader repair explicitly admits I6 and I7 without changing policies or rollout", () => {
+  assertStringIncludes(
+    protocolRepair,
+    "internal.require_identification_review_reader(jsonb)",
+  );
+  assertStringIncludes(
+    protocolRepair,
+    "identification_review_reader_source_drift",
+  );
+  assertStringIncludes(protocolRepair, "IN (''6'', ''7'')");
+  assertStringIncludes(
+    protocolRepair,
+    "pg_catalog.REPLACE(definition, old_predicate, '')",
+  );
+  assertStringIncludes(
+    protocolRepair,
+    "/ pg_catalog.LENGTH(old_predicate) <> 1",
+  );
+  assert(
+    !/\b(?:GRANT|REVOKE|ALTER POLICY|INSERT INTO|UPDATE|DELETE FROM)\b/i.test(
+      protocolRepair,
+    ),
+  );
+});
 Deno.test("identification rejection keeps raw history owner-private and mutations service-only", () => {
   assertStringIncludes(
     sql,

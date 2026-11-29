@@ -4,6 +4,44 @@ import Foundation
 import XCTest
 
 final class StartupStoreDiagnosticTests: XCTestCase {
+    func testBoundarySharingExcludesUnknownFieldsAndRejectsOtherDiagnostics() throws {
+        let text = try XCTUnwrap(StartupStoreBoundaryDiagnostic.text(
+            for: StoreBootstrapBoundaryFailure.configuration
+        ))
+        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        payload["privateNote"] = "do not export this"
+        let extended = try XCTUnwrap(String(data: JSONSerialization.data(withJSONObject: payload), encoding: .utf8))
+        let shared = try XCTUnwrap(StartupStoreBoundaryDiagnostic.shareableText(from: extended))
+        XCTAssertFalse(shared.contains("privateNote"))
+        XCTAssertFalse(shared.contains("do not export this"))
+        XCTAssertEqual(try JSONDecoder().decode(StartupStoreBoundaryDiagnostic.self,
+                                               from: Data(shared.utf8)).stage, .configuration)
+        XCTAssertNil(StartupStoreBoundaryDiagnostic.shareableText(from: "{}"))
+        XCTAssertNil(StartupStoreBoundaryDiagnostic.shareableText(from: "not JSON"))
+    }
+
+    func testBoundaryDiagnosticRedactsPathsAndUnderlyingError() throws {
+        let diagnostic = StartupStoreBoundaryDiagnostic(
+            stage: .fenceAcquisition,
+            error: NSError(domain: "private.person@example.invalid", code: 13,
+                           userInfo: [NSLocalizedDescriptionKey: "private scan contents"]),
+            storeURL: URL(fileURLWithPath: "/var/mobile/secret-container/Library/default.store"),
+            anchor: URL(fileURLWithPath: "/private/var/mobile/secret-container")
+        )
+        let text = try XCTUnwrap(StartupStoreBoundaryDiagnostic.text(
+            for: StoreBootstrapBoundaryFailure.diagnosed(diagnostic)
+        ))
+        let decoded = try JSONDecoder().decode(StartupStoreBoundaryDiagnostic.self, from: Data(text.utf8))
+        XCTAssertEqual(decoded.stage, .fenceAcquisition)
+        XCTAssertEqual(decoded.storePathCategory, "var_alias")
+        XCTAssertEqual(decoded.anchorPathCategory, "private_var")
+        XCTAssertEqual(decoded.storeParentLexicallyInsideAnchor, false)
+        XCTAssertEqual(decoded.errorSummaries.first?.code, 13)
+        for privateText in ["secret-container", "person@example.invalid", "private scan contents", "/var/mobile"] {
+            XCTAssertFalse(text.contains(privateText))
+        }
+    }
+
     func testFreshStoreDiagnosticDoesNotReportMetadataReadFailure() throws {
         let currentSchemaMajor = CurrentSchema.versionIdentifier.major
         let tempDirectory = try StoreRecoveryTestSupport.makeTempDirectory()

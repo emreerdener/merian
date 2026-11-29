@@ -33,7 +33,8 @@ enum ModelContainerBootstrapper {
         } catch {
             return fallbackInMemoryBootstrap(
                 reason: "Naturebook could not safely open the local library. Restart the app to try again.",
-                telemetryReason: "persistent_store_boundary_unavailable"
+                telemetryReason: "persistent_store_boundary_unavailable",
+                boundaryDiagnosticText: StartupStoreBoundaryDiagnostic.text(for: error)
             )
         }
     }
@@ -99,6 +100,7 @@ enum ModelContainerBootstrapper {
         reason: String,
         telemetryReason: String = "persistent_store_unavailable",
         startupDiagnostic: StartupStoreDiagnostic? = nil,
+        boundaryDiagnosticText: String? = nil,
         makeInMemoryContainer: () throws -> ModelContainer =
             ModelContainerFactory.makeInMemoryContainer
     ) -> ModelContainerBootstrapOutcome {
@@ -122,7 +124,7 @@ enum ModelContainerBootstrapper {
                     message: reason,
                     diagnosticText: diagnostic.flatMap(
                         ModelStoreRecoveryCoordinator.startupDiagnosticText
-                    )
+                    ) ?? boundaryDiagnosticText
                 ),
                 telemetryEvent: StartupRecoveryTelemetryEvent(
                     outcome: "safe_mode",
@@ -152,7 +154,7 @@ enum ModelContainerBootstrapper {
                     message: "Naturebook could not open either the persistent library or the safe-mode in-memory store. Restart the app after freeing storage or reinstalling if the issue persists.",
                     diagnosticText: diagnostic.flatMap(
                         ModelStoreRecoveryCoordinator.startupDiagnosticText
-                    )
+                    ) ?? boundaryDiagnosticText
                 ),
                 telemetryEvent: StartupRecoveryTelemetryEvent(
                     outcome: "blocked",

@@ -177,6 +177,9 @@ production submission or public release.
 
 ### Incidents
 
+- **[TestFlight library startup and protocol compatibility](./incidents/2026-11-testflight-library-startup.md)**
+  — Protocol 7 review-reader rejection, locally tested compatibility repair and
+  diagnostics, with the separate device startup failure still unresolved.
 - **[Private evidence dispatch correlation](./incidents/2026-11-private-evidence-dispatch-correlation.md)**
   records the timestamp defect, crash-safe correlation and retained
   original-slot recovery boundary.

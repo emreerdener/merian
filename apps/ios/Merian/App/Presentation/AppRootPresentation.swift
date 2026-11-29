@@ -102,8 +102,7 @@ struct StartupRecoveryNoticeView: View {
             Text(notice.message)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            if let diagnosticText = notice.diagnosticText,
-               Self.shouldShowDiagnostics {
+            if let diagnosticText = shareableDiagnosticText {
                 ShareLink(item: diagnosticText) {
                     Label(
                         "Share Diagnostics",
@@ -127,7 +126,15 @@ struct StartupRecoveryNoticeView: View {
     }
 
     private var hasInteractiveContent: Bool {
-        notice.diagnosticText != nil && Self.shouldShowDiagnostics
+        shareableDiagnosticText != nil
+    }
+
+    private var shareableDiagnosticText: String? {
+        guard let text = notice.diagnosticText else { return nil }
+        if let boundaryText = StartupStoreBoundaryDiagnostic.shareableText(from: text) {
+            return boundaryText
+        }
+        return Self.shouldShowDiagnostics ? text : nil
     }
 
     private static var shouldShowDiagnostics: Bool {
