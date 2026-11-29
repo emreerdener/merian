@@ -17,7 +17,9 @@ extension UITestSeedCoordinator {
 
     @MainActor static var identificationHistoryAccess: IdentificationHistoryAccess? {
         guard isEnabled, ProcessInfo.processInfo.arguments.contains("-seedIdentificationHistory") else { return nil }
-        return IdentificationHistoryAccess(hasMultiple: { id, _ in id == "private_map_bird" }, open: { _, _ in
+        // Sparse-cache regression: the real menu must open the bounded page
+        // even when a local count cannot establish multiple saved versions.
+        return IdentificationHistoryAccess(hasMultiple: { _, _ in false }, open: { _, _ in
             let fixture = IdentificationHistoryUIFixture()
             return fixture.dependencies
         })

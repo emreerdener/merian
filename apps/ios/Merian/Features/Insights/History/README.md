@@ -49,7 +49,11 @@ data migration, deployment or device update is included.
 
 The Insights menu and confidence badge now share the Identification sheet.
 History opens from its overflow within the same navigation stack. Back returns
-to Identification; Done closes to Insights. The existing History model,
+to Identification; Done closes to Insights. When History access is installed,
+the entry remains visible for a saved local scan regardless of the cached
+version count. Opening still validates the existing account/enrollment session;
+the bounded page load determines which versions are available. A partial cache
+must not hide the route needed to refresh it. The existing History model,
 selection, review and Undo operations are reused. Changing the current version
 refreshes Identification without dismissing History. The card stack is described
 above; remaining individual-version actions are tracked in the

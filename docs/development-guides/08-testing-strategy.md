@@ -342,6 +342,13 @@ Startup boundary diagnostics add exact preflight coverage for
 Recovery ceiling. Their owning architecture and startup tests remain required;
 no limit is raised.
 
+History menu cache-admission repair adds exact preflight coverage for
+`InsightSheetView+History.swift` (600 newline segments) and
+`UITestSeedCoordinator+IdentificationHistory.swift` (600 physical lines),
+matching the existing Insights Shell and App root ceilings. The existing History
+UI selector now opens its bounded page even when the synthetic local-count probe
+returns false. No architecture limit is raised.
+
 Candidate paths must use canonical repository-relative file spelling; aliases,
 symlinks and directory arguments are rejected. Policy-only changes enter native
 CI through the iOS build scope detector.

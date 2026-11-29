@@ -88,7 +88,8 @@ import XCTest
         capture(app, "Identification sheet")
         actions.tap()
         let history = app.buttons["IdentificationHistoryMenu"]
-        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        XCTAssertTrue(history.waitForExistence(timeout: 5),
+                      "History must remain reachable when the local cache cannot establish multiple versions.")
         capture(app, "Identification menu")
         history.tap()
         let second = UITestAppLauncher.historyCard(app, id: "00000000-0000-4000-8000-000000000003")

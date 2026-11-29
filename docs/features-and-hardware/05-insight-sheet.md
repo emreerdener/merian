@@ -2548,12 +2548,14 @@ provides a synthetic Debug UI-test fixture when both the UI-test runtime and
 connected to ordinary app access, enrollment, sync or reanalysis. Server gates
 remain closed.
 
-When explicitly injected, **Identification history** appears in the existing
-scan menu only for an enrolled, owned, live observation with at least two
-locally admitted results. A bounded two-child query determines availability; it
-does not load the cascade relationship. The menu opens a large native sheet in
-the existing `InsightShellPresentation` slot, bound to the scan and its
-presentation generation.
+When explicitly injected, **Identification history** appears for a saved local
+scan without requiring two locally cached versions. Opening validates the
+existing enrolled, owned, live observation session; failure uses the existing
+unavailable feedback. The bounded page load refreshes the available versions,
+including a single current result. A partial cache does not hide the route
+needed to load History, and no cascade relationship is enumerated. The menu
+opens a large native sheet in the existing `InsightShellPresentation` slot,
+bound to the scan and its presentation generation.
 
 - History renders cards with the current identification expanded first and the
   remaining page in newest-first server ordinal order. Earlier identifications
@@ -2612,13 +2614,14 @@ retries or discards work and does not require inference consent. Its local
 processing phase makes no claim about provider execution. Completed results
 belong to history; a cleanup receipt alone never means completion. A separate
 prepared **Reanalysis status** menu and native sheet use this reader, including
-when history contains only one completed result. The history menu still requires
-multiple results. Status offers refresh and bounded paging, without retry,
-discard or inference actions. An empty page with a continuation keeps its More
-requests action so omitted corruption cannot hide later valid work. Account,
-parent and presentation changes clear the sheet; delayed reads cannot restore
-its private state. Phase-only rows contain no source photos or provider claims.
-Explicit remediation remains separate, and ordinary status access is nil.
+when history contains only one completed result. History also remains reachable
+with a single result or a partial local cache. Status offers refresh and bounded
+paging, without retry, discard or inference actions. An empty page with a
+continuation keeps its More requests action so omitted corruption cannot hide
+later valid work. Account, parent and presentation changes clear the sheet;
+delayed reads cannot restore its private state. Phase-only rows contain no
+source photos or provider claims. Explicit remediation remains separate, and
+ordinary status access is nil.
 
 An acknowledged selection or authority revision invalidates the existing rows,
 preview and photo, including titles derived from community review. A delayed

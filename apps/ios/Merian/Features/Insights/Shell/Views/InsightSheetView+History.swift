@@ -4,12 +4,12 @@ import SwiftUI
 extension InsightSheetView {
     func historyAction(scanId: String?, generation: UInt64, embedded: Bool = false) -> (() -> Void)? {
         _ = historyAvailabilityRevision
-        guard let scanId, let access = dependencies.historyAccess,
-              access.hasMultiple(scanId, modelContext.container) else { return nil }
+        // A partial local cache is not evidence that History has no entries.
+        // Opening the existing session validates ownership and loads its page.
+        guard let scanId, let access = dependencies.historyAccess else { return nil }
         return {
             guard viewModel.isPresentingLocalRecord(scanId: scanId, generation: generation),
-                  historyModel == nil,
-                  access.hasMultiple(scanId, modelContext.container) else { return }
+                  historyModel == nil else { return }
             do {
                 let service = try access.open(scanId, modelContext.container)
                 if service.publicationConsent != nil {
