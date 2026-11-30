@@ -119,14 +119,17 @@ final class IdentificationHistoryViewModel {
         isBusy = true; message = nil
         let expected = generation
         defer { if generation == expected { isBusy = false; finishUpdatesWhenIdle() } }
+        var diagnosticStage = ObservationHistoryDiagnostics.Stage.historyCommand
         do {
             switch command {
             case .newest, .older:
                 let before: Int?
                 if case .older = command { guard let nextBeforeOrdinal else { return }; before = nextBeforeOrdinal } else { before = nil }
+                diagnosticStage = .historyPage
                 try await loadPage(before: before, expected: expected)
             case .preview(let id):
                 guard rows.contains(where: { $0.id == id }) || (cardPresentation && pinnedCurrent?.id == id && selected == id) else { return }
+                diagnosticStage = .historyPreview
                 let baseline = try dependencies.context()
                 let result = try await dependencies.preview(id)
                 guard accepts(expected), result.row.id == id else { return }
@@ -164,6 +167,7 @@ final class IdentificationHistoryViewModel {
                 try await send(expected)
             }
         } catch {
+            ObservationHistoryDiagnostics.failure(error, at: diagnosticStage)
             guard accepts(expected) else { return }
             if let state = try? dependencies.context() { apply(state) }
             if error is CancellationError { return }

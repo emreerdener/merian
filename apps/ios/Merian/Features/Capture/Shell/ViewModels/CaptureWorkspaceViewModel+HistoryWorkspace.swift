@@ -1,6 +1,15 @@
 import Foundation
 
 extension CaptureWorkspaceViewModel {
+    var isOpeningHistoryWorkspace: Bool { reanalysisLoadTask != nil }
+
+    /// Only abandons presentation preparation; never discards a saved child.
+    func cancelHistoryWorkspaceOpening() {
+        guard isOpeningHistoryWorkspace, reanalysisEditor?.isFrozen == false else { return }
+        ObservationHistoryDiagnostics.workspace(.cancelled)
+        invalidateHistoryWorkspace()
+    }
+
     /// A History child never enters ordinary initial-photo persistence or the
     /// legacy replacement path. Editors and the visible toolbar remain shared.
     var activePhotoOriginalPreparation: CapturePhotoOriginalPreparationAccess? {
@@ -33,6 +42,7 @@ extension CaptureWorkspaceViewModel {
             activeSheet = nil
             requestedCaptureMode = .visual
             let generation = draftSession.generation
+            ObservationHistoryDiagnostics.workspace(.opening)
             reanalysisLoadTask = Task { [weak self] in
                 await editor.loadForWorkspace()
                 guard let self, self.reanalysisEditor === editor else { await editor.discardUnclaimedWorkspaceMedia(); return }
@@ -40,6 +50,7 @@ extension CaptureWorkspaceViewModel {
                 guard !Task.isCancelled, self.draftSession.generation == generation,
                       self.isDraftAccountCurrent else { return }
                 guard editor.phase == .editing else {
+                    ObservationHistoryDiagnostics.workspace(.unavailable)
                     let message = editor.errorMessage ?? "This identification’s media could not be opened."
                     self.finishHistoryWorkspace(editor, discardFiles: false)
                     self.offlineToastMessage = .error(message)
@@ -49,6 +60,7 @@ extension CaptureWorkspaceViewModel {
                 self.draftOwnedFiles.formUnion(editor.capture.discardableLocalMediaFilePaths)
                 self.descriptionDraft = ObservationContext()
                 self.isReviewActive = true
+                ObservationHistoryDiagnostics.workspace(.ready)
             }
             return true
         } catch {

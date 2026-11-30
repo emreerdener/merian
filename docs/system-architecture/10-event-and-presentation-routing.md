@@ -350,6 +350,20 @@ C remain unmounted until A's exact dismissal callback, then only C mounts. This
 removes overlapping-sheet races and makes interactive dismissal and programmatic
 dismissal use the same completion path.
 
+Camera restoration also observes the final `isCameraUncovered` transition. A
+deferred History route can still occupy the coordinator when the root sheet's
+`onDismiss` runs; completing that route must restart the camera even when no new
+sheet is presented. The existing active-scene, visual-mode, presentation,
+dismissal and queued/in-flight route guards remain authoritative.
+
+After a History route enters Capture, media preload is an observed workspace
+state with visible progress and a preload-only Cancel. Cancel invalidates the
+editor and temporary staging without discarding a saved identification or
+durable child. The old loader must pass editor identity before clearing the task
+or publishing staged media, so late completion cannot unlock or replace a newer
+workspace. Loaded and frozen drafts keep their existing discard/retry contracts;
+ordinary admission and account guards remain unchanged.
+
 Capture's staged-description editor, describe-question sheet, staged-video
 cover, crop cover, and feedback survey remain feature-local presentation owners.
 They explicitly report occupancy to route consumption and call
@@ -728,9 +742,12 @@ and unavailable local storage defer presentation; Apple-revocation cleanup takes
 priority, and the update alert waits until onboarding/consent is complete. The
 alert says **Update Naturebook**, explains that saved observations are safe, and
 offers **Update app** and **Not now**. It never names a provider or exposes
-protocol details. Dismissal suppresses repeated prompts for that account during
-the process, without clearing the persisted pause or restricting local library
-access. An explicit retry can reopen the prompt.
+protocol details. Dismissal persists for that account and installed
+release/build across launches, without clearing the compatibility pause or
+restricting local library access. Repeated denials on the same build retain the
+dismissal. An explicit retry can reopen the prompt, and a new denial on a
+different installed build can prompt again. Account cleanup removes both the
+pause and dismissal.
 
 Debug builds on physical devices and all simulator builds suppress this prompt,
 including after relaunch and explicit retry, because these development
@@ -739,13 +756,16 @@ enforces compatibility pauses; suppression does not authorize incompatible
 requests or clear saved recovery state. Release device builds retain the update
 prompt.
 
-**Update app** opens Naturebook's verified App Store listing,
-`https://apps.apple.com/app/id6760208440`. Opening or returning from the store
-does not prove an update was installed. Only a changed bundle release/build
-permits affected requests to retry. History gets a foreground retry after that
-change; paused identification scans remain available for explicit retry from
-Scans, preserving quota and completed-result ownership. No automatic model
-request burst is introduced.
+**Update app** routes sandbox-receipt installations to Naturebook in TestFlight
+using `itms-beta://beta.itunes.apple.com/v1/app/6760208440`; if TestFlight
+cannot open, it opens Apple's TestFlight installation/help page. Other
+installations open Naturebook's verified App Store listing,
+`https://apps.apple.com/app/id6760208440`. Opening or returning from either
+channel does not prove an update was installed. Only a changed bundle
+release/build permits affected requests to retry. History gets a foreground
+retry after that change; paused identification scans remain available for
+explicit retry from Scans, preserving quota and completed-result ownership. No
+automatic model request burst is introduced.
 
 Before enabling a reader requirement, release and verify a compatible app at
 that listing, including the previous-release upgrade check. TestFlight and

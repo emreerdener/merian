@@ -59,6 +59,17 @@ refreshes Identification without dismissing History. The card stack is described
 above; remaining individual-version actions are tracked in the
 [redesign roadmap](../../../../../../docs/rfcs/identification-history-version-actions-and-redesign-2026-10-11.md).
 
+If opening the saved History session fails, the Identification navigation stack
+shows a History unavailable destination with an explicit retry and Back/Close.
+It does not send the error to the covered Insights screen. Retry uses the same
+scan/generation and account/enrollment checks. For an eligible older scan, the
+production opener imports its preserved saved identification as the first entry,
+with imported origin and the original source digest. It does not reconstruct
+unrecorded prior analyses or fall back to a legacy mutation. Back and sheet
+dismissal clear the failure. Any session opened before a later admission failure
+is closed. The History UI regression exercises failure, retry, selection and
+Undo without live account or provider work.
+
 ## Initial audio/video completion UI candidate
 
 The Debug-only `-seedInitialMediaHistory` fixture exercises ordinary initial
@@ -548,11 +559,56 @@ JSON before embedding it in the display cache. V1/V2 cache validation accepts
 only equivalent nested JSON key ordering/whitespace, preserving candidate array
 order, every value and all other display fields. Rendering uses the trusted
 projection rederived from immutable result bytes. Existing valid cache bytes
-remain unchanged during authority updates; V3 saved-display validation keeps its
-original exact-byte contract. No SwiftData schema or immutable result is
-changed.
+remain unchanged during authority updates. Existing V3 strict schema-1 and
+ordinary schema-2 local caches retain their contracts; the separately documented
+legacy primary-bound schema-3 adapter owns its explicit mappings. No SwiftData
+schema or immutable server result is changed.
 
 The History sheet owns candidate presentation above its dynamic list sections.
 Covering History with that child does not close the session or reload its page;
 explicit Done and the shell's actual dismissal own cleanup. Candidate closure
 retires only its presentation, preserving the borrowed review's durable request.
+
+## Local opening diagnostics
+
+The existing `HistoryTesting` configuration reports fixed stages and allowlisted
+error categories for History session/context opening, page/preview reads, and
+saved reanalysis resolution versus final target validation. Enrollment adds its
+own failed checkpoint and error category. Unknown error values are never
+reflected or printed. Normal Release emits none of these diagnostics. This
+instrumentation preserves cancellation, owner/session checks, local rollback and
+durable holds; it does not establish that an empty History or failed reanalysis
+is repaired.
+
+## Legacy primary-bound enrollment recovery
+
+The proofless V3 first-enrollment path may retain a restorable local display
+only when immutable primary identity, visible names and surviving result content
+bind it to the server baseline. Known local UUID/candidate representation
+differences use the schema-3 adapter documented in
+[scan-to-history](../../../../../../docs/development-guides/25-scan-to-history.md#november-29--legacy-primary-bound-display-recovery).
+Saved reanalysis accepts a pristine review acknowledgement only after re-reading
+the committed, validated cache. Missing identity evidence still fails closed;
+History is never unblocked with a non-restorable placeholder.
+
+## November 29 — automatic legacy import
+
+An explicit History or saved-reanalysis action now shares the existing
+enrollment owner. History uses `openImportingSaved` before its ordinary
+read-only session; menu checks and page refreshes remain read-only. The fallback
+for scans without primary identity stores a separate schema-4
+`imported_saved_identification` display, without constructing original provider
+evidence. Provenance may be absent or matching, strictly decoded known
+pre-primary metadata, with explicit version/provider/schema/variant/operation
+checks. Malformed, unknown and primary-required metadata remain blocked. Schema
+4 alone permits nil/JSON-null versus empty-array representations of no
+alternatives, preserving original bytes. Nonempty candidate conflicts remain
+blocked. Account/source/review guards, unchanged content, ordered candidate
+mappings, and restorable selection/Undo remain required. Imported cards are
+labeled accordingly. Cancellation stops the presentation waiter; repeat opening
+does not create another baseline.
+
+This supersedes earlier missing-primary rejection only for the bounded automatic
+import path. The canonical contract is **November 29 — automatic import of older
+saved identifications** in `docs/development-guides/25-scan-to-history.md`.
+Candidate verification and physical-phone recovery remain separate.

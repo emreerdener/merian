@@ -329,14 +329,14 @@ struct OrdinaryInferenceCompletionTests {
         let access = SavedIdentificationReanalysisAccess.prepared(cloud: cloud, enrollment: .init(), currentOwner: { fixture.owner },
             generation: { 1 }, sessionIsCurrent: { _ in true }, containerIsCurrent: { $0 === fixture.container }, dispatch: { _ in })
         let request = try access.prepare(fixture.id, baseline, fixture.container)
-        if mode != "success" {
+        if mode != "success" && mode != "noProof" {
             await #expect(throws: (any Error).self) { try await request.resolve() }
             #expect(calls == 1)
             #expect(try ModelContext(fixture.container).fetchCount(FetchDescriptor<LocalAnalysisRecord>()) == 0)
             #expect(try ObservationHistoryEnrollmentIntent.holds(fixture.id, context: ModelContext(fixture.container)))
             return
         }
-        let proof = try #require(try OrdinaryInferenceCompletion.retained(for: scan, owner: fixture.owner, context: context))
+        let proof = try OrdinaryInferenceCompletion.retained(for: scan, owner: fixture.owner, context: context)
         let action = try await request.resolve()
         #expect(try action.resolve().analysisID == UUID(uuidString: analysis))
         let fresh = ModelContext(fixture.container)
@@ -346,11 +346,20 @@ struct OrdinaryInferenceCompletionTests {
         #expect(restored.speciesId == scan.speciesId && restored.candidatesData == scan.candidatesData)
         #expect(calls == 1)
         #expect(try !ObservationHistoryEnrollmentIntent.holds(fixture.id, context: fresh))
-        #expect(try SavedIdentificationDisplayBaseline.captureOrdinary(restored, matching: result, proof: proof, owner: UUID()) == nil)
-        let wrongScan = OrdinaryInferenceCompletion.Proof(version: proof.version, ownerID: proof.ownerID, scanID: UUID(),
-            generation: proof.generation, resultSHA256: proof.resultSHA256, projection: proof.projection,
-            speciesID: proof.speciesID, pristineReviewSHA256: proof.pristineReviewSHA256)
-        #expect(try SavedIdentificationDisplayBaseline.captureOrdinary(restored, matching: result, proof: wrongScan, owner: fixture.owner) == nil)
+        if let proof {
+            #expect(mode == "success")
+            #expect(try SavedIdentificationDisplayBaseline.captureOrdinary(restored, matching: result, proof: proof, owner: UUID()) == nil)
+            let wrongScan = OrdinaryInferenceCompletion.Proof(version: proof.version, ownerID: proof.ownerID, scanID: UUID(),
+                generation: proof.generation, resultSHA256: proof.resultSHA256, projection: proof.projection,
+                speciesID: proof.speciesID, pristineReviewSHA256: proof.pristineReviewSHA256)
+            #expect(try SavedIdentificationDisplayBaseline.captureOrdinary(restored, matching: result, proof: wrongScan, owner: fixture.owner) == nil)
+        } else {
+            #expect(mode == "noProof")
+            let imported = try JSONSerialization.jsonObject(with: cached) as! [String: Any]
+            #expect(imported["schema_version"] as? Int == 4)
+            #expect(imported["origin"] as? String == "imported_saved_identification")
+            #expect(imported["original_completion_sha256"] == nil)
+        }
         for changeIdentity in [false, true] {
             let changedResult = ObservationHistoryPage.Result(version: result.version, photos: result.photos, audio: result.audio,
                 video: result.video, analysisID: changeIdentity ? UUID() : result.analysisID, completedAt: result.completedAt,

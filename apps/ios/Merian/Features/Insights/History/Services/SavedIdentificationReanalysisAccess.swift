@@ -41,7 +41,11 @@ struct SavedIdentificationReanalysisAccess {
                     try Task.checkCancellation()
                     guard current() else { throw ObservationHistoryError.accountChanged }
                     let baseline = try ObservationHistoryStateSyncService.displayBaseline(observation: observation, container: container)
-                    guard baseline.retainsIdentification(of: displayed, ordinaryCompletion: ordinary) else { throw ObservationHistoryError.resultConflict }
+                    let legacy = try ordinary == nil
+                        ? SavedIdentificationDisplayBaseline.legacyAcknowledgement(observation: observation, owner: owner, container: container) : nil
+                    guard baseline.retainsIdentification(of: displayed, ordinaryCompletion: ordinary, legacyAcknowledgement: legacy) else {
+                        throw ObservationHistoryError.resultConflict
+                    }
                     return try action(observation: observation, analysis: analysis, owner: owner, container: container,
                         cloud: cloud, current: current)
                 })

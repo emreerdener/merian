@@ -1,3 +1,23 @@
+## November 29 — visible reanalysis preparation
+
+The shared workspace observes its reanalysis preload task and displays
+“Preparing reanalysis…” with Cancel while media is loading. Cancel is limited to
+preload: it invalidates presentation staging, preserves saved identifications
+and durable requests, and fences late completion by editor identity. Loaded or
+frozen requests retain their existing discard/retry behavior. HistoryTesting
+emits closed preparation-stage names without scan identities or payloads. This
+makes a pending load visible and escapable; it does not establish the cause of
+the reported device delay.
+
+## November 29 — camera restoration after deferred History routing
+
+The orchestration modifier restores the camera when its guarded uncovered state
+becomes true, including when a deferred reanalysis route finishes after the
+Insight dismissal callback. Foreground, mode, presentation and route fences are
+unchanged. This corrects a source-level restart gap; it does not establish the
+cause of a phone freeze or resolve separate reanalysis-opening warnings. See the
+[routing contract](../../../../../../docs/system-architecture/10-event-and-presentation-routing.md).
+
 ## November 21 — final UI qualification in progress
 
 Root Field notes mounts as a sibling modal layer and owns the sole active draft

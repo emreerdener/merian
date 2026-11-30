@@ -10,7 +10,6 @@ import Observation
     private let currentAccountID: @MainActor () -> UUID?
     private let build: String
     private let allowsUpdatePrompt: Bool
-    private var dismissedAccounts: Set<UUID> = []
 
     nonisolated static var platformAllowsUpdatePrompt: Bool {
         #if DEBUG || targetEnvironment(simulator)
@@ -79,7 +78,7 @@ import Observation
         }
         guard let accountID = currentAccountID(),
               requiresUpdate(scope, accountID: accountID) else { return false }
-        dismissedAccounts.remove(accountID)
+        store.setPromptDismissed(false, accountID: accountID, build: build)
         refresh()
         return true
     }
@@ -91,14 +90,16 @@ import Observation
             showsPrompt = false
             return
         }
-        showsPrompt = !dismissedAccounts.contains(accountID)
+        showsPrompt = !store.isPromptDismissed(accountID: accountID, build: build)
             && ClientUpdateRequirementStore.Scope.allCases.contains {
                 requiresUpdate($0, accountID: accountID)
             }
     }
 
     func dismiss() {
-        if let accountID = currentAccountID() { dismissedAccounts.insert(accountID) }
+        if let accountID = currentAccountID() {
+            store.setPromptDismissed(true, accountID: accountID, build: build)
+        }
         showsPrompt = false
     }
 }

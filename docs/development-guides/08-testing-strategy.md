@@ -127,6 +127,13 @@ ceiling. This adds coverage, not a limit exception. The local-only
 HistoryTesting diagnostic candidate records operation stages and closed error
 categories; it does not qualify or fix the retained Undo freeze.
 
+The November 29 opening diagnostic adds closed enrollment checkpoints and
+session/page/reanalysis failure categories under the same `HistoryTesting` gate.
+The enrollment suite checks that arbitrary error descriptions are never read;
+existing enrollment rollback and saved-handoff tests cover unchanged failure
+behavior. Release remains free of diagnostic logging. Phone root-cause and
+recovery evidence must be collected separately from synthetic passes.
+
 ### Inactive initial status-to-History checkpoint
 
 The204 settled-presentation join passed three methods/four cases in
@@ -348,6 +355,14 @@ History menu cache-admission repair adds exact preflight coverage for
 matching the existing Insights Shell and App root ceilings. The existing History
 UI selector now opens its bounded page even when the synthetic local-count probe
 returns false. No architecture limit is raised.
+
+History opening-failure coverage adds `InsightSheetView+Identification.swift`
+and `InsightSheetView+Presentations.swift` to the same 600 newline-segment
+preflight rule. The existing History UI selector exercises an early open failure
+and a later session admission failure above the Identification sheet. Successful
+retry requires the failed session to have closed exactly once, then the selector
+checks selection and Undo. This fixture does not establish enrollment or History
+persistence on a physical device.
 
 Candidate paths must use canonical repository-relative file spelling; aliases,
 symlinks and directory arguments are rejected. Policy-only changes enter native

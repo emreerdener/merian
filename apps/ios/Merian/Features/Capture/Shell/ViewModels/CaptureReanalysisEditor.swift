@@ -62,17 +62,21 @@ final class CaptureReanalysisEditor {
     /// Loading is presentation-only: it never creates a child or submits work.
     func loadForWorkspace() async {
         if session?.source.composition != nil || session?.source.initialEvidence != nil, let workspaceComposition {
+            ObservationHistoryDiagnostics.workspace(.composition)
             await loadWorkspaceMedia(workspaceComposition.load, discard: workspaceComposition.discardStaging)
             return
         }
         if session?.source.video != nil, let workspaceVideo {
+            ObservationHistoryDiagnostics.workspace(.video)
             await loadWorkspaceMedia(workspaceVideo.load, discard: workspaceVideo.discardStaging)
             return
         }
         if session?.source.audio != nil, let workspaceAudio {
+            ObservationHistoryDiagnostics.workspace(.audio)
             await loadWorkspaceMedia(workspaceAudio.load, discard: workspaceAudio.discardStaging)
             return
         }
+        ObservationHistoryDiagnostics.workspace(.retainedPhotos)
         await loadRetainedOptions()
         // Automatic preload cannot silently turn a failed retained-media read
         // into an empty composition. The separate chooser's explicit continue
@@ -88,6 +92,7 @@ final class CaptureReanalysisEditor {
             return
         }
         selectedPhotoIDs = originals
+        ObservationHistoryDiagnostics.workspace(.photoSelection)
         await loadSelection()
     }
 

@@ -403,13 +403,17 @@ view. See the
 [What’s New contract](../../../../docs/development-guides/12-in-app-changelog.md#whats-new-sheet).
 
 `Lifecycle/AppUpdateCoordinator` owns the account/build-scoped compatibility
-pause and prompt dismissal state. The root uses `Presentation/AppRootAlertHost`
-and one `AppRootAlertPolicy` to defer the update prompt behind account-deletion
-recovery, Apple-revocation cleanup, and onboarding. The App Store action does
-not clear the pause. Debug builds on physical devices and all simulator builds
-suppress the update prompt because these installations have no App Store update
-path; compatibility pauses still apply. Release device builds retain the prompt.
-See the
+pause and prompt dismissal state. Dismissal persists per account and installed
+release/build across launches; explicit retries can reopen the prompt without
+clearing the pause. The update action routes sandbox-receipt installations to
+TestFlight, with Apple's TestFlight help page as a fallback if it cannot open;
+other installations use the App Store listing. The root uses
+`Presentation/AppRootAlertHost` and one `AppRootAlertPolicy` to defer the update
+prompt behind account-deletion recovery, Apple-revocation cleanup, and
+onboarding. The App Store action does not clear the pause. Debug builds on
+physical devices and all simulator builds suppress the update prompt because
+these installations have no App Store update path; compatibility pauses still
+apply. Release device builds retain the prompt. See the
 [update-required UX contract](../../../../docs/system-architecture/10-event-and-presentation-routing.md#update-required-presentation).
 
 ## Guided device review
@@ -440,25 +444,25 @@ release qualification remain separate. `HistoryReanalysisCompositionTests`
 exercises the actual prepared photo/editor/persistence/status handoff with
 synthetic tickets, bytes and isolated files.
 
-The inert history/reanalysis composition also exposes a protected saved-result
-entry using the same cloud/account/session dependencies and QueueManager's
-retained enrollment owner. Its current-container predicate follows the queue's
-bound ModelContext. The bundle still starts no work and is not installed by
-ordinary live factories. Explicit taps freeze their displayed baseline; History
-and status reads do not enroll.
+The history/reanalysis composition also exposes a protected saved-result entry
+using the same cloud/account/session dependencies and QueueManager's retained
+enrollment owner. Its current-container predicate follows the queue's bound
+ModelContext. Constructing the bundle starts no work. Explicit History or
+reanalysis taps freeze the displayed baseline and may import an eligible saved
+identification as the first entry through the guarded enrollment owner. Status
+reads do not enroll.
 
 The App root now retains one optional bundle from `appInstallation`. The
-immutable `isAppInstallationQualified` constant is false in default
-Debug/Release, so the factory is not evaluated there. `HistoryTesting` enables
-this same complete bundle only after compiled/bundled primary-identity and
-beta-host validation, using normal OAuth; `HistoryQualification` retains its
-separate scoped Auth controls. No user preference, remote flag or consent state
-can enable this source-controlled boundary. When qualified, the same retained
-bundle supplies Capture synchronously before its State ViewModel is created and
-supplies a feature-owned grouped Insight environment value across the complete
-workspace, including navigation and modal hosts. It never installs individual
-global optional services. Explicit injected feature dependencies take
-precedence.
+immutable `isAppInstallationQualified` constant is false in default Debug.
+Release and `HistoryTesting` enable this same complete bundle only after
+compiled/bundled primary-identity and beta-host validation, using normal OAuth;
+`HistoryQualification` retains its separate scoped Auth controls. No user
+preference, remote flag or consent state can enable this source-controlled
+boundary. When qualified, the same retained bundle supplies Capture
+synchronously before its State ViewModel is created and supplies a feature-owned
+grouped Insight environment value across the complete workspace, including
+navigation and modal hosts. It never installs individual global optional
+services. Explicit injected feature dependencies take precedence.
 
 ### Prepared audio Capture assembly
 

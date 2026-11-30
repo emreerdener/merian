@@ -1251,6 +1251,7 @@ jobs:
             "-seedNonBiologicalCollectionRoute" \
             "-seedPrivateScanMapFlow" \
             "-seedIdentificationHistory" \
+            "-seedIdentificationHistoryOpenFailure" \
             "-seedSavedAudioChooser" \
             "-seedAudioReanalysisSheet" \
             "-seedSavedReanalysisFailure" \

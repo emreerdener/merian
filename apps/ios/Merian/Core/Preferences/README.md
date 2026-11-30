@@ -128,11 +128,13 @@ Repository and cloud-convergence tests live under
 `MerianTests/Core/Data/SpeciesPreferences/`; Preferences tests retain ownership
 of only legacy cleanup, the pending-delete store, and diagnostic persistence.
 
-`Stores/ClientUpdateRequirementStore.swift` records only the installed
-release/build for identification or history compatibility denials, scoped by
-account. `AccountScopedPreferences` removes its registered key prefix during
-account cleanup. Prompt state and effects belong to `AppUpdateCoordinator`; the
-store has no network, view, or queue dependencies.
+`Stores/ClientUpdateRequirementStore.swift` records the installed release/build
+for identification or history compatibility denials and the dismissed prompt's
+release/build, scoped by account. Dismissal survives relaunch without clearing
+either compatibility pause. `AccountScopedPreferences` removes the pause and
+dismissal through its registered key prefix during account cleanup. Prompt state
+and effects belong to `AppUpdateCoordinator`; the store has no network, view, or
+queue dependencies.
 
 ## Map preferences
 

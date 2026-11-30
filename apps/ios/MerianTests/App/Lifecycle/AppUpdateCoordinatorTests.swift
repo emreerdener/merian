@@ -58,13 +58,21 @@ struct AppUpdateCoordinatorTests {
         original.refresh()
         #expect(!original.showsPrompt)
         #expect(original.requiresUpdate(.history, accountID: account))
-        #expect(original.blocksRetry(errorCode: "client_update_required"))
-        #expect(original.showsPrompt)
 
         let relaunched = AppUpdateCoordinator(defaults: defaults, buildIdentity: "1:10", allowsUpdatePrompt: true) { account }
         relaunched.refresh()
-        #expect(relaunched.showsPrompt)
+        #expect(!relaunched.showsPrompt)
+        relaunched.record(.history)
+        relaunched.record(.identification)
+        #expect(!relaunched.showsPrompt)
+        #expect(relaunched.requiresUpdate(.history, accountID: account))
+        #expect(relaunched.requiresUpdate(.identification, accountID: account))
         #expect(!relaunched.shouldRetryHistoryAfterUpdate)
+        for code in ["client_update_required", "server_result_local_recovery_update_required"] {
+            #expect(relaunched.blocksRetry(errorCode: code))
+            #expect(relaunched.showsPrompt)
+            relaunched.dismiss()
+        }
 
         let updated = AppUpdateCoordinator(defaults: defaults, buildIdentity: "1:11", allowsUpdatePrompt: true) { account }
         updated.refresh()
@@ -75,6 +83,9 @@ struct AppUpdateCoordinatorTests {
         #expect(!updated.blocksRetry(errorCode: "server_result_local_recovery_update_required"))
         updated.historySucceeded(accountID: account)
         #expect(!updated.shouldRetryHistoryAfterUpdate)
+        updated.record(.history)
+        #expect(updated.showsPrompt)
+        #expect(updated.requiresUpdate(.history, accountID: account))
     }
 
     @Test func accountSwitchAndLateProducerCannotPauseAnotherAccount() throws {
@@ -97,6 +108,13 @@ struct AppUpdateCoordinatorTests {
         current = first
         subject.refresh()
         #expect(subject.showsPrompt)
+        subject.dismiss()
+        current = second
+        subject.record(.history)
+        #expect(subject.showsPrompt)
+        current = first
+        subject.refresh()
+        #expect(!subject.showsPrompt)
     }
 
     @Test func historyAndIdentificationPausesRemainIndependentAndCleanupPurgesThem() throws {
@@ -115,9 +133,42 @@ struct AppUpdateCoordinatorTests {
         updated.historySucceeded(accountID: account)
         #expect(subject.requiresUpdate(.identification, accountID: account))
         #expect(!subject.requiresUpdate(.history, accountID: account))
+        subject.dismiss()
         #expect(AccountScopedPreferences.purgeAndVerify(userDefaults: defaults))
         subject.refresh()
         #expect(!subject.showsPrompt)
+        subject.record(.identification)
+        #expect(subject.showsPrompt)
+    }
+
+    @Test func updateDestinationFollowsInstallationReceipt() {
+        let sandbox = URL(fileURLWithPath: "/StoreKit/sandboxReceipt")
+        let production = URL(fileURLWithPath: "/StoreKit/receipt")
+        #expect(AppUpdatePresentation.updateURL(receiptURL: sandbox) == AppUpdatePresentation.testFlightURL)
+        #expect(AppUpdatePresentation.updateURL(receiptURL: production) == AppUpdatePresentation.appStoreURL)
+        #expect(AppUpdatePresentation.updateURL(receiptURL: nil) == AppUpdatePresentation.appStoreURL)
+        #expect(AppUpdatePresentation.testFlightURL.absoluteString == "itms-beta://beta.itunes.apple.com/v1/app/6760208440")
+    }
+
+    @Test func unavailableTestFlightOpensHelpWithoutSwitchingToPublicRelease() async {
+        var opened: [URL] = []
+        await AppUpdatePresentation.openUpdate(receiptURL: URL(fileURLWithPath: "/StoreKit/sandboxReceipt")) {
+            opened.append($0)
+            return false
+        }
+        #expect(opened == [AppUpdatePresentation.testFlightURL, AppUpdatePresentation.testFlightHelpURL])
+    }
+
+    @Test func successfulUpdateNavigationDoesNotOpenFallback() async {
+        for receipt in ["sandboxReceipt", "receipt"] {
+            var opened: [URL] = []
+            let receiptURL = URL(fileURLWithPath: "/StoreKit/\(receipt)")
+            await AppUpdatePresentation.openUpdate(receiptURL: receiptURL) {
+                opened.append($0)
+                return true
+            }
+            #expect(opened == [AppUpdatePresentation.updateURL(receiptURL: receiptURL)])
+        }
     }
 
     @Test func rootPromptDefersForRecoveryAndOnboardingWithoutDiscardingRequest() {

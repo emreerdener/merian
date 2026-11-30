@@ -30,8 +30,8 @@ extension InsightSheetView {
             if let reanalysisStatusModel { ReanalysisStatusSheet(model: reanalysisStatusModel) }
         case .identification(let scanID, let generation):
             identificationContent(scanID: scanID, generation: generation)
-        case .identificationHistory:
-            if let historyModel { IdentificationHistorySheet(model: historyModel, candidateRendering: dependencies.candidateRendering) }
+        case .identificationHistory(let scanID, let generation):
+            historyDestination(scanID: scanID, generation: generation)
         case .paywall:
             PaywallView()
         case .fieldTripAuthor(let route):
@@ -343,12 +343,13 @@ extension InsightSheetView {
         case .reanalysisStatus:
             reanalysisStatusModel?.close(); reanalysisStatusModel = nil
         case .identification(let scanID, let generation):
-            historyModel?.close(); historyModel = nil
+            cancelHistoryOpening(); historyModel?.close(); historyModel = nil
+            historyOpeningFailed = false
             identificationHistoryVisible = false
             resumeIdentificationContinuation(scanID: scanID, generation: generation)
             resumeHistoryReanalysis(scanID: scanID, generation: generation)
         case .identificationHistory(let scanID, let generation):
-            historyModel?.close(); historyModel = nil
+            cancelHistoryOpening(); historyModel?.close(); historyModel = nil
             resumeHistoryReanalysis(scanID: scanID, generation: generation)
         case .paywall, .fieldTripAuthor, .exploreOnboarding:
             break
@@ -385,7 +386,7 @@ extension InsightSheetView {
         case .identification(let scanId, let generation):
             viewModel.isPresentingLocalRecord(scanId: scanId, generation: generation)
         case .identificationHistory(let scanId, let generation):
-            historyModel != nil && viewModel.isPresentingLocalRecord(scanId: scanId, generation: generation)
+            (historyModel != nil || historyOpeningToken != nil || historyOpeningFailed) && viewModel.isPresentingLocalRecord(scanId: scanId, generation: generation)
         case .paywall:
             viewModel.state.showPaywall
         case .fieldTripAuthor:
@@ -451,13 +452,13 @@ extension InsightSheetView {
             reanalysisStatusModel?.close()
             if releasePayload { reanalysisStatusModel = nil }
         case .identification:
+            cancelHistoryOpening()
             if releasePayload {
                 cancelIdentificationContinuation()
-                historyModel?.close(); historyModel = nil
-                identificationHistoryVisible = false
+                resetHistoryPresentation()
             }
         case .identificationHistory:
-            historyModel?.close()
+            cancelHistoryOpening(); historyModel?.close()
             if releasePayload { historyModel = nil; pendingHistoryReanalysis = nil }
         case .paywall:
             viewModel.state.showPaywall = false

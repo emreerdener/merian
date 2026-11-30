@@ -174,4 +174,23 @@ enum AppUpdatePresentation {
     // Naturebook's reviewed App Store Connect app ID. Activation requires a
     // compatible public release to be available at this listing first.
     static let appStoreURL = URL(string: "https://apps.apple.com/app/id6760208440")!
+    static let testFlightURL = URL(string: "itms-beta://beta.itunes.apple.com/v1/app/6760208440")!
+    static let testFlightHelpURL = URL(string: "https://testflight.apple.com/")!
+
+    static func updateURL(receiptURL: URL?) -> URL {
+        receiptURL?.lastPathComponent == "sandboxReceipt" ? testFlightURL : appStoreURL
+    }
+
+    @MainActor
+    static func openUpdate(
+        receiptURL: URL? = Bundle.main.appStoreReceiptURL,
+        openURL: (URL) async -> Bool
+    ) async {
+        let destination = updateURL(receiptURL: receiptURL)
+        let opened = await openURL(destination)
+        if !opened, destination == testFlightURL {
+            // TestFlight may have been removed after installing the beta.
+            _ = await openURL(testFlightHelpURL)
+        }
+    }
 }

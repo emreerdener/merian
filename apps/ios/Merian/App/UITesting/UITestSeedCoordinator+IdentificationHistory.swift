@@ -15,15 +15,37 @@ extension UITestSeedCoordinator {
             dispatch: { _ in assertionFailure("Failed protected entry must not route") })
     }
 
-    @MainActor static var identificationHistoryAccess: IdentificationHistoryAccess? {
+    // Keep the scripted failure sequence stable when SwiftUI reconstructs the shell.
+    @MainActor static let identificationHistoryAccess: IdentificationHistoryAccess? = {
         guard isEnabled, ProcessInfo.processInfo.arguments.contains("-seedIdentificationHistory") else { return nil }
+        let exercisesOpenFailures = ProcessInfo.processInfo.arguments.contains("-seedIdentificationHistoryOpenFailure")
+        var openAttempts = 0
+        var failedSessionCloseCount = 0
         // Sparse-cache regression: the real menu must open the bounded page
         // even when a local count cannot establish multiple saved versions.
         return IdentificationHistoryAccess(hasMultiple: { _, _ in false }, open: { _, _ in
             let fixture = IdentificationHistoryUIFixture()
+            if exercisesOpenFailures {
+                openAttempts += 1
+                if openAttempts == 1 { throw ObservationHistoryError.unavailable }
+                if openAttempts == 2 {
+                    var failed = fixture.dependencies
+                    failed.context = { throw ObservationHistoryError.accountChanged }
+                    failed.close = { failedSessionCloseCount += 1 }
+                    failed.publicationConsent = .init(
+                        prepare: { _ in throw ObservationHistoryError.unavailable },
+                        stage: { _ in throw ObservationHistoryError.unavailable },
+                        status: { _, _ in throw ObservationHistoryError.unavailable },
+                        recoverTarget: { _ in throw ObservationHistoryError.unavailable }, generation: { 0 })
+                    return failed
+                }
+                // Retry cannot succeed unless the partially opened service was
+                // closed exactly once after its admission check failed.
+                guard failedSessionCloseCount == 1 else { throw ObservationHistoryError.unavailable }
+            }
             return fixture.dependencies
         })
-    }
+    }()
 }
 
 /// Domain-value fixture for the production sheet/state machine. No live account,

@@ -10,6 +10,16 @@ struct ClientUpdateRequirementStore {
 
     let defaults: UserDefaults
 
+    func isPromptDismissed(accountID: UUID, build: String) -> Bool {
+        defaults.dictionary(forKey: key(accountID))?["dismissedBuild"] as? String == build
+    }
+
+    func setPromptDismissed(_ dismissed: Bool, accountID: UUID, build: String) {
+        var values = defaults.dictionary(forKey: key(accountID)) ?? [:]
+        values["dismissedBuild"] = dismissed ? build : nil
+        defaults.set(values, forKey: key(accountID))
+    }
+
     func blockedBuild(for scope: Scope, accountID: UUID) -> String? {
         defaults.dictionary(forKey: key(accountID))?[scope.rawValue] as? String
     }

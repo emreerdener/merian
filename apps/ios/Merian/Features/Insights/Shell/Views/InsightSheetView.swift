@@ -35,6 +35,9 @@ struct InsightSheetView: View {
     @State var historyAvailabilityRevision: UInt64 = 0
     @State var historyModel: IdentificationHistoryViewModel?
     @State var identificationHistoryVisible = false
+    @State var historyOpeningFailed = false
+    @State var historyOpeningTask: Task<Void, Never>?
+    @State var historyOpeningToken: UUID?
     @State var identificationContinuation: IdentificationSheetContinuation?
     @State var selectedPublicationModel: IdentificationPublicationModel?
     @State var publicationContinuation = PublicationConsentContinuation()
@@ -196,7 +199,7 @@ struct InsightSheetView: View {
                 closeSelectedNameConfirmation(); closeSelectedCandidateReview()
                 selectedReviewHost.close()
                 publicationContinuation.clear()
-                historyModel?.close(); historyModel = nil; pendingHistoryReanalysis = nil
+                cancelHistoryOpening(); historyModel?.close(); historyModel = nil; pendingHistoryReanalysis = nil
                 reanalysisStatusModel?.close(); reanalysisStatusModel = nil
                 viewModel.endPresentationSession()
                 activeShellPresentation = nil
@@ -228,7 +231,7 @@ struct InsightSheetView: View {
             cancelSavedReanalysis()
             closeSelectedNameConfirmation(); closeSelectedCandidateReview()
             closeSelectedPublication()
-            historyModel?.close(); historyModel = nil; pendingHistoryReanalysis = nil
+            cancelHistoryOpening(); historyModel?.close(); historyModel = nil; pendingHistoryReanalysis = nil
             reanalysisStatusModel?.close(); reanalysisStatusModel = nil
             cancelOrDismissShellPresentation { if case .reanalysisStatus = $0 { true } else { false } }
             cancelOrDismissShellPresentation { if case .identificationHistory = $0 { true } else { false } }

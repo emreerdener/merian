@@ -41,6 +41,9 @@ struct IdentificationHistoryCard<Controls: View>: View {
                                 Text(date, format: .dateTime.month().day().year().hour().minute())
                                     .font(.caption).foregroundStyle(.secondary)
                             }
+                            if row.isImported {
+                                Text("Imported saved identification").font(.caption).foregroundStyle(.secondary)
+                            }
                             Text(row.title).font(.headline)
                             if let scientific = row.scientificName, scientific != row.title {
                                 Text(scientific).font(.caption).italic().foregroundStyle(.secondary)

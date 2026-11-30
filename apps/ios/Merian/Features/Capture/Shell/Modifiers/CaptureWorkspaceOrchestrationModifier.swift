@@ -51,6 +51,9 @@ struct CaptureWorkspaceOrchestrationModifier: ViewModifier {
         eventContent(content)
             .onChange(of: isCameraUncovered, initial: true) { _, visible in
                 isViewfinderVisible = visible
+                // A deferred route can finish after the sheet's onDismiss.
+                // Restore only once every presentation and route fence clears.
+                if visible { cameraManager.startSession() }
             }
             .onChange(of: viewModel.activePresentation, initial: true) { _, presentation in
                 if presentation != nil { rootPresentationAwaitingDismissal = true }

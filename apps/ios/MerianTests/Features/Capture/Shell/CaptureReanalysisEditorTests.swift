@@ -336,6 +336,58 @@ struct CaptureReanalysisEditorTests {
         #expect(workspace.draftSession.generation == generation && workspace.reanalysisEditor == nil)
     }
 
+    @Test func cancelledPreloadUnlocksCaptureAndCannotReplaceANewerWorkspace() async throws {
+        let seed = try fixture.seed(count: 1), root = try ObservationReanalysisFileStoreTests().directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let previous = OfflineQueueManager.shared.modelContext
+        defer { OfflineQueueManager.shared.modelContext = previous }
+        OfflineQueueManager.shared.modelContext = ModelContext(seed.container)
+        let context = ModelContext(seed.container)
+        let originalSelection = try #require(context.fetch(FetchDescriptor<LocalScanRecord>()).first).selectedAnalysisID
+        var releases: [CheckedContinuation<Data, Never>] = []
+        let loader = CaptureReanalysisEvidenceLoader(account: fixture.fixture.account(), loadPhoto: { _, _, _ in
+            await withCheckedContinuation { releases.append($0) }
+        })
+        let first = make(seed, root: root, loader: loader)
+        let second = make(seed, root: root, loader: loader)
+        var next = first
+        var dependencies = CaptureWorkspaceDependencies.live(diContainer: .preview)
+        dependencies.reanalysis = .init(open: { _, _ in next })
+        let workspace = CaptureWorkspaceViewModel(diContainer: .preview, dependencies: dependencies,
+            prewarmHeadersOnInit: false)
+        let target = HistoricalReanalysisTarget(observationID: seed.source.observationID,
+            analysisID: seed.source.analysisID, ownerID: seed.source.ownerID)
+        #expect(workspace.beginHistoryWorkspace(target))
+        let oldTask = try #require(workspace.reanalysisLoadTask)
+        for _ in 0..<100 where releases.isEmpty { await Task.yield() }
+        let oldRelease = try #require(releases.first)
+        #expect(workspace.isOpeningHistoryWorkspace && workspace.areCaptureActionsBlocked)
+        workspace.cancelHistoryWorkspaceOpening()
+        #expect(!workspace.isOpeningHistoryWorkspace && !workspace.areCaptureActionsBlocked)
+        #expect(workspace.reanalysisEditor == nil && workspace.stagedCapture.isEmpty && first.phase == .closed)
+        next = second
+        #expect(workspace.beginHistoryWorkspace(target))
+        let newTask = try #require(workspace.reanalysisLoadTask)
+        for _ in 0..<100 where releases.count < 2 { await Task.yield() }
+        try #require(releases.count == 2)
+        oldRelease.resume(returning: seed.bytes)
+        await oldTask.value
+        #expect(workspace.reanalysisEditor === second && workspace.isOpeningHistoryWorkspace)
+        #expect(workspace.stagedCapture.isEmpty && workspace.areCaptureActionsBlocked)
+        let newRelease = try #require(releases.last)
+        newRelease.resume(returning: seed.bytes)
+        await newTask.value
+        #expect(!workspace.isOpeningHistoryWorkspace && !workspace.areCaptureActionsBlocked)
+        #expect(workspace.stagedCapture.images.count == 1 && workspace.canEditHistoryWorkspace)
+        // Preload cancellation is unavailable after staging, including frozen work.
+        workspace.cancelHistoryWorkspaceOpening()
+        #expect(workspace.reanalysisEditor === second && workspace.stagedCapture.images.count == 1)
+        #expect(try context.fetch(FetchDescriptor<LocalScanRecord>()).first?.selectedAnalysisID == originalSelection)
+        #expect(try context.fetchCount(FetchDescriptor<OfflineJobRecord>()) == 0)
+        #expect(try context.fetchCount(FetchDescriptor<OfflineQueuedScan>()) == 0)
+        workspace.invalidateHistoryWorkspace()
+    }
+
     @Test func sharedWorkspaceSubmissionCreatesOneChildAndReturnsToExistingIdentification() async throws {
         let seed = try fixture.seed(count: 1), root = try ObservationReanalysisFileStoreTests().directory()
         defer { try? FileManager.default.removeItem(at: root) }

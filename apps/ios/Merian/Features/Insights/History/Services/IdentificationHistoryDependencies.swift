@@ -6,7 +6,41 @@ import UIKit
 struct IdentificationHistoryAccess {
     let hasMultiple: (String, ModelContainer) -> Bool
     let open: (String, ModelContainer) throws -> IdentificationHistoryDependencies
+    var openImportingSaved: ((String, ModelContainer) async throws -> IdentificationHistoryDependencies)?
     var requestReanalysis: ((HistoricalReanalysisTarget) -> Void)?
+
+    /// Only the explicit History tap uses this creation-capable path. Session,
+    /// listing, preview, menu availability and refresh remain read-only.
+    func importingSaved(cloud: ObservationHistoryCloudClient, enrollment: ObservationHistoryEnrollmentOwner,
+                        currentOwner: @escaping () -> UUID?, generation: @escaping () -> UInt64,
+                        sessionIsCurrent: @escaping (AuthTransitionSession) -> Bool,
+                        containerIsCurrent: @escaping (ModelContainer) -> Bool) -> Self {
+        var result = self
+        result.openImportingSaved = { id, container in
+            try Task.checkCancellation()
+            guard let owner = currentOwner(), containerIsCurrent(container) else { throw ObservationHistoryError.accountChanged }
+            let expectedGeneration = generation(), lease = try cloud.begin(owner)
+            let session = lease.session, leaseIsCurrent = cloud.isCurrent(lease)
+            cloud.finish(lease)
+            let current = {
+                currentOwner() == owner && generation() == expectedGeneration
+                    && sessionIsCurrent(session) && containerIsCurrent(container)
+            }
+            guard session.userID == owner, leaseIsCurrent, current() else { throw ObservationHistoryError.accountChanged }
+            do { return try open(id, container) } catch ObservationHistoryError.unavailable {
+                // eligibleScan rejects partial/foreign enrollment, pending work,
+                // deletion and unsettled reviews; unavailable alone grants nothing.
+                let observation = try ObservationHistoryPage.uuid(id)
+                let baseline = try ObservationHistoryEnrollmentService.baseline(observation: observation, container: container)
+                _ = try await enrollment.enroll(observation: observation, owner: owner, generation: expectedGeneration,
+                    container: container, cloud: cloud, expectedBaseline: baseline, isCurrent: current)
+                try Task.checkCancellation()
+                guard current() else { throw ObservationHistoryError.accountChanged }
+                return try open(id, container)
+            }
+        }
+        return result
+    }
 
     /// Prepared opt-in only. InsightShellDependencies.live supplies nil until the
     /// complete history activation contract is satisfied.

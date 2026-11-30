@@ -95,7 +95,9 @@ extension InsightSheetView {
                 )
                 .id(engineGeneration)
                 .navigationDestination(isPresented: $identificationHistoryVisible) {
-                    if let historyModel {
+                    if historyOpeningFailed {
+                        historyOpeningFailureContent(scanID: scanID, generation: generation)
+                    } else if let historyModel {
                         IdentificationHistorySheet(model: historyModel, candidateRendering: dependencies.candidateRendering,
                             isEmbedded: true, onClose: dismissActiveShellPresentation,
                             onViewReanalysisProgress: reanalysisStatusAction(scanId: scanID, generation: generation).map { action in
@@ -106,13 +108,13 @@ extension InsightSheetView {
                                     viewModel.presentExplore(target: .communityRequest, expectedScanId: scanID, expectedGeneration: generation)
                                 } }
                             })
-                    }
+                    } else { historyOpeningContent }
                 }
             }
             .presentationDetents([.large])
             .presentationDragIndicator(.hidden)
             .onChange(of: identificationHistoryVisible) { _, visible in
-                if !visible { historyModel?.close(); historyModel = nil }
+                if !visible { cancelHistoryOpening(); historyModel?.close(); historyModel = nil; historyOpeningFailed = false }
             }
         }
     }

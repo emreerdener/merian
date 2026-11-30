@@ -67,7 +67,7 @@ final class CaptureWorkspaceViewModel {
         }
     }
     var reanalysisEditor: CaptureReanalysisEditor?
-    @ObservationIgnored var reanalysisLoadTask: Task<Void, Never>?
+    var reanalysisLoadTask: Task<Void, Never>?
     var isReanalyzing: Bool { reanalysisEditor != nil || baseRefinementContext != nil }
     var nativeRecoveryModel: CaptureNativeRecoveryModel?
     var pendingExplorePostId: String?

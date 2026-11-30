@@ -377,7 +377,11 @@ struct MerianApp: App {
                 },
                 updateApp: {
                     diContainer.appUpdateCoordinator.dismiss()
-                    UIApplication.shared.open(AppUpdatePresentation.appStoreURL)
+                    Task {
+                        await AppUpdatePresentation.openUpdate {
+                            await UIApplication.shared.open($0)
+                        }
+                    }
                 },
                 dismissUpdate: { diContainer.appUpdateCoordinator.dismiss() }
             ))

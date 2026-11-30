@@ -2541,21 +2541,26 @@ Undo button. Menu and completed candidate-review Undo actions remain available.
 
 ## Prepared identification history sheet
 
-**Status: local preparation only; normal access remains disabled.**
-`InsightShellDependencies.historyAccess` defaults to nil. Its live factory only
-provides a synthetic Debug UI-test fixture when both the UI-test runtime and
-`-seedIdentificationHistory` are present. The prepared service adapter is not
-connected to ordinary app access, enrollment, sync or reanalysis. Server gates
-remain closed.
+**Source capability: enabled in validated normal-OAuth Release and
+HistoryTesting builds; deployment and device qualification remain separate.**
+`InsightShellDependencies.historyAccess` defaults to nil until the App root
+installs the prepared, account-bound bundle. Default Debug remains inert unless
+a synthetic UI-test fixture is explicitly injected. Installing the bundle does
+not activate server gates or start enrollment.
 
 When explicitly injected, **Identification history** appears for a saved local
 scan without requiring two locally cached versions. Opening validates the
-existing enrolled, owned, live observation session; failure uses the existing
-unavailable feedback. The bounded page load refreshes the available versions,
-including a single current result. A partial cache does not hide the route
-needed to load History, and no cascade relationship is enumerated. The menu
-opens a large native sheet in the existing `InsightShellPresentation` slot,
-bound to the scan and its presentation generation.
+existing enrolled, owned, live observation session. From Identification, an
+opening failure stays visible in a History unavailable destination with Retry,
+Back and Close, rather than a toast beneath the sheet. Retry reuses the same
+guarded opener. An eligible older scan is imported on demand with its saved
+identification preserved as the first entry and an explicit imported origin;
+unrecorded prior analyses are not reconstructed. The bounded page load refreshes
+the available versions, including a single current result. A partial cache does
+not hide the route needed to load History, and no cascade relationship is
+enumerated. The menu opens a large native sheet in the existing
+`InsightShellPresentation` slot, bound to the scan and its presentation
+generation.
 
 - History renders cards with the current identification expanded first and the
   remaining page in newest-first server ordinal order. Earlier identifications

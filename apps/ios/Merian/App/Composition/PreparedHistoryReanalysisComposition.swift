@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// Live History assembly for explicitly enabled test builds. Ordinary releases stay inert.
+/// Live History assembly for validated normal-OAuth Release/test builds and scoped qualification builds.
 @MainActor
 struct PreparedHistoryReanalysisComposition {
     // Build capability is separate from OAuth storage and provider admission.
@@ -72,6 +72,8 @@ struct PreparedHistoryReanalysisComposition {
                 reviewWake: reviewWake, reviewGeneration: reviewGeneration, publication: publication, confirmationUndo: confirmationUndo, rejectionUndo: rejectionUndo, currentGeneration: generation, sessionIsCurrent: { currentOwner() == $0.userID && sessionIsCurrent($0) && containerIsCurrent(container) })
         }
         var history = IdentificationHistoryAccess.prepared(cloud: cloud, session: session)
+            .importingSaved(cloud: cloud, enrollment: enrollmentOwner, currentOwner: currentOwner,
+                generation: generation, sessionIsCurrent: sessionIsCurrent, containerIsCurrent: containerIsCurrent)
         history.requestReanalysis = { routes.request(.historicalReanalysis($0), source: .internalUserAction) }
         self.history = history
         self.protectedChat = .prepared(cloud: cloud, configuration: protectedChat, session: session)

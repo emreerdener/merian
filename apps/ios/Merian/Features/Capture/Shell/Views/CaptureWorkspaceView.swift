@@ -131,6 +131,17 @@ struct CaptureWorkspaceView: View {
                 .opacity(viewModel.isFieldNotesOccupied || !shouldHideBottomChrome ? 1 : 0)
                 .allowsHitTesting(viewModel.isFieldNotesOccupied || !shouldHideBottomChrome)
             }
+            if viewModel.isOpeningHistoryWorkspace {
+                VStack(spacing: 16) {
+                    ProgressView("Preparing reanalysis…")
+                    Button("Cancel", action: viewModel.cancelHistoryWorkspaceOpening)
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("capture.reanalysis.cancelOpening")
+                }
+                .padding(24)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+                .accessibilityIdentifier("capture.reanalysis.opening")
+            }
         }
             .onChange(of: viewModel.draftSession.generation) { _, _ in
                 if let session = viewModel.fieldNotesSession,

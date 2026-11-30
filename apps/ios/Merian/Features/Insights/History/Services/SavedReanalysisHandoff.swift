@@ -52,13 +52,16 @@ final class SavedReanalysisHandoff {
             defer {
                 if self?.pending?.id == id { self?.pending = nil; self?.task = nil }
             }
+            var diagnosticStage = ObservationHistoryDiagnostics.Stage.reanalysisResolve
             do {
                 let action = try await entry.request.resolve()
                 try Task.checkCancellation()
                 guard self?.pending?.id == id, entry.isCurrent() else { return }
+                diagnosticStage = .reanalysisTarget
                 entry.dispatch(try action.resolve())
             } catch {
                 guard !Task.isCancelled, self?.pending?.id == id, entry.isCurrent() else { return }
+                ObservationHistoryDiagnostics.failure(error, at: diagnosticStage)
                 entry.failure()
             }
         }

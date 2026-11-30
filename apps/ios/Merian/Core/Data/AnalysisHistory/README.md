@@ -1,3 +1,24 @@
+## November 29 — local enrollment failure diagnostics
+
+On final saved-display rejection, the same strict comparator used by capture
+reports only closed field names, whether an ordinary completion proof exists,
+and the closed legacy primary-binding status. It never reports compared values,
+names, IDs, hashes or response bodies. The field list diagnoses strict capture;
+a present ordinary proof does not establish that its separate adapter matched.
+The closed `localDisplayEncoding` marker indicates envelope size or encoding
+failure after all comparisons pass. Malformed JSON still throws its original
+error. This is diagnostic coverage, not a legacy normalizer: no proof is
+synthesized and no nil-display enrollment is admitted.
+
+`HistoryTesting` records closed enrollment checkpoints for receipt/state
+decoding, baseline and authority matching, saved/sealed display validation,
+cache admission, and the final durable save. A failed checkpoint reports its
+fixed stage and an allowlisted error category. Unknown errors become `other`. No
+scan/account IDs, media, payloads, raw errors, or error descriptions are logged.
+Normal Release excludes the logger. These diagnostics do not retry, repair,
+enroll on History reads, change authority, or relax admission. A diagnostic
+failure is not evidence of data loss or proof of the phone's underlying cause.
+
 ## November 20 — original preparation geometry
 
 The native reader18 candidate decodes the V9 initial manifest, validates its
@@ -206,6 +227,24 @@ releasing durable capacity. Integration runtime validation, bounded cold
 recovery and HQ241 journal-authorized account drain remain open. The ordinary
 app installation gate remains false; this is not restart or functional
 acceptance.
+
+## November 29 — legacy primary-bound enrollment
+
+`SavedIdentificationDisplayBaseline.captureLegacyPrimary` is a separate
+first-enrollment adapter for proofless V3 rows with an immutable species primary
+and matching provenance, visible names and surviving result content. It keeps
+local grouping and server taxonomy UUIDs separate and accepts only the existing
+ordered ordinary/historical candidate mappings. The source-bound schema-3 local
+envelope is restorable without manufacturing provider or completion evidence.
+Missing primary identity remains rejected. Strict v1 and ordinary-proof v2
+behavior is unchanged.
+
+A pristine review acknowledgement requires the admitted schema-3 cache and
+unchanged zero-review tickets. `legacyAcknowledgement` re-reads that committed
+cache before saved reanalysis accepts the canonical zero-clear representation.
+It cannot turn a missing display into an enrolled baseline or broaden a review
+transition. The full contract and tests are documented in
+[scan-to-history](../../../../../../docs/development-guides/25-scan-to-history.md#november-29--legacy-primary-bound-display-recovery).
 
 ## November 12 — first-enrollment display mapping
 
@@ -2783,3 +2822,25 @@ for actual host exit and cleanup before its remaining drains. No ordinary route
 is installed. See the canonical `docs/development-guides/25-scan-to-history.md`
 section “Prepared current-video host and cleanup lifetime” for ownership, limits
 and remaining qualification.
+
+## November 29 — automatic legacy import
+
+An explicit History or saved-reanalysis action now shares the existing
+enrollment owner. History uses `openImportingSaved` before its ordinary
+read-only session; menu checks and page refreshes remain read-only. The fallback
+for scans without primary identity stores a separate schema-4
+`imported_saved_identification` display, without constructing original provider
+evidence. Provenance may be absent or matching, strictly decoded known
+pre-primary metadata, with explicit version/provider/schema/variant/operation
+checks. Malformed, unknown and primary-required metadata remain blocked. Schema
+4 alone permits nil/JSON-null versus empty-array representations of no
+alternatives, preserving original bytes. Nonempty candidate conflicts remain
+blocked. Account/source/review guards, unchanged content, ordered candidate
+mappings, and restorable selection/Undo remain required. Imported cards are
+labeled accordingly. Cancellation stops the presentation waiter; repeat opening
+does not create another baseline.
+
+This supersedes earlier missing-primary rejection only for the bounded automatic
+import path. The canonical contract is **November 29 — automatic import of older
+saved identifications** in `docs/development-guides/25-scan-to-history.md`.
+Candidate verification and physical-phone recovery remain separate.

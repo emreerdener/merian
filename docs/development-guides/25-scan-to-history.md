@@ -1160,6 +1160,108 @@ acceptance remain open. See the
 The creation-capable enrollment RPC must never be a read-only fallback. See the
 [enrollment owner](../../apps/ios/Merian/Core/Data/AnalysisHistory/README.md#prepared-native-enrollment).
 
+## November 29 — automatic import of older saved identifications
+
+An explicit **Identification history** or **Reanalyze species** tap may enroll
+an older saved scan. History's `openImportingSaved` capability performs this
+before opening its ordinary read-only session. Menu availability, session
+construction, page/preview reads and refresh never enroll. Both actions share
+`ObservationHistoryEnrollmentOwner`, so concurrent requests join the same
+account/generation/container/baseline operation. Cancelling a presentation stops
+its waiter and closes a late session; it does not cancel another caller's
+durable import. Reopening an enrolled scan does not enroll again or append a
+duplicate.
+
+When strict, ordinary-completion and immutable-primary adapters cannot admit a
+V3 result, `captureLegacyImport` may retain the older device's saved display in
+a local schema-4 envelope with origin `imported_saved_identification`. This is a
+cutover snapshot of the saved identification, not verified original provider
+output, a species confirmation, or reconstructed earlier History. The History
+card identifies V3 entries as **Imported saved identification**. Future
+reanalyses remain separate explicit Capture actions and append normal results.
+
+The fallback requires primary identity absent and unchanged surviving result
+fields. Provenance may be absent or strictly decoded pre-primary metadata with
+exactly matching JSON. Its closed version/provider/schema/variant/operation
+allowlist covers Gemini V1/V3 identify (multimodal or vision compatibility),
+audio (multimodal or audio compatibility), description compatibility, and OpenAI
+V2 multimodal identification. Audio compatibility requires
+`scan_audio_identification`; the other admitted routes use
+`scan_identification`. This admits a saved representation, not model or
+confidence qualification. Malformed, unknown or primary-required provenance is
+never treated as absent. Only species UUID representation, the existing complete
+ordered candidate mappings, and schema-4-only nil/JSON-null versus empty-array
+representations of no alternatives may differ. The original local bytes are
+retained; nonempty candidate differences remain blocked. Invalid IDs, malformed
+or changed candidates, changed scalar/content fields, account changes, deletion,
+unsettled reviews and partial enrollment still reject. This is compatibility for
+the older representation, not automatic conflict resolution for every legacy
+record. Existing exact review-authority comparisons preserve reviews; only the
+already documented pristine zero-clear acknowledgement can change their storage
+representation.
+
+The envelope retains the full local `AnalysisDisplaySnapshot`, observation ID
+and exact server-result SHA256. Its embedded display binds the baseline analysis
+ID; `ObservationHistoryStateCache` separately verifies the result/state owner,
+observation, relationship and exact result bytes. The envelope does not
+duplicate or replace that account authority. Restoration revalidates the
+canonical envelope and source digest. Notes, tags and media remain on their
+existing owners, and later enrichment cannot overwrite the imported baseline.
+Selection and Undo use the retained display and preserve the original server
+result bytes. A local schema-4 cache is not portable evidence on a different
+device and grants no new publication or execution capability.
+
+`SavedIdentificationDisplayBaselineTests` covers schema-4 round trips, original
+bytes and metadata preservation, digest tampering and non-representation
+conflicts. `SavedIdentificationReanalysisTests` covers History open/reopen,
+concurrent History/reanalysis, cancelled opening, changed account/session/
+container/display/review/deletion, and both primary-present and primary-absent
+reanalysis through selection and Undo. Runtime results remain in the
+candidate-specific evidence; implementation does not establish phone recovery.
+HistoryTesting rejection diagnostics use the same import evaluation and emit
+only closed eligibility/provenance/candidate-mapping enums, never compared
+values or payloads.
+
+## November 29 — legacy primary-bound display recovery
+
+First enrollment may create a local schema-3 `legacy_primary_local_projection`
+envelope when no ordinary completion proof exists but the imported V3 result
+retains a valid species-resolution primary identification and its requiring
+provenance. The server and local primary, provenance, scalar and pet fields must
+match exactly. Visible scientific and common names must match that immutable
+primary (a missing primary common name uses its scientific name, as the existing
+mapper does).
+
+The two species UUIDs retain their distinct domains. Both must be valid; neither
+is rewritten. Candidates must match exactly or through one complete, ordered
+existing mapping: ordinary inference's first-comma common name, or historical
+sync's full common name. Other candidate fields, order and species rank remain
+checked; unknown wire fields cannot enter the normalization. This does not
+create an ordinary completion proof or reconstruct original provider output.
+Missing primary/provenance, changed names/content, invalid IDs, or
+unrepresentable display reject this primary-bound adapter. The automatic import
+section above owns the separate absent-primary fallback.
+
+The bounded local envelope binds the exact imported result SHA256. Reopening,
+selection and Undo revalidate the same matcher and source digest. It never
+provides display evidence on another device. Existing strict schema-1 and
+ordinary-proof schema-2 caches retain their original contracts.
+
+Only after admitting that cache may the same-selection pristine review branch
+acknowledge the authenticated zero-revision unreviewed state. The local ticket
+must be unowned/unselected and contain no review or native initial binding; the
+server review must be revision zero with no AI/species review. Saved reanalysis
+re-reads the committed schema-3 cache and compares its display and owner/source
+binding before accepting this sole review representation change. It cannot
+acknowledge a changed selection, a review decision, a missing/tampered cache, or
+an unbound display. All account, deletion, pending-work and unchanged-baseline
+fences remain in force.
+
+`SavedIdentificationDisplayBaselineTests` owns mapping/identity/reopen rejection
+coverage. `SavedIdentificationReanalysisTests` exercises pristine legacy
+prepare/resolve, later selection and Undo with the original display retained.
+Physical-device recovery remains separate from synthetic validation.
+
 ## November 12 — ordinary display import recovery
 
 Live enrollment exposed two existing representation differences: the local

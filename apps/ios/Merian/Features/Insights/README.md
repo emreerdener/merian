@@ -52,8 +52,8 @@ cross-feature owner locations, live-service boundaries, export fencing, and the
 600-line production-file ceiling.
 
 `History` owns the prepared bounded list, read-only preview and explicit
-selection/Undo sheet. Ordinary Release access remains nil; HistoryTesting
-enables normal-OAuth simulator qualification. Shell provides scan-bound modal
-admission and Core owns persistence. See [History ownership](History/README.md)
-and the
+selection/Undo sheet. Validated normal-OAuth Release and HistoryTesting builds
+install the prepared access bundle; default Debug remains inert. Shell provides
+scan-bound modal admission and Core owns persistence. See
+[History ownership](History/README.md) and the
 [prepared product contract](../../../../../docs/features-and-hardware/05-insight-sheet.md#prepared-identification-history-sheet).

@@ -58,7 +58,7 @@ import XCTest
 
     func testHistoryPreviewRestoreAndUndoKeepBothEntries() {
         continueAfterFailure = false
-        let app = UITestAppLauncher.launchConfiguredApp(extraArguments: ["-seedPrivateScanMapFlow", "-seedIdentificationHistory"])
+        let app = UITestAppLauncher.launchConfiguredApp(extraArguments: ["-seedPrivateScanMapFlow", "-seedIdentificationHistory", "-seedIdentificationHistoryOpenFailure"])
         defer { app.terminate() }
         let scans = app.segmentedControls.buttons["Scans"]
         // Prefer the seed's route when it is already presented; otherwise use
@@ -92,8 +92,18 @@ import XCTest
                       "History must remain reachable when the local cache cannot establish multiple versions.")
         capture(app, "Identification menu")
         history.tap()
+        let failure = app.staticTexts["Identification history couldn’t be opened. Your saved scan is unchanged."]
+        XCTAssertTrue(failure.waitForExistence(timeout: 5), "An opening failure must be visible above Identification, not hidden on Insights.")
+        XCTAssertFalse(app.buttons["HistorySheetActions"].exists, "An unavailable session must not expose History mutations.")
+        capture(app, "History opening failure")
+        let retry = app.buttons["IdentificationHistoryOpenRetry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5)); retry.tap()
+        XCTAssertTrue(failure.waitForExistence(timeout: 5), "A later session admission failure must also stay visible.")
+        XCTAssertFalse(app.buttons["HistorySheetActions"].exists)
+        retry.tap()
         let second = UITestAppLauncher.historyCard(app, id: "00000000-0000-4000-8000-000000000003")
         XCTAssertTrue(second.waitForExistence(timeout: 5))
+        XCTAssertFalse(failure.exists)
         XCTAssertTrue(app.buttons["HistoryConfirmPrimary"].waitForExistence(timeout: 5))
         capture(app, "History sheet")
         UITestAppLauncher.openHistoryActions(app, id: "00000000-0000-4000-8000-000000000002")

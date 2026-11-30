@@ -246,11 +246,14 @@ gallery continuity, VoiceOver, large Dynamic Type, and light/dark appearance.
 
 `InsightShellPresentation.identificationHistory` shares the existing modal slot
 and binds observation identity plus scan generation. `InsightSheetView+History`
-admits only a multiple-result action supplied through optional `historyAccess`;
-normal `.live` access is nil. The Debug UI-test fixture is the only enabled
-path. `InsightSheetViewModel+History` refreshes the parent from an acknowledged
-Core projection, never preview content. Generation/dismissal and library events
-close or revalidate the model. History services and interaction state belong to
+uses optional `historyAccess` supplied by the qualified app composition or an
+explicit Debug fixture. A partial local version count does not hide the menu.
+Opening still requires the saved scan's existing account/enrollment session. An
+embedded opening failure navigates to a visible History unavailable state with
+retry; it never enrolls or rewrites the scan. `InsightSheetViewModel+History`
+refreshes the parent from an acknowledged Core projection, never preview
+content. Generation/dismissal and library events close or revalidate the model.
+History services and interaction state belong to
 [History](../History/README.md).
 
 The optional prepared history reanalysis callback uses the existing nested sheet
@@ -414,3 +417,25 @@ verifies the proof survives reopening, fresh sending stays unavailable until
 explicit refresh, the stale sheet closes, and a later opening has an empty
 composer plus the original saved proof. This does not prove real provider,
 network, device or production rollout behavior.
+
+## November 29 — automatic legacy import
+
+An explicit History or saved-reanalysis action now shares the existing
+enrollment owner. History uses `openImportingSaved` before its ordinary
+read-only session; menu checks and page refreshes remain read-only. The fallback
+for scans without primary identity stores a separate schema-4
+`imported_saved_identification` display, without constructing original provider
+evidence. Provenance may be absent or matching, strictly decoded known
+pre-primary metadata, with explicit version/provider/schema/variant/operation
+checks. Malformed, unknown and primary-required metadata remain blocked. Schema
+4 alone permits nil/JSON-null versus empty-array representations of no
+alternatives, preserving original bytes. Nonempty candidate conflicts remain
+blocked. Account/source/review guards, unchanged content, ordered candidate
+mappings, and restorable selection/Undo remain required. Imported cards are
+labeled accordingly. Cancellation stops the presentation waiter; repeat opening
+does not create another baseline.
+
+This supersedes earlier missing-primary rejection only for the bounded automatic
+import path. The canonical contract is **November 29 — automatic import of older
+saved identifications** in `docs/development-guides/25-scan-to-history.md`.
+Candidate verification and physical-phone recovery remain separate.

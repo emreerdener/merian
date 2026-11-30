@@ -119,7 +119,7 @@ struct ObservationHistoryStateSyncService {
         scan.confirmedSpeciesIdentityData = try review.storedData()
     }
 
-    nonisolated private static func pristineClear() throws -> ConfirmedSpeciesReview {
+    nonisolated static func pristineClear() throws -> ConfirmedSpeciesReview {
         try .init(revision: 0, identity: nil, override: nil, confirmed: false, speciesID: nil, state: .unreviewed)
     }
 
@@ -235,15 +235,26 @@ struct ObservationHistoryStateSyncService {
                 && override == nil && !confirmed && reviewState == nil
         }
 
+        var isPristineLegacyReview: Bool {
+            owner.isEmpty && selected == nil && nativeInitialBinding == nil && ai == nil && species == nil
+                && speciesID == nil && override == nil && !confirmed && reviewState == nil
+        }
+
         /// Only proof-bound first enrollment can turn the pristine displayed ticket into
         /// its authenticated zero-revision clear. Ordinary equality stays byte-exact.
-        func retainsIdentification(of other: Self, ordinaryCompletion: OrdinaryInferenceCompletion.Proof? = nil) -> Bool {
+        func retainsIdentification(of other: Self, ordinaryCompletion: OrdinaryInferenceCompletion.Proof? = nil,
+                                   legacyAcknowledgement: SavedIdentificationDisplayBaseline.LegacyAcknowledgement? = nil) -> Bool {
             let ordinaryOriginal = ordinaryCompletion.map {
                 other.nativeInitialBinding == nil && other.ai == nil && other.species == nil
                     && other.speciesID == nil && other.override == nil && !other.confirmed && other.reviewState == nil
                     && other.display?.analysisID == $0.scanID && owner == $0.ownerID.uuidString.lowercased()
             } ?? false
-            let acknowledged = (other.isPristineNativeReview || ordinaryOriginal) && other.owner.isEmpty && other.selected == nil
+            let legacyOriginal = legacyAcknowledgement.map {
+                other.isPristineLegacyReview && owner == $0.ownerID.uuidString.lowercased()
+                    && selected == $0.analysisID.uuidString.lowercased() && other.display?.analysisID == $0.observationID
+                    && display == $0.display && other.display == $0.display
+            } ?? false
+            let acknowledged = (other.isPristineNativeReview || ordinaryOriginal || legacyOriginal) && other.owner.isEmpty && other.selected == nil
                 && !owner.isEmpty && selected != nil && nativeInitialBinding == other.nativeInitialBinding
                 && species != nil && species == (try? ObservationHistoryStateSyncService.pristineClear().storedData())
             return ai == other.ai && (species == other.species || acknowledged) && speciesID == other.speciesID

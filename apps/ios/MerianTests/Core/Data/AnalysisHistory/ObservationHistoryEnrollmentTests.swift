@@ -9,6 +9,28 @@ struct ObservationHistoryEnrollmentTests {
     let support = ObservationHistoryStateSyncTests()
     typealias Failure = ObservationHistoryEnrollmentService.AdmissionError
 
+    @Test func diagnosticCategoriesNeverReadArbitraryErrorDescriptions() {
+        struct UntrustedFailure: LocalizedError, CustomStringConvertible {
+            var errorDescription: String? {
+                Issue.record("Diagnostics inspected an arbitrary error description")
+                return "synthetic private response"
+            }
+            var description: String {
+                Issue.record("Diagnostics reflected an arbitrary error")
+                return "synthetic private response"
+            }
+        }
+        #expect(ObservationHistoryDiagnostics.category(UntrustedFailure()) == .other)
+        #expect(ObservationHistoryDiagnostics.category(NSError(domain: "synthetic-private-domain", code: 401,
+            userInfo: [NSLocalizedDescriptionKey: "synthetic private response"])) == .other)
+        #expect(ObservationHistoryDiagnostics.category(CancellationError()) == .cancelled)
+        #expect(ObservationHistoryDiagnostics.category(ObservationHistoryError.invalidSnapshot) == .invalidSnapshot)
+        #expect(ObservationHistoryDiagnostics.category(Failure.reconciliationRequired) == .reconciliationRequired)
+        #expect(ObservationHistoryDiagnostics.category(ObservationHistoryStateSyncService.AdmissionError.authorityStorageRequired) == .authorityStorageRequired)
+        #expect(ObservationHistoryDiagnostics.category(ObservationHistoryPreviewService.AdmissionError.refreshRequired) == .refreshRequired)
+        #expect(ObservationHistoryDiagnostics.category(ObservationHistorySelectionIntent.Failure.staleUndo) == .staleUndo)
+    }
+
     func receipt() throws -> Data {
         Data(try DatabaseActorTestSupport.loadRepositorySource(at:
             "services/supabase/functions/_shared/analysisHistory/fixtures/enrollment-v1.json").utf8)

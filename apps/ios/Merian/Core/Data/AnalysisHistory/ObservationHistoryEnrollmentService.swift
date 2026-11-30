@@ -154,119 +154,154 @@ struct ObservationHistoryEnrollmentService {
     func enroll(observationID: String, expectedOwnerID: UUID, container: ModelContainer,
                 expectedBaseline: ObservationHistoryStateSyncService.ReviewBaseline? = nil,
                 recovery: NativeInitialEnrollmentRecovery? = nil) async throws -> UUID {
-        guard let observation = UUID(uuidString: observationID) else { throw ObservationHistoryError.invalidPage }
-        let lease = try cloud.begin(expectedOwnerID)
-        defer { cloud.finish(lease) }
-        try check(lease, owner: expectedOwnerID)
-        let (baseline, intent, native, ordinary, initialEvidence) = try ConfirmedSpeciesReviewPersistence.transaction {
-            let context = ModelContext(container)
-            context.autosaveEnabled = false
-            do {
-                try Self.requireRecovery(recovery, observation: observation, owner: expectedOwnerID, context: context)
-                let scan = try Self.eligibleScan(observation, context: context)
-                let baseline = ObservationHistoryStateSyncService.ReviewBaseline(scan, displayAnalysisID: observation)
-                guard expectedBaseline == nil || expectedBaseline == baseline else { throw AdmissionError.localStateChanged }
-                let ordinary = try Self.originalCompletion(for: scan, owner: expectedOwnerID, context: context)
-                let intent = try recovery?.intent ?? ObservationHistoryEnrollmentIntent.stage(observationID: observation, ownerID: expectedOwnerID, context: context)
-                try check(lease, owner: expectedOwnerID)
-                try save(context)
-                return (baseline, intent, try Self.nativeFirstImport(scan, intent: intent, context: context), ordinary,
-                    try OrdinaryInferenceCompletion.retainedInitial(for: scan, owner: expectedOwnerID, context: context))
-            } catch { context.rollback(); throw error }
-        }
-        // The durable hold survives every ambiguous outcome after this point.
-        try check(lease, owner: expectedOwnerID)
-        let data = try await (initialEvidence == nil ? cloud.enroll(observation) : cloud.enrollInitial(observation))
-        try check(lease, owner: expectedOwnerID)
-        let receipt = try ObservationHistoryEnrollment.decode(data, observationID: observation, ownerID: expectedOwnerID)
-        let request = ObservationHistoryStateRequest(observation_id: observation.uuidString.lowercased(), analysis_id: nil)
-        let stateData = try await cloud.fetchState(request)
-        try check(lease, owner: expectedOwnerID)
-        var state = try ObservationHistoryState.decode(stateData, request: request, ownerID: expectedOwnerID)
-        var original = state
-        if state.selectedAnalysisID != receipt.baselineAnalysisID {
-            // Never join separate network snapshots or reselect A over B. The
-            // additional read returns both states under one server observation fence.
-            let pairData = try await (initialEvidence == nil
-                ? cloud.reconcileEnrollment(observation) : cloud.reconcileInitialEnrollment(observation))
+        var diagnosticStage = ObservationHistoryDiagnostics.Stage.enrollmentIntent
+        do {
+            guard let observation = UUID(uuidString: observationID) else { throw ObservationHistoryError.invalidPage }
+            let lease = try cloud.begin(expectedOwnerID)
+            defer { cloud.finish(lease) }
             try check(lease, owner: expectedOwnerID)
-            let pair = try ObservationHistoryEnrollmentSelection.decode(pairData, observation: observation, owner: expectedOwnerID, receipt: receipt)
-            original = pair.baseline; state = pair.selected
-        }
-        guard original.result.analysisID == receipt.baselineAnalysisID,
-              initialEvidence.map({ $0.matches(original.result) }) ?? (original.result.version == 3) else {
-            throw AdmissionError.reconciliationRequired
-        }
-        return try ConfirmedSpeciesReviewPersistence.transaction {
-            let context = ModelContext(container)
-            context.autosaveEnabled = false
-            do {
-                try check(lease, owner: expectedOwnerID)
-                try Self.requireRecovery(recovery, observation: observation, owner: expectedOwnerID, context: context)
-                let scan = try Self.eligibleScan(observation, context: context)
-                guard ObservationHistoryStateSyncService.ReviewBaseline(scan, displayAnalysisID: observation) == baseline,
-                      try Self.nativeFirstImport(scan, intent: intent, context: context) == native,
-                      try Self.originalCompletion(for: scan, owner: expectedOwnerID, context: context) == ordinary,
-                      try OrdinaryInferenceCompletion.retainedInitial(for: scan, owner: expectedOwnerID, context: context) == initialEvidence else {
-                    throw AdmissionError.localStateChanged
-                }
-                try ObservationHistoryStateSyncService.validateAuthority(original.review, against: scan)
-                guard ObservationHistoryStateSyncService.matches(original.review, scan: scan) else {
-                    throw AdmissionError.reconciliationRequired
-                }
-                let display: Data?
-                if initialEvidence != nil {
-                    // Full original results derive their display from sealed
-                    // server evidence, never the mutable observation projection.
-                    guard ordinary != nil,
-                          try OrdinaryInferenceCompletion.matchesInitialResult(original.result, record: scan,
-                              owner: expectedOwnerID, context: context),
-                          try ObservationHistoryDisplayProjection.snapshot(original.result) != nil else {
-                        throw AdmissionError.reconciliationRequired
-                    }
-                    display = nil
-                } else {
-                    let projection = AnalysisDisplaySnapshot(analysisID: receipt.baselineAnalysisID, record: scan)
-                    let strictDisplay = try SavedIdentificationDisplayBaseline.capture(projection, matching: original.result)
-                    let originalDisplay = try strictDisplay == nil ? ordinary.flatMap {
-                        try SavedIdentificationDisplayBaseline.captureOrdinary(projection, matching: original.result, proof: $0, owner: expectedOwnerID)
-                    } : nil
-                    guard let saved = strictDisplay ?? originalDisplay else { throw AdmissionError.reconciliationRequired }
-                    display = saved
-                }
-                let changesSelection = state.selectedAnalysisID != receipt.baselineAnalysisID
-                let results = changesSelection ? [original.result, state.result] : [original.result]
-                _ = try ObservationHistorySyncService.insert(results, into: scan, ownerID: expectedOwnerID, context: context)
-                _ = try ObservationHistoryStateCache.admit(original, scan: scan, context: context, initialSavedDisplay: display)
-                if changesSelection {
-                    // First enrollment has its own unchanged legacy/intent proof;
-                    // ordinary selected-state/Undo admission remains untouched.
-                    try ObservationHistoryStateSyncService.requireRepresentableAuthority(state.review)
-                    guard let selectedDisplay = try ObservationHistoryStateCache.admit(state, scan: scan, context: context) else {
-                        throw AdmissionError.reconciliationRequired
-                    }
-                    selectedDisplay.apply(to: scan)
-                    try ObservationHistoryStateSyncService.applyAdmittedAuthority(state, to: scan)
-                } else if (native != nil && baseline.isPristineNativeReview) || ordinary != nil,
-                          original.reviewRevision == 0,
-                          original.review.identityRevision == 0, original.review.aiReview == nil,
-                          original.review.speciesReview == nil, original.review.confirmed == false,
-                          original.review.state == .unreviewed {
-                    // Preserve the pristine visible fields. The authenticated representation
-                    // records a revision-zero clear, never a confirmed species or user action.
-                    try ObservationHistoryStateSyncService.acknowledgePristineReview(original, scan: scan)
-                }
-                scan.analysisOwnerAccountID = expectedOwnerID.uuidString.lowercased()
-                scan.selectedAnalysisID = state.selectedAnalysisID.uuidString.lowercased()
-                scan.observationStateRevision = state.revision
-                try check(lease, owner: expectedOwnerID)
-                try ObservationHistoryEnrollmentIntent.acknowledge(intent, enrollment: receipt, result: original.result, context: context)
-                try save(context)
-                return receipt.baselineAnalysisID
-            } catch {
-                context.rollback()
-                throw error
+            let (baseline, intent, native, ordinary, initialEvidence) = try ConfirmedSpeciesReviewPersistence.transaction {
+                let context = ModelContext(container)
+                context.autosaveEnabled = false
+                do {
+                    try Self.requireRecovery(recovery, observation: observation, owner: expectedOwnerID, context: context)
+                    let scan = try Self.eligibleScan(observation, context: context)
+                    let baseline = ObservationHistoryStateSyncService.ReviewBaseline(scan, displayAnalysisID: observation)
+                    guard expectedBaseline == nil || expectedBaseline == baseline else { throw AdmissionError.localStateChanged }
+                    let ordinary = try Self.originalCompletion(for: scan, owner: expectedOwnerID, context: context)
+                    let intent = try recovery?.intent ?? ObservationHistoryEnrollmentIntent.stage(observationID: observation, ownerID: expectedOwnerID, context: context)
+                    try check(lease, owner: expectedOwnerID)
+                    try save(context)
+                    return (baseline, intent, try Self.nativeFirstImport(scan, intent: intent, context: context), ordinary,
+                        try OrdinaryInferenceCompletion.retainedInitial(for: scan, owner: expectedOwnerID, context: context))
+                } catch { context.rollback(); throw error }
             }
+            // The durable hold survives every ambiguous outcome after this point.
+            try check(lease, owner: expectedOwnerID)
+            diagnosticStage = .enrollmentRequest
+            let data = try await (initialEvidence == nil ? cloud.enroll(observation) : cloud.enrollInitial(observation))
+            try check(lease, owner: expectedOwnerID)
+            diagnosticStage = .enrollmentReceipt
+            let receipt = try ObservationHistoryEnrollment.decode(data, observationID: observation, ownerID: expectedOwnerID)
+            let request = ObservationHistoryStateRequest(observation_id: observation.uuidString.lowercased(), analysis_id: nil)
+            diagnosticStage = .enrollmentStateRead
+            let stateData = try await cloud.fetchState(request)
+            try check(lease, owner: expectedOwnerID)
+            diagnosticStage = .enrollmentStateDecode
+            var state = try ObservationHistoryState.decode(stateData, request: request, ownerID: expectedOwnerID)
+            var original = state
+            if state.selectedAnalysisID != receipt.baselineAnalysisID {
+                // Never join separate network snapshots or reselect A over B. The
+                // additional read returns both states under one server observation fence.
+                diagnosticStage = .enrollmentSelectionRead
+                let pairData = try await (initialEvidence == nil
+                    ? cloud.reconcileEnrollment(observation) : cloud.reconcileInitialEnrollment(observation))
+                try check(lease, owner: expectedOwnerID)
+                let pair = try ObservationHistoryEnrollmentSelection.decode(pairData, observation: observation, owner: expectedOwnerID, receipt: receipt)
+                original = pair.baseline; state = pair.selected
+            }
+            diagnosticStage = .enrollmentBaselineProof
+            guard original.result.analysisID == receipt.baselineAnalysisID,
+                  initialEvidence.map({ $0.matches(original.result) }) ?? (original.result.version == 3) else {
+                throw AdmissionError.reconciliationRequired
+            }
+            diagnosticStage = .enrollmentLocalBaseline
+            return try ConfirmedSpeciesReviewPersistence.transaction {
+                let context = ModelContext(container)
+                context.autosaveEnabled = false
+                do {
+                    try check(lease, owner: expectedOwnerID)
+                    try Self.requireRecovery(recovery, observation: observation, owner: expectedOwnerID, context: context)
+                    let scan = try Self.eligibleScan(observation, context: context)
+                    guard ObservationHistoryStateSyncService.ReviewBaseline(scan, displayAnalysisID: observation) == baseline,
+                          try Self.nativeFirstImport(scan, intent: intent, context: context) == native,
+                          try Self.originalCompletion(for: scan, owner: expectedOwnerID, context: context) == ordinary,
+                          try OrdinaryInferenceCompletion.retainedInitial(for: scan, owner: expectedOwnerID, context: context) == initialEvidence else {
+                        throw AdmissionError.localStateChanged
+                    }
+                    diagnosticStage = .enrollmentAuthority
+                    try ObservationHistoryStateSyncService.validateAuthority(original.review, against: scan)
+                    guard ObservationHistoryStateSyncService.matches(original.review, scan: scan) else {
+                        throw AdmissionError.reconciliationRequired
+                    }
+                    let display: Data?
+                    var legacySavedDisplay = false
+                    if initialEvidence != nil {
+                        // Full original results derive their display from sealed
+                        // server evidence, never the mutable observation projection.
+                        diagnosticStage = .enrollmentInitialDisplay
+                        guard ordinary != nil,
+                              try OrdinaryInferenceCompletion.matchesInitialResult(original.result, record: scan,
+                                  owner: expectedOwnerID, context: context),
+                              try ObservationHistoryDisplayProjection.snapshot(original.result) != nil else {
+                            throw AdmissionError.reconciliationRequired
+                        }
+                        display = nil
+                    } else {
+                        diagnosticStage = .enrollmentSavedDisplay
+                        let projection = AnalysisDisplaySnapshot(analysisID: receipt.baselineAnalysisID, record: scan)
+                        let strictDisplay = try SavedIdentificationDisplayBaseline.capture(projection, matching: original.result)
+                        let originalDisplay = try strictDisplay == nil ? ordinary.flatMap {
+                            try SavedIdentificationDisplayBaseline.captureOrdinary(projection, matching: original.result, proof: $0, owner: expectedOwnerID)
+                        } : nil
+                        let legacyDisplay = try strictDisplay == nil && originalDisplay == nil && ordinary == nil
+                            ? SavedIdentificationDisplayBaseline.captureLegacyPrimary(projection, matching: original.result) : nil
+                        let importedDisplay = try strictDisplay == nil && originalDisplay == nil && legacyDisplay == nil && ordinary == nil
+                            ? SavedIdentificationDisplayBaseline.captureLegacyImport(projection, matching: original.result) : nil
+                        guard let saved = strictDisplay ?? originalDisplay ?? legacyDisplay ?? importedDisplay else {
+                            ObservationHistoryDiagnostics.savedDisplayMismatch(
+                                try SavedIdentificationDisplayBaseline.mismatches(projection, matching: original.result),
+                                hasOrdinaryProof: ordinary != nil,
+                                legacyPrimary: SavedIdentificationDisplayBaseline.legacyPrimaryBinding(projection),
+                                legacyImport: try SavedIdentificationDisplayBaseline.evaluateLegacyImport(projection, matching: original.result))
+                            throw AdmissionError.reconciliationRequired
+                        }
+                        display = saved
+                        legacySavedDisplay = legacyDisplay != nil || importedDisplay != nil
+                    }
+                    diagnosticStage = .enrollmentCache
+                    let changesSelection = state.selectedAnalysisID != receipt.baselineAnalysisID
+                    let results = changesSelection ? [original.result, state.result] : [original.result]
+                    _ = try ObservationHistorySyncService.insert(results, into: scan, ownerID: expectedOwnerID, context: context)
+                    _ = try ObservationHistoryStateCache.admit(original, scan: scan, context: context, initialSavedDisplay: display)
+                    if changesSelection {
+                        // First enrollment has its own unchanged legacy/intent proof;
+                        // ordinary selected-state/Undo admission remains untouched.
+                        diagnosticStage = .enrollmentSelectedAuthority
+                        try ObservationHistoryStateSyncService.requireRepresentableAuthority(state.review)
+                        guard let selectedDisplay = try ObservationHistoryStateCache.admit(state, scan: scan, context: context) else {
+                            throw AdmissionError.reconciliationRequired
+                        }
+                        selectedDisplay.apply(to: scan)
+                        try ObservationHistoryStateSyncService.applyAdmittedAuthority(state, to: scan)
+                    } else if (native != nil && baseline.isPristineNativeReview) || ordinary != nil
+                        || (legacySavedDisplay && baseline.isPristineLegacyReview),
+                              original.reviewRevision == 0,
+                              original.review.identityRevision == 0, original.review.aiReview == nil,
+                              original.review.speciesReview == nil, original.review.confirmed == false,
+                              original.review.state == .unreviewed {
+                        // Preserve the pristine visible fields. The authenticated representation
+                        // records a revision-zero clear, never a confirmed species or user action.
+                        diagnosticStage = .enrollmentSelectedAuthority
+                        try ObservationHistoryStateSyncService.acknowledgePristineReview(original, scan: scan)
+                    }
+                    scan.analysisOwnerAccountID = expectedOwnerID.uuidString.lowercased()
+                    scan.selectedAnalysisID = state.selectedAnalysisID.uuidString.lowercased()
+                    scan.observationStateRevision = state.revision
+                    try check(lease, owner: expectedOwnerID)
+                    diagnosticStage = .enrollmentAcknowledge
+                    try ObservationHistoryEnrollmentIntent.acknowledge(intent, enrollment: receipt, result: original.result, context: context)
+                    diagnosticStage = .enrollmentSave
+                    try save(context)
+                    return receipt.baselineAnalysisID
+                } catch {
+                    context.rollback()
+                    throw error
+                }
+            }
+        } catch {
+            ObservationHistoryDiagnostics.failure(error, at: diagnosticStage)
+            throw error
         }
     }
 
