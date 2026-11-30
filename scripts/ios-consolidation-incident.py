@@ -65,7 +65,9 @@ def verify_source(pin, root, log, policy):
     # the product subset. A re-pinned truncated map is an unreviewed deletion.
     f.validate_applicability(a.tree_entries(pin['head']), compiled, pin['compiled_delta'])
     if pin['source_kind'] == 'before_after_complete_map':
-        require(snapshot == a.shards.read_json(f.file_at(root, pin['snapshot_after'])), 'Source changed during execution')
+        after_snapshot = a.shards.read_json(f.file_at(root, pin['snapshot_after']))
+        require(all(snapshot[k] == after_snapshot.get(k) for k in ('head', 'source_state', 'fingerprint', 'entries')),
+                'Source changed during execution')
     else:
         require(pin['source_kind'] == 'log_bound_complete_map' and pin['map_capture_review'].strip(),
                 'Unreviewed compiled-map provenance')

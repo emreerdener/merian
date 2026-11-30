@@ -61,6 +61,16 @@ class IncidentTests(unittest.TestCase):
             self.assertEqual(result['accepted_methods'], pin['selectors'])
             self.assertEqual(result['original_failed_methods'], [])
 
+    def test_non_authoritative_capture_note_does_not_replace_source_comparison(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve(); pin, policy, target, raw = self.fixture(root)
+            after = i.a.shards.read_json(root / 'after.json'); after['matches_before'] = True
+            i.a.shards.write_json(root / 'after.json', after); pin['files']['after.json'] = i.a.shards.digest(root / 'after.json')
+            self.verify(pin, root, policy, target, raw)
+            after['entries'] = {}
+            i.a.shards.write_json(root / 'after.json', after); pin['files']['after.json'] = i.a.shards.digest(root / 'after.json')
+            with self.assertRaises(ValueError): self.verify(pin, root, policy, target, raw)
+
     def test_changed_snapshot_cannot_be_hidden_by_repinning_file_digest(self):
         for change in ('missing_entry', 'after', 'clean', 'head'):
             with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
