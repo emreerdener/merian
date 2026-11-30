@@ -174,7 +174,7 @@ def main():
         q.record['source_manifest'][str(name.resolve().relative_to(ROOT))] = q.digest(name)
     q.record['scope'] = 'Four actual public service-role recovery wrappers in both transfer orders, plus two status/transfer schedules crossing the unchanged original transfer cutoff using actual database time. Privileged synthetic private transfer, observed blocking, read-only recovery, exact expired fresh denial and actual C1 cleanup. No clock overrides, physical I/O, installed adapters or five-second bridge/resource qualification.'
     q.save()
-    cases(q)
+    q.run_historical_cases(lambda: cases(q))
     q.finish()
 
 

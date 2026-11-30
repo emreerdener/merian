@@ -145,7 +145,7 @@ def main():
     q.record['scope'] = 'Both observed winner orders for five pre-transfer private fixed owners versus actual service-role C1; original object/token preserved across cancellation; exact original once-refund/credit release, 19privatecatalog absence, retired registries, lifecycle/fence and 39relation denied-callback preservation. Synthetic media only; no physical callback/provider, unknown-dispatch refund, installed use or five-second/resource qualification.'
     q.record['projection_relations'] = PROJECTION_RELATIONS
     q.save()
-    cases(q)
+    q.run_historical_cases(lambda: cases(q))
     q.finish()
 
 

@@ -115,7 +115,7 @@ def main():
         q.record['source_manifest'][str(f.resolve().relative_to(ROOT))] = q.digest(f)
     q.record['scope'] = 'Current allocated local test profile maximum cardinality/byte synthetic transport cohort through actual coordinator and disposable SQL bridge. Original admission bytes and phase cutoffs preserved. Positive acceptance requires durable transfer; bounded unresolved is failure evidence only. Observed local CPU/memory is not a numeric handoff budget, media structural/transform validation or installed/backend qualification.'
     q.save()
-    cases(q, args.replay_manifest, args.shape)
+    q.run_historical_cases(lambda: cases(q, args.replay_manifest, args.shape))
     q.finish()
 
 

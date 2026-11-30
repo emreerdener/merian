@@ -76,7 +76,7 @@ def main():
     q.record['source_manifest'][str(source.relative_to(source.parents[3]))] = q.digest(source)
     q.record['scope'] = 'Real pruning owner over rollback-only terminal/aged reservation images, each logical fence arm, retained/absent private proof, and matching unfenced control. Not a valid funding transition, refund authorization, installed scheduler, or runtime lifecycle acceptance.'
     q.save()
-    cases(q)
+    q.run_historical_cases(lambda: cases(q))
     q.finish()
 
 

@@ -406,7 +406,7 @@ def main():
     q.record['scope'] = ('Private storage/chain, ordered locks, fresh planning, selected origin-mode transaction guards and bounded raw erasure. '
                          'Predecessors are privileged rollback fixtures. Fixed replay owners, physical I/O, concurrency and full runtime acceptance remain open.')
     q.save()
-    cases(q)
+    q.run_historical_cases(lambda: cases(q))
     q.finish()
 
 

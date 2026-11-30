@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Portable fail-closed tests; no Docker or network is used."""
 import json
+import importlib
 from pathlib import Path
+import sys
 import unittest
 from unittest.mock import patch
 import test_historical_gemini_database as runner
@@ -171,6 +173,32 @@ class HistoricalDatabaseTests(unittest.TestCase):
         self.assertNotIn('"--filter"', source)
         self.assertNotIn('"--ignore"', source)
         self.assertIn('"--parallel" not in config["tasks"]["test"]', source)
+
+
+    def test_every_fixed_handoff_entry_restores_clock_before_success(self):
+        from run_initial_media_handoff_qualification import SUITES
+        for name, (script, extra) in SUITES.items():
+            with self.subTest(suite=name):
+                suite = importlib.import_module(Path(script).stem)
+                events = []
+                class OwnedQualification:
+                    def __init__(self, *args): self.record = {'source_manifest': {}}
+                    def digest(self, path): return 'a' * 64
+                    def save(self): pass
+                    def run_historical_cases(self, run):
+                        events.append('historical'); run(); events.append('restored')
+                    def finish(self):
+                        self_test.assertEqual(events, ['historical', 'cases', 'restored'])
+                        events.append('finished')
+                self_test = self
+                qualification = 'ResourceQualification' if hasattr(suite, 'ResourceQualification') else 'Qualification'
+                argv = [script, '--container', 'supabase_db_synthetic', '--evidence-directory', '/synthetic',
+                        '--replay-manifest', '/synthetic/replay.json', *extra]
+                with patch.object(suite, qualification, OwnedQualification), \
+                        patch.object(suite, 'cases', side_effect=lambda *args: events.append('cases')), \
+                        patch.object(sys, 'argv', argv):
+                    suite.main()
+                self.assertEqual(events, ['historical', 'cases', 'restored', 'finished'])
 
 
 if __name__ == "__main__":

@@ -222,7 +222,7 @@ def main():
     q.record['scope'] = 'Defensive raw scan ' + args.root + '/private transfer in both orders after proven normal INSERT denial and explicitly uncommitted replica-only unreachable scan preimage; guarded transfer starts without a visible scan. Transfer-first raw operation fails NOWAIT without change, then explicit erasure after known denial; erasure-first blocks original transfer then denies it unchanged. Original accounting/users exact; no public deletion/user journey, physical I/O, installed or five-second resource qualification.'
     q.record['projection_relations'] = PROJECTION_RELATIONS
     q.save()
-    cases(q, args.root)
+    q.run_historical_cases(lambda: cases(q, args.root))
     q.finish()
 
 

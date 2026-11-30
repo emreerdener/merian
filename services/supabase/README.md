@@ -628,6 +628,15 @@ pinned CLI and local Unix Docker context, then checks a fresh inactive catalog
 before admission. macOS uses `/private/tmp`; Linux uses `/tmp`. It requires 24
 GiB free before provisioning and preserves the 20 GiB floor.
 
+The legacy admission fixtures run inside `Qualification.run_historical_cases`.
+Only the owned disposable database's Gemini dispatch clock is fixed immediately
+before the November 30 cutoff; the real model/revision predicate, handoff phase
+deadlines, and all admission guards remain in force. Every suite restores the
+exact routine definition and privileges and verifies live cutoff rejection
+before recording success. Failure retains its original evidence and ownership;
+it does not authorize a retry. This fixture clock never changes hosted routing
+or extends the production Gemini 2.5 deadline.
+
 Every Docker and Supabase child is pinned to the verified Unix endpoint. The
 bridge compares the endpoint in the ownership receipt with the current context
 and rejects drift, unsupported platforms, non-ready receipts and mismatched

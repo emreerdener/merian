@@ -132,7 +132,7 @@ def main():
     q.record['scope'] = 'Four actual service-role public recovery routes versus C1 over durably transferred synthetic media, each explicit transaction winner order with observed blocker, exact transferred/execution-held response or cancelled denial, unchanged39relation projection and once-only original accounting/private erasure. Activation disabled throughout races. No physical I/O, installed use or five-second/resource qualification.'
     q.record['projection_relations'] = PROJECTION_RELATIONS
     q.save()
-    cases(q)
+    q.run_historical_cases(lambda: cases(q))
     q.finish()
 
 

@@ -68,7 +68,12 @@ with imported origin and the original source digest. It does not reconstruct
 unrecorded prior analyses or fall back to a legacy mutation. Back and sheet
 dismissal clear the failure. Any session opened before a later admission failure
 is closed. The History UI regression exercises failure, retry, selection and
-Undo without live account or provider work.
+Undo without live account or provider work. The additional Debug-only
+`-seedIdentificationHistoryAsyncImport` mode exercises the asynchronous opening
+branch and renders the preserved first entry with imported origin through the
+same failure/retry/selection/Undo journey. It supplies domain values; the
+separate composition tests qualify the actual one-time import owner. Neither
+fixture qualifies hosted enrollment or physical-device camera behavior.
 
 ## Initial audio/video completion UI candidate
 

@@ -217,7 +217,7 @@ def main():
     q.record['scope'] = 'Single-object transferred cohorts: service-role global claim SKIP LOCKED visibility around transfer/C1, C1 waits for live source lease and preserves it, already-acknowledged source preservation, two actual finish waiters become stale after committed release, release/reclaim/old-token stale/ack for source and destination with exact whole-state oracles. Synthetic private transfer only; no physical erasure, expired-lease clock cases, installed use, whole-cohort or five-second resource qualification.'
     q.record['projection_relations'] = PROJECTION_RELATIONS
     q.save()
-    cases(q)
+    q.run_historical_cases(lambda: cases(q))
     q.finish()
 
 

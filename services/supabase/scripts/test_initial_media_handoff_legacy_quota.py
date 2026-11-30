@@ -144,7 +144,7 @@ def main():
     q.record['source_manifest'][str(Path(__file__).relative_to(ROOT))] = q.digest(Path(__file__))
     q.record['scope'] = 'Synthetic local legacy service ABI, permanent identity exclusion, preserved generic accounting and observed transaction order. No provider/physical I/O or hosted activation.'
     q.save()
-    cases(q)
+    q.run_historical_cases(lambda: cases(q))
     q.finish()
 
 

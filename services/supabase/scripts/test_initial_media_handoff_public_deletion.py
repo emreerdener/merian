@@ -134,7 +134,7 @@ def main():
     q.record['scope'] = 'Actual service-role public deletion denial before/after synthetic private transfer, not_found with absent scan, explicit rollback-only replica scan preimage, observed transfer-first owner-lock wait and exact 39-relation preservation. No positive public deletion or supported initial journey, physical I/O, installed use or resource qualification.'
     q.record['projection_relations'] = PROJECTION_RELATIONS
     q.save()
-    cases(q)
+    q.run_historical_cases(lambda: cases(q))
     q.finish()
 
 

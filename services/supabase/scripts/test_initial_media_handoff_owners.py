@@ -158,7 +158,7 @@ def main():
     q.record['source_manifest'][str(source.relative_to(source.parents[3]))] = q.digest(source)
     q.record['scope'] = 'Private fixed owners: committed six-operation lifecycle, exact replay with disabled gate, held/changed arguments and actual transferred C1. Rollback-only output/planner clock seams verify expired status recovery and late fresh denial; no installed deadline, physical I/O or concurrency qualification.'
     q.save()
-    cases(q)
+    q.run_historical_cases(lambda: cases(q))
     q.finish()
 
 

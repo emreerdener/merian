@@ -211,7 +211,7 @@ def main():
         q.record['source_manifest'][str(name.resolve().relative_to(ROOT))] = q.digest(name)
     q.record['scope'] = 'Two actual service-role account tombstone/private transfer winner orders over synthetic ghost admissions. Observation-only temporary-trigger seams verify no accounting mutation/refund before user deletion and exact cascade OLD images. Observed blocking, dynamic19private absence and retained retired registries/fences; no raw scan/public scan deletion journey, storage erasure, provider, installed or five-second bridge/resource qualification.'
     q.save()
-    cases(q)
+    q.run_historical_cases(lambda: cases(q))
     q.finish()
 
 

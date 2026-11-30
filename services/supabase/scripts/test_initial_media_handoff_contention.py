@@ -174,7 +174,7 @@ def main():
     q.record['scope'] = 'Two real local backend transfer/C1 winner orders over original synthetic media and fixed owners. Actual public service-role C1; privileged private handoff fixture. Metadata-only blocker/terminal evidence. No physical I/O, installed adapters, five-second bridge contention or broader erasure/expiry/race qualification.'
     q.record['projection_relations'] = RELATIONS
     q.save()
-    cases(q)
+    q.run_historical_cases(lambda: cases(q))
     q.finish()
 
 

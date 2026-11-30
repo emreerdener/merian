@@ -99,7 +99,7 @@ def main():
         q.record['source_manifest'][str(f.resolve().relative_to(ROOT))] = q.digest(f)
     q.record['scope'] = 'One PNG alias cohort, exact bytes bound before admission; actual coordinator plus fixed disposable SQL bridge and synthetic in-memory conditional storage; copy/fullGET verification/original transferred recovery, committed SQL before I/O, caller cancellation with delayed transport and no late SQL. No media-structure, installed signer/backend, whole-cohort resource, provider or activation qualification.'
     q.save()
-    cases(q, args.replay_manifest)
+    q.run_historical_cases(lambda: cases(q, args.replay_manifest))
     q.finish()
 
 

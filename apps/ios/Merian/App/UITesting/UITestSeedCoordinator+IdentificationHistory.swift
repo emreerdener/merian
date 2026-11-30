@@ -19,12 +19,13 @@ extension UITestSeedCoordinator {
     @MainActor static let identificationHistoryAccess: IdentificationHistoryAccess? = {
         guard isEnabled, ProcessInfo.processInfo.arguments.contains("-seedIdentificationHistory") else { return nil }
         let exercisesOpenFailures = ProcessInfo.processInfo.arguments.contains("-seedIdentificationHistoryOpenFailure")
+        let importsSaved = ProcessInfo.processInfo.arguments.contains("-seedIdentificationHistoryAsyncImport")
         var openAttempts = 0
         var failedSessionCloseCount = 0
         // Sparse-cache regression: the real menu must open the bounded page
         // even when a local count cannot establish multiple saved versions.
-        return IdentificationHistoryAccess(hasMultiple: { _, _ in false }, open: { _, _ in
-            let fixture = IdentificationHistoryUIFixture()
+        let open: (String, ModelContainer) throws -> IdentificationHistoryDependencies = { _, _ in
+            let fixture = IdentificationHistoryUIFixture(imported: importsSaved)
             if exercisesOpenFailures {
                 openAttempts += 1
                 if openAttempts == 1 { throw ObservationHistoryError.unavailable }
@@ -44,7 +45,16 @@ extension UITestSeedCoordinator {
                 guard failedSessionCloseCount == 1 else { throw ObservationHistoryError.unavailable }
             }
             return fixture.dependencies
-        })
+        }
+        var access = IdentificationHistoryAccess(hasMultiple: { _, _ in false }, open: open)
+        if importsSaved {
+            access.openImportingSaved = { id, container in
+                await Task.yield()
+                try Task.checkCancellation()
+                return try open(id, container)
+            }
+        }
+        return access
     }()
 }
 
@@ -60,12 +70,14 @@ extension UITestSeedCoordinator {
     var receipt: UUID?
     var revision = 1
     var closed = false
+    let imported: Bool
+    init(imported: Bool = false) { self.imported = imported }
     var context: ObservationHistoryListingService.Context {
         .init(owner: owner, selected: selected, revision: revision, pendingOperation: operation, undoOperation: receipt)
     }
     var rows: [IdentificationHistoryRow] {
         [a, b].map { .init(id: $0, title: $0 == a ? "First identification" : "Second identification", scientificName: nil,
-            completedAt: Date(timeIntervalSince1970: 1_700_000_000), confidence: "Possible match", review: "Not confirmed", isImported: false, confidenceStyle: .possible) }
+            completedAt: Date(timeIntervalSince1970: 1_700_000_000), confidence: "Possible match", review: "Not confirmed", isImported: imported && $0 == a, confidenceStyle: .possible) }
     }
     var dependencies: IdentificationHistoryDependencies {
         .init(context: { [self] in context }, page: { [self] _ in .init(rows: rows, nextBeforeOrdinal: nil, context: context) },

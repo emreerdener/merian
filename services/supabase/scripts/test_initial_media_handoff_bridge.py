@@ -68,7 +68,7 @@ def main():
         q.record['source_manifest'][str(p.resolve().relative_to(ROOT))] = q.digest(p)
     q.record['scope'] = 'Real fixed local disposable bridge, nine methods, original typed rows, independent transaction acknowledgement, six writers within 5s, and delayed pre-mutation unknown outcome. Direct synthetic fixture owners; no physical storage, installed signer, provider, hosted or full runtime qualification.'
     q.save()
-    cases(q, args.replay_manifest)
+    q.run_historical_cases(lambda: cases(q, args.replay_manifest))
     q.finish()
 
 

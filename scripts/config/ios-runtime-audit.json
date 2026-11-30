@@ -510,6 +510,13 @@
       "owner": "apps/ios/MerianUITests/IdentificationHistoryUITests.swift"
     },
     {
+      "selector": "merianUITests/IdentificationHistoryUITests/testImportedSavedHistoryOpensAsynchronouslyAndPreservesSelectionUndo",
+      "suite_names": [
+        "IdentificationHistoryUITests"
+      ],
+      "owner": "apps/ios/MerianUITests/IdentificationHistoryUITests.swift"
+    },
+    {
       "selector": "merianUITests/IdentificationHistoryUITests/testProtectedReanalysisFailureKeepsSavedScanWithoutLegacyFallback",
       "suite_names": [
         "IdentificationHistoryUITests"

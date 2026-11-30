@@ -108,7 +108,7 @@ def main():
         q.record['source_manifest'][str(p.relative_to(source.parents[3]))] = q.digest(p)
     q.record['scope'] = 'Effective callable expiry/recovery and generic quota cleanup over synthetic admission plus actual guarded handoff lifecycle. Rollback clock/legacy-branch seams; no installed scheduler, timing, I/O or concurrency qualification.'
     q.save()
-    cases(q)
+    q.run_historical_cases(lambda: cases(q))
     q.finish()
 
 

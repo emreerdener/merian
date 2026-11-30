@@ -193,7 +193,7 @@ def main():
     q.record['scope'] = ('Local synthetic target admission, corruption denials, real positive C1 and authenticated issue/consume; '
                          'both target merge/C1 orders observed; no provider/blob I/O, no installed/hosted qualification. Other runtime races remain open.')
     q.save()
-    cases(q)
+    q.run_historical_cases(lambda: cases(q))
     q.finish()
 
 

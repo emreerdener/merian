@@ -138,7 +138,7 @@ def main():
         q.record['source_manifest'][str(source.relative_to(source.parents[3]))] = q.digest(source)
     q.record['scope'] = 'Revoked private SQL readers only: actual six-owner fixture stages, exact typed rows/pinned backends, disabled/revoked/changed/missing/retired/late denial, unchanged snapshots, actual C1. Reads use five-second statement and one-second lock limits. Clock/corruption seams rollback only; no physical I/O, production adapter, writer deadline or installed acceptance.'
     q.save()
-    cases(q)
+    q.run_historical_cases(lambda: cases(q))
     q.finish()
 
 

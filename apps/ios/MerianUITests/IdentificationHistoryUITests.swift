@@ -57,8 +57,18 @@ import XCTest
     }
 
     func testHistoryPreviewRestoreAndUndoKeepBothEntries() {
+        exerciseHistorySelectionUndo(importingSaved: false)
+    }
+
+    func testImportedSavedHistoryOpensAsynchronouslyAndPreservesSelectionUndo() {
+        exerciseHistorySelectionUndo(importingSaved: true)
+    }
+
+    private func exerciseHistorySelectionUndo(importingSaved: Bool) {
         continueAfterFailure = false
-        let app = UITestAppLauncher.launchConfiguredApp(extraArguments: ["-seedPrivateScanMapFlow", "-seedIdentificationHistory", "-seedIdentificationHistoryOpenFailure"])
+        var arguments = ["-seedPrivateScanMapFlow", "-seedIdentificationHistory", "-seedIdentificationHistoryOpenFailure"]
+        if importingSaved { arguments.append("-seedIdentificationHistoryAsyncImport") }
+        let app = UITestAppLauncher.launchConfiguredApp(extraArguments: arguments)
         defer { app.terminate() }
         let scans = app.segmentedControls.buttons["Scans"]
         // Prefer the seed's route when it is already presented; otherwise use
@@ -104,6 +114,9 @@ import XCTest
         let second = UITestAppLauncher.historyCard(app, id: "00000000-0000-4000-8000-000000000003")
         XCTAssertTrue(second.waitForExistence(timeout: 5))
         XCTAssertFalse(failure.exists)
+        if importingSaved {
+            XCTAssertTrue(app.staticTexts["Imported saved identification"].waitForExistence(timeout: 5))
+        }
         XCTAssertTrue(app.buttons["HistoryConfirmPrimary"].waitForExistence(timeout: 5))
         capture(app, "History sheet")
         UITestAppLauncher.openHistoryActions(app, id: "00000000-0000-4000-8000-000000000002")

@@ -74,7 +74,7 @@ def main():
     q.record['source_manifest'][str(Path(__file__).resolve().relative_to(ROOT))] = q.digest(Path(__file__))
     q.record['scope'] = 'Eight deferred-completion regressions: unfinished immediate, normal forced flush/deferred commit, poststate/frozen ledger/cursor/expiry rejection and rolled-back deletion. Privileged function seams explicitly isolate final validation; no physical I/O or 5s performance qualification.'
     q.save()
-    cases(q)
+    q.run_historical_cases(lambda: cases(q))
     q.finish()
 
 
