@@ -20,7 +20,7 @@ struct PhotoSelectionUITestPresentation: ViewModifier {
                     CapturePhotoReviewPage(editor: editor, onRemove: {})
                     Text(sourceDescription(editor))
                         .font(.caption2).accessibilityIdentifier("PhotoSelectionSource")
-                        .accessibilityValue("scale=\(editor.scale) offset=\(editor.offset) viewport=\(editor.displaySize)")
+                        .accessibilityValue(Text(verbatim: "scale=\(editor.scale) offset=\(editor.offset) viewport=\(editor.displaySize)"))
                 }
                 .background(.black).preferredColorScheme(.dark)
             }
