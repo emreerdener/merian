@@ -3393,8 +3393,15 @@ deletion recovery, VoiceOver, large Dynamic Type, and light/dark appearance.
   suites, `LocalScanMediaRecoveryRevisionTests`, and `ScanThumbnailLoaderTests`.
   It also selects recovery registration, Core Data integration, and
   queue-container cache regressions so startup recovery and post-startup
-  image-loading boundary failures are caught together. The cheap
-  `.github/workflows/ios-project-guardrails.yml` lane runs
+  image-loading boundary failures are caught together. Native admission and
+  account-lifetime suites cover failed-opening propagation, borrower shutdown,
+  and fence retention until borrowers exit. `NativeMediaSceneLifecycleTests`
+  covers coalesced drain/renewal, failed cleanup, bounded foreground retry and
+  stale completion; `AppLifecycleManagerTests` preserves the independent privacy
+  erasure wake when scene renewal fails. The fast preflight applies the existing
+  App root 600-segment ceiling to `App/Lifecycle`; `AppRootArchitectureTests`
+  and `IOSHygieneClosureArchitectureTests` remain the owning architecture
+  checks. The cheap `.github/workflows/ios-project-guardrails.yml` lane runs
   `make validate-ios-project`, `make validate-ios-migration-guardrails`, and
   `make validate-ios-event-routing` first, so known-bad source shapes fail on
   Ubuntu before the slower macOS simulator job spends time resolving packages,

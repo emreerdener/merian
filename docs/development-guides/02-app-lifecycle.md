@@ -44,8 +44,8 @@ purchase-identity-readiness retry also runs after onboarding even while required
 consent is closed. All ordinary hardware, notification, usage, and queued
 provider work remains guarded by current adult, Terms, and Gemini consent. The
 inactive handler stops the camera after the onboarding guard.
-`handleBackgroundPhase()` is intentionally minimal and always records the
-background timestamp for later timeout evaluation.
+`handleBackgroundPhase()` records the background timestamp for later timeout
+evaluation and starts the owned native-media suspension drain.
 
 The account-switch synchronization, Realtime retry ownership, OAuth analytics
 suppression, and adjacent consent test defects are closed in source. Hosted
@@ -56,6 +56,19 @@ production exit evidence is canonical in the
 ---
 
 ## Cold-Launch Root Presentation
+
+Native storage admission and Capture recovery share an owned lifetime. If native
+opening fails, `NativeMediaLifetimeCoordinator` requests
+`SharedMediaNativeOriginalDrain.beginShutdown()` without awaiting it from that
+opening task. Admission seals synchronously; the error returns to any Capture
+work awaiting opening, allowing that work to exit before cleanup joins it. The
+retained cleanup task records completion and releases fences only after all
+consumers finish. Existing account-transition callers still await `shutdown()`,
+which joins the same task. Failure leaves the lifetime sealed and retains
+resources for explicit retry. Tests compose a Capture work host with both
+synchronous opening-configuration failure and asynchronous bootstrap failure;
+validation status is recorded in the
+[History incident](../incidents/2026-11-history-opening-admission.md).
 
 Scene-phase handling and root presentation are separate contracts. `MerianApp`
 evaluates the deterministic `App/Presentation/AppRootPresentation.swift` policy
@@ -461,6 +474,20 @@ Triggered when `scenePhase == .background`.
 Records `UserDefaultsKeys.lastBackgroundedDate` so `handleActivePhase()` can
 evaluate the 5-minute session timeout on foreground. It does not directly
 dismiss sheets or mutate view models.
+
+Native-media admission seals synchronously on background. The existing ordered
+drain cancels and joins borrowers before invalidating and closing its store
+fence. A finite UIKit execution assertion protects this cleanup; expiration
+never fabricates borrower exit or drops locks under active work. A failed drain
+stays sealed. Foreground waits for the retained drain, retries a failed drain
+once, and renews only after quiescence through the existing
+account/session/container checks. Repeated foreground calls coalesce; a new
+background transition makes earlier completions stale. Capture observes
+successful renewal, retires old runtime presentation, and restores saved drafts
+while retaining same-account retry inputs and notes. Queued inference durability
+and the inference engine are unchanged. Physical-device suspension remains a
+required runtime verification; this policy does not identify which lock caused
+an earlier crash.
 
 **Why timeout starts from background (not inactive):** The iOS scene lifecycle
 distinguishes two classes of interruption:

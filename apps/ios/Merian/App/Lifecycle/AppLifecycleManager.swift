@@ -11,12 +11,16 @@ final class AppLifecycleManager {
     private let synchronizeConsent: @MainActor () async -> Void
     private let retryPurchaseIdentityReadiness: @MainActor () async -> Void
     private let authorizedForegroundWork: (@MainActor () -> Void)?
+    private let resumeNativeMedia: @MainActor () async -> Bool
+    private let requestErasureRecovery: @MainActor () -> Void
 
     init(
         container: AppDIContainer,
         retryPurchaseIdentityReadiness: (@MainActor () async -> Void)? = nil,
         synchronizeConsent: (@MainActor () async -> Void)? = nil,
-        authorizedForegroundWork: (@MainActor () -> Void)? = nil
+        authorizedForegroundWork: (@MainActor () -> Void)? = nil,
+        resumeNativeMedia: (@MainActor () async -> Bool)? = nil,
+        requestErasureRecovery: (@MainActor () -> Void)? = nil
     ) {
         self.container = container
         let supabaseManager = container.supabaseManager
@@ -28,14 +32,28 @@ final class AppLifecycleManager {
             try? await container.consentManager.synchronizeWithCurrentSession()
         }
         self.authorizedForegroundWork = authorizedForegroundWork
+        self.resumeNativeMedia = resumeNativeMedia ?? {
+            await container.nativeMediaLifecycle.resumeNativeMediaScene(for: container.supabaseManager)
+        }
+        self.requestErasureRecovery = requestErasureRecovery ?? {
+            container.offlineQueueManager.requestReanalysisErasureRecovery()
+        }
     }
 
     /// Handles application transition to active foreground.
     func handleActivePhase() {
+        container.nativeMediaLifecycle.sceneLifecycle.markForeground()
+        // Receipt-bound erasure remains independent of Auth/consent readiness.
+        requestErasureRecovery()
+        Task { @MainActor [self] in
+            guard await resumeNativeMedia() else { return }
+            // A first wake may have encountered the retiring runtime. The
+            // coalesced erasure owner retries after successful renewal.
+            requestErasureRecovery()
+            container.offlineQueueManager.requestReanalysisExecutionRecovery()
+            container.offlineQueueManager.requestReanalysisAdmissionRecovery(.foreground)
+        }
         container.appUpdateCoordinator.refresh()
-        container.offlineQueueManager.requestReanalysisErasureRecovery()
-        container.offlineQueueManager.requestReanalysisExecutionRecovery()
-        container.offlineQueueManager.requestReanalysisAdmissionRecovery(.foreground)
         guard container.appSettings.hasCompletedOnboarding else { return }
 
         // Consent synchronization must also run while the required gate is
@@ -142,6 +160,16 @@ final class AppLifecycleManager {
 
     /// Handles application transition to background.
     func handleBackgroundPhase() {
+        let native = container.nativeMediaLifecycle
+        native.sceneLifecycle.enterBackground {
+            let closing = native.beginSceneShutdown()
+            guard native.nativeMediaLifetime != nil else { return closing }
+            return BackgroundTaskWrapper.execute(name: "Native media suspension", expirationHandler: {
+                // Cancellation is a request, never proof that borrowers exited.
+                // Keep the sealed drain owned even if the OS withdraws time.
+                Task { @MainActor in _ = native.beginSceneShutdown() }
+            }, operation: { _ in await closing.value })
+        }
         // Record the exact time the app entered the background to evaluate session timeouts upon wake.
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: UserDefaultsKeys.lastBackgroundedDate)
     }

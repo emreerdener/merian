@@ -2,9 +2,8 @@ import Foundation
 import Observation
 import SwiftData
 
-/// Owns the app's native-media account lifetime, retained storage admission and
-/// prepared-input drains. AppDIContainer constructs this owner; feature and Auth
-/// callers enter its explicit role-specific methods directly.
+/// AppDIContainer's native-media lifetime, storage admission and prepared-input
+/// drain owner. Feature and Auth callers use its role-specific methods.
 @MainActor
 @Observable
 final class NativeMediaLifetimeCoordinator {
@@ -12,12 +11,11 @@ final class NativeMediaLifetimeCoordinator {
     private let offlineQueueManager: OfflineQueueManager
     private let scanRepository: ScanRepository
     private let privateScanMapStore: PrivateScanMapStore
-
+    let sceneLifecycle = NativeMediaSceneLifecycle()
     init(manager: SupabaseManager, queue: OfflineQueueManager, repository: ScanRepository, mapStore: PrivateScanMapStore) {
         supabaseManager = manager; offlineQueueManager = queue
         scanRepository = repository; privateScanMapStore = mapStore
     }
-
     @ObservationIgnored private(set) lazy var libraryCleanup = NativeLibraryCleanup(
         manager: supabaseManager, queue: offlineQueueManager, repository: scanRepository, mapStore: privateScanMapStore,
         preparedHost: { [weak self] in self?.preparedReanalysisHostOwner },
@@ -31,8 +29,7 @@ final class NativeMediaLifetimeCoordinator {
     @ObservationIgnored private var captureDraftWorkHost = CaptureInitialDraftWorkHost()
     @ObservationIgnored private var captureDraftProducerHost = CaptureInitialDraftWorkHost()
 
-    /// Registered separately from History's prepared inputs. Shutdown waits for
-    /// actual rendering/staging exit and cleanup of any undelivered result.
+    /// Separately joins Capture rendering/staging and undelivered cleanup at shutdown.
     func runCaptureDraftWork<Value: Sendable>(
         ownerID: UUID,
         operation: @escaping @MainActor () async throws -> Value,
@@ -42,8 +39,7 @@ final class NativeMediaLifetimeCoordinator {
         return try await host.run(requireCurrent: current, operation: operation, discard: discard)
     }
 
-    /// The retained registration owns files during both preparation and idle
-    /// review. UI replacement/clear must release its lease before dropping it.
+    /// Retains preparation/review files; UI replacement must release the lease first.
     func captureDraftPresentation(session: CaptureInitialDraftSession) async throws
         -> CaptureInitialDraftWorkHost.Retained<CaptureInitialDraftPresentation> {
         let (host, current) = try captureDraftWorkAdmission(ownerID: session.identity.ownerID)
@@ -117,6 +113,7 @@ final class NativeMediaLifetimeCoordinator {
     }
 
     private func retainedNativeLifetime(install: (SharedMediaNativeOriginalDrain) throws -> Void) throws -> SharedMediaNativeOriginalDrain {
+        guard sceneLifecycle.isReady else { throw SharedMediaStorageFailure.closed }
         if let lifetime = nativeMediaLifetime { return lifetime }
         guard let startup = nativeMediaStartup else { throw SharedMediaStorageFailure.closed }
         let lifetime = SharedMediaNativeOriginalDrain(container: startup.container, admission: startup.admission) { [weak self] completed in
@@ -132,6 +129,7 @@ final class NativeMediaLifetimeCoordinator {
                                           role: SharedMediaNativeOriginalDrain.LocalConsumer = .preparedInputs,
                                           consumer: AnyObject, install: (SharedMediaNativeOriginalDrain) throws -> Void,
                                           close: @escaping @MainActor () async -> Bool) throws -> SharedMediaNativeOriginalDrain.LocalBorrow {
+        guard sceneLifecycle.isReady else { throw SharedMediaStorageFailure.closed }
         let lease = try account.begin()
         defer { account.finish(lease) }
         guard account.isCurrent(lease), lease.session.userID == account.ownerID,
@@ -187,7 +185,7 @@ final class NativeMediaLifetimeCoordinator {
         guard let startup = nativeMediaStartup else { return true }
         let lifetime = nativeMediaLifetime, prepared = preparedReanalysisHostOwner, cleanup = offlineQueueManager.reanalysisErasureOwner
         let current = { [self] in
-            !Task.isCancelled && isCurrent() && manager === supabaseManager && !manager.isAuthTransitionInProgress &&
+            !Task.isCancelled && sceneLifecycle.isForeground && isCurrent() && manager === supabaseManager && !manager.isAuthTransitionInProgress &&
                 !manager.librarySignOutRecoveryPending && !AccountDeletionLocalCleanupStore.isPending() &&
                 offlineQueueManager.modelContext?.container === startup.container && nativeMediaLifetime === lifetime &&
                 preparedReanalysisHostOwner === prepared && offlineQueueManager.reanalysisErasureOwner === cleanup
@@ -487,6 +485,7 @@ final class NativeMediaLifetimeCoordinator {
                                   install: (SharedMediaNativeOriginalDrain) throws -> Void,
                                   discover: (SharedMediaNativeOriginalDrain) throws -> SharedMediaNativeBootstrapDiscovery,
                                   configure: (SharedMediaNativeOriginalOwner) throws -> Void = { _ in }) throws -> Task<SharedMediaNativeOriginalOwner, Error> {
+        guard sceneLifecycle.isReady else { throw SharedMediaStorageFailure.closed }
         try Task.checkCancellation()
         let lease = try account.begin()
         defer { account.finish(lease) }
@@ -533,7 +532,8 @@ final class NativeMediaLifetimeCoordinator {
                     }
                     return owner
                 } catch {
-                    _ = await lifetime.shutdown()
+                    // Propagate failure before cleanup joins the borrower awaiting this opening.
+                    lifetime.beginShutdown()
                     throw error
                 }
             }
@@ -541,14 +541,19 @@ final class NativeMediaLifetimeCoordinator {
             return task
         } catch {
             // Own cleanup even if the feature caller immediately disappears.
+            lifetime.beginShutdown()
             let task = Task<SharedMediaNativeOriginalOwner, Error> { @MainActor [self] in
                 defer { nativeMediaOpening = nil }
-                _ = await lifetime.shutdown()
                 throw error
             }
             nativeMediaOpening = task
             return task
         }
+    }
+
+    func beginSceneShutdown() -> Task<Bool, Never> {
+        nativeMediaOpening?.cancel()
+        return nativeMediaLifetime?.beginShutdown() ?? Task { true }
     }
 
     #if DEBUG
@@ -591,5 +596,4 @@ final class NativeMediaLifetimeCoordinator {
         return owner
     }
     #endif
-
 }

@@ -417,9 +417,8 @@ struct MerianApp: App {
 
             switch newPhase {
             case .background:
-                guard !AccountDeletionLocalCleanupStore.isPending() else {
-                    return
-                }
+                // Even accepted account deletion must seal/join native media
+                // before suspension. This does not grant cleanup authority.
                 lifecycleManager.handleBackgroundPhase()
             case .inactive:
                 guard !AccountDeletionLocalCleanupStore.isPending() else {
@@ -434,6 +433,7 @@ struct MerianApp: App {
                 Task { @MainActor in
                     guard await resumeAcceptedAccountDeletionCleanupIfNeeded()
                     else { return }
+                    guard scenePhase == .active else { return }
                     lifecycleManager.handleActivePhase()
                     if ManualAppleRevocationNoticeStore.isPending() {
                         isShowingManualAppleRevocationNotice = true

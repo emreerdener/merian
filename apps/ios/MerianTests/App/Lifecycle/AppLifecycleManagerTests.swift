@@ -6,6 +6,18 @@ import Testing
 @Suite(.serialized, .sharedProcessState(.offlineQueueManager))
 @MainActor
 struct AppLifecycleManagerTests {
+    @Test(.timeLimit(.minutes(1))) func failedSceneRenewalDoesNotSuppressPrivacyErasure() async {
+        let container = AppDIContainer.preview
+        var erasureWakes = 0, renewed = false
+        let manager = AppLifecycleManager(container: container,
+            retryPurchaseIdentityReadiness: {}, synchronizeConsent: {}, authorizedForegroundWork: {},
+            resumeNativeMedia: { renewed = true; return false },
+            requestErasureRecovery: { erasureWakes += 1 })
+        manager.handleActivePhase()
+        #expect(erasureWakes == 1)
+        while !renewed { await Task.yield() }
+        #expect(erasureWakes == 1)
+    }
 
     @Test("Foreground maintenance requires both onboarding and current consent", arguments: [false, true], [false, true])
     func foregroundMaintenanceAdmission(onboarded: Bool, granted: Bool) throws {
@@ -80,9 +92,11 @@ struct AppLifecycleManagerTests {
 
         // Act
         manager.handleBackgroundPhase()
+        #expect(!diContainer.nativeMediaLifecycle.sceneLifecycle.isReady)
+        #expect(!diContainer.nativeMediaLifecycle.sceneLifecycle.isForeground)
 
         // Assert: engine state is untouched — the scan is already durable in the offline queue.
-        // handleBackgroundPhase no longer performs any rescue or cancellation.
+        // Native-media draining does not cancel already-queued inference.
         #expect(engine.isProcessing == true, "handleBackgroundPhase must not cancel or modify an in-flight inference — the offline queue already holds the scan")
     }
 

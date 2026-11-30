@@ -54,7 +54,8 @@ extension CaptureWorkspaceViewModel {
     /// A frozen projection is disposable display only; it never fills missing
     /// frozen derivatives or changes an accepted observation's membership.
     func restoreInitialDraftIfPossible() {
-        guard usesInitialDraftComposition, initialDraftSession == nil, !isInitialDraftWorkActive,
+        guard diContainer.nativeMediaLifecycle.sceneLifecycle.isReady,
+              usesInitialDraftComposition, initialDraftSession == nil, !isInitialDraftWorkActive,
               stagedCapture.isEmpty, !draftSession.hasUnresolvedWork,
               let account = dependencies.submission.admission.accountID(),
               !dependencies.submission.admission.isLibraryAccessBlocked(),
@@ -120,6 +121,19 @@ extension CaptureWorkspaceViewModel {
                 guard isDraftAccountCurrent, draftSession.generation == generation else { return }
                 offlineToastMessage = .error("Your retained observation couldn’t be restored yet. Its media is kept.")
             }
+        }
+    }
+
+    /// The old runtime is terminal after suspension. Preserve same-account
+    /// recovery bytes and notes, then restore using the renewed owner.
+    func handleNativeMediaSceneResume() {
+        if reanalysisEditor != nil || reanalysisLoadTask != nil {
+            invalidateHistoryWorkspace()
+        }
+        if initialDraftSession != nil || initialDraftPresentation != nil || initialDraftProducerResources != nil || hasInitialDraftLiability {
+            invalidateInitialDraftForAccountChange()
+        } else {
+            restoreInitialDraftIfPossible()
         }
     }
 

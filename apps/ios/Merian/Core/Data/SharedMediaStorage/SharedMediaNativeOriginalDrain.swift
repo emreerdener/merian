@@ -218,14 +218,16 @@ final class SharedMediaNativeOriginalDrain {
     }
 
     func shutdown() async -> Bool {
-        if let shutdownTask {
-            let result = await shutdownTask.value
-            shutdownFinished = result
-            return result
-        }
+        await beginShutdown().value
+    }
+
+    /// Seal immediately, but let a failed opening return to its borrowers before
+    /// joining them. The lifetime owns cleanup until every borrower actually exits.
+    @discardableResult
+    func beginShutdown() -> Task<Bool, Never> {
+        if let shutdownTask { return shutdownTask }
         sealed = true
         discovery?.invalidate(); discovery = nil
-        if localConsumers.isEmpty { sharedFence = nil }
         let task = Task { @MainActor [self] in
             // Sealing prevents new native work, but never prevents joining the
             // model's already-owned tasks. Denied refund is still quiescence.
@@ -239,6 +241,7 @@ final class SharedMediaNativeOriginalDrain {
             // Always join native work, including when a local borrower is blocked.
             let nativeResult = await callback?() ?? true
             let result = localResult && nativeResult
+            shutdownFinished = result
             if result {
                 callback = nil; registration = nil; registeredOwnerID = nil
                 recoveryPresentation = nil
@@ -249,13 +252,12 @@ final class SharedMediaNativeOriginalDrain {
             return result
         }
         shutdownTask = task
-        let result = await task.value
-        shutdownFinished = result
-        return result
+        return task
     }
 
     private func finishLifetime() {
         let retained = lifetime, prepared = preparedAccount
+        sharedFence?.releaseAfterQuiescence()
         preparedAccount = nil
         lifetime = nil; startup = nil; sharedFence = nil
         if let retained { retained.account.finish(retained.lease) }

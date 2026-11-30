@@ -36,6 +36,10 @@
     "Core/Data/StoreRecovery/Services/ModelContainerFactory+Persistent.swift": 611
   },
   "directoryRules": {
+    "apps/ios/Merian/App/Lifecycle": {
+      "counter": "segments",
+      "ceiling": 600
+    },
     "apps/ios/Merian/Features/Capture/Shell": {
       "counter": "segments",
       "ceiling": 600

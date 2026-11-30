@@ -451,3 +451,84 @@ deletion for audio/video/composition or rendered device behavior. The prior 24
 camera/routing tests and 62 legacy-import checks were reused; the open
 complete-target runtime limitation was not rerun. No phone install/relaunch,
 provider submission, hosted mutation or automatic-prompt change was performed.
+
+## November 30 — build 276 startup controls and suspension termination
+
+The user reports Capture controls disabled immediately after launch while main
+navigation remains responsive. TestFlight feedback identifies version 1.1.0,
+build 276. The crash at 16:32:34 UTC records `EXC_CRASH (SIGKILL)` with
+`RUNNINGBOARD 0xdead10cc`, approximately 27 seconds after launch. This is a
+file/SQLite-lock suspension termination, not a watchdog timeout. The app image
+UUID matches the November 30 local archive dSYM, whose clean source is
+`e0a0134e97a56cbfebbac53103c7d8093eb3b53c`; its only change after the
+consolidated `58eb7f210` is a Debug-only UI-test helper.
+
+The captured main thread is resolving a SwiftData relationship in
+`LibraryDetailsSyncService.stageLegacyDetails`, called from historical library
+sync. That synchronous MainActor method scans the full local inventory and
+performs additional per-scan queries. The sampled location does not identify the
+particular held lock or prove which Capture enablement predicate was true.
+
+Independent source tracing identified a conditional circular wait:
+
+1. Startup Capture work awaits native owner opening.
+2. An opening failure awaited lifetime shutdown before returning the error.
+3. Shutdown joins the same Capture work, which is still awaiting opening.
+
+This prevents the startup restoration task from clearing its Capture lock. The
+local candidate now seals and starts retained cleanup synchronously, then
+returns the opening error before joining borrowers. It preserves the existing
+cleanup order, account checks, explicit retry and fence-release requirements.
+New regressions compose the previously separate opening and active-borrower
+paths, and verify coalescing, fence reacquisition and preservation of a
+committed bootstrap row. Older error-path tests now explicitly join cleanup
+before asserting resource release.
+
+There was also a separate source-level suspension gap: the native lifetime
+retained its exclusive filesystem fence until successful shutdown, while the
+background handler only recorded a timestamp. The circular-wait correction alone
+does not fix that general background-lock lifetime. The crash report does not
+prove whether this fence or a SQLite lock triggered this particular kill.
+
+The first managed native runner refused before compilation because only 19.1 GiB
+was available, below its 20 GiB floor. Xcode and a Swift compiler were
+subsequently active; no cache cleanup was attempted at that point.
+
+The user then authorized completing the fixes, managed cache cleanup, validation
+and source consolidation. Idle Xcode was quit normally and only managed
+simulator/device caches were cleared, preserving dependencies, evidence,
+archives and user data. The suspension candidate now seals and drains native
+media on background under a finite UIKit execution assertion. Foreground joins
+the drain and reuses the existing account/session-checked renewal. Stale
+foreground completion cannot reopen admission after a newer background event.
+Successful drain explicitly invalidates/closes the store fence so stale
+presentation closures cannot retain its OS lock. Failed cleanup retains the
+fence and sealed state; expiration does not authorize premature release. Capture
+reopens saved drafts with same-account retry inputs and notes preserved.
+Inactive-only overlays and queued inference retain their existing behavior.
+
+The final reviewed candidate passed 63 tests across six focused native suites,
+covering opening failure with an active borrower, joined fence release,
+foreground retry and stale completion, privacy recovery, initial draft work and
+video reanalysis. The complete portable iOS tooling gate, generated-project
+validation, event routing, privacy manifest, transport security, versioning,
+migration guardrails and changed-Markdown checks also passed. The source inputs
+were verified against the retained candidate manifest after testing. A final
+source-size correction shortened only coordinator comments and blank lines;
+reconstruction of the tested source verified the original hash and identical
+executable lines. The existing App root limit is now also covered by the fast
+preflight for lifecycle files. Independent concurrency review found no remaining
+source blocker.
+
+The unsigned generic-iPhone Release build passed using managed isolated build
+storage, which was removed afterward. The final source preflight passed after
+the comment-only correction; the completed behavioral tests are reused with
+their verified comment/blank-line equivalence rather than described as a new
+device run. All 16 preflight-policy and Swift counter-parity tests passed,
+followed by all 10 tests in `AppRootArchitectureTests` and
+`IOSHygieneClosureArchitectureTests` against the final source.
+
+Physical-device startup controls, background/foreground recovery and older-scan
+reanalysis remain required runtime confirmation. These checks do not establish
+which lock caused the reported TestFlight termination. No physical-device fix,
+upload or incident closure is claimed. Automatic prompts remain paused.

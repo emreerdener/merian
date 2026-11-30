@@ -6,6 +6,27 @@ import Testing
 @Suite("Native account lifetime", .serialized, .timeLimit(.minutes(1)))
 @MainActor
 struct SharedMediaNativeAccountLifetimeTests {
+    @Test func nonjoiningShutdownCoalescesAndRetainsFenceUntilBorrowerExits() async throws {
+        let h = try Fixture(), consumer = NSObject(), gate = Gate()
+        var closes = 0
+        let borrow = try h.drain.borrowLocalFence(for: consumer, role: .captureDraftWork, container: h.container,
+            close: { closes += 1; await gate.pause(); return true })
+        let retainedFence = try borrow.fence(container: h.container)
+        let first = h.drain.beginShutdown()
+        #expect(h.drain.isClosed && !h.drain.shutdownFinished)
+        let second = h.drain.beginShutdown()
+        await gate.arrived()
+        #expect(closes == 1 && h.finishes == 0)
+        #expect(throws: (any Error).self) { _ = try h.admission.acquireFence(container: h.container) }
+        gate.release()
+        #expect(await first.value)
+        #expect(await second.value)
+        #expect(h.drain.shutdownFinished && closes == 1)
+        #expect(await h.drain.shutdown())
+        #expect(throws: (any Error).self) { try retainedFence.check() }
+        _ = try h.admission.acquireFence(container: h.container)
+    }
+
     @Test func completedHistoryContinuationJoinsBeforeNativeAccountRelease() async throws {
         let h = try Fixture(), gate = Gate()
         _ = try h.discover()
@@ -232,8 +253,9 @@ struct SharedMediaNativeAccountLifetimeTests {
         let registration = try h.drain.register(account: h.account()) {
             attempts += 1
             #expect(h.finishes == 0)
-            // Provisional discovery is invalidated before entering owner teardown.
-            do { _ = try h.admission.acquireFence(container: h.container) } catch { Issue.record("Provisional fence retained") }
+            // Discovery is invalidated, but the drain retains exclusivity until
+            // the native callback also acknowledges quiescence.
+            #expect(throws: (any Error).self) { _ = try h.admission.acquireFence(container: h.container) }
             return attempts == 2
         }
         #expect(!(await SupabaseManager.drainPhotoPreparationBeforeAccountWork(preparation: {
@@ -245,6 +267,7 @@ struct SharedMediaNativeAccountLifetimeTests {
         h.current = false // Recovery must finish the original lease, even after session change.
         #expect(await h.drain.shutdown())
         #expect(attempts == 2 && h.finishes == 1)
+        _ = try h.admission.acquireFence(container: h.container)
         await h.runtime.awaitAccountWorkDrain()
     }
 

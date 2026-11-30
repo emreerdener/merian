@@ -5,6 +5,27 @@ account drain, and Capture recovery workers. `AppDIContainer` constructs it once
 from stable injected service identities. Its private runtime state remains the
 source of exact lifetime, container and quiescence checks.
 
+Native opening failures synchronously seal the lifetime with `beginShutdown` and
+propagate the error before joining cleanup. A Capture borrower can itself be
+waiting for opening, so joining it from the opening task would form a cycle. The
+lifetime retains the coalesced cleanup task and all fences until actual borrower
+exit; account transitions still await `shutdown()`. Failed cleanup stays sealed
+and requires explicit retry.
+
+`NativeMediaSceneLifecycle` seals and joins the same lifetime on scene
+background, with a finite UIKit background execution assertion. Expiration ends
+that assertion and reaffirms the sealed drain without claiming quiescence or
+releasing a live borrower's fence. The initial drain closes/cancels borrowers;
+expiration also repeats the opening-task cancellation request. Successful drain
+explicitly invalidates and closes the store fence even if stale presentation
+closures retain the object. Foreground waits for that drain and uses the
+existing account-checked renewal before reopening admission. Repeated foreground
+requests coalesce; a newer background transition invalidates older renewal
+completion. Capture retires old runtime presentations and restores the saved
+draft, including same-account retry inputs and notes. Inactive-only system
+overlays do not retire the runtime. Device suspension qualification remains a
+separate incident exit criterion.
+
 `NativeLibraryCleanup` owns accepted sign-out/deletion cleanup and
 acknowledgement. It receives the coordinator's captured runtime check and reads
 the current prepared host through a weak closure. Native completion remains

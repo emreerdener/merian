@@ -6,6 +6,58 @@ import Testing
 @Suite("Deferred native app admission", .serialized, .timeLimit(.minutes(2)))
 @MainActor
 struct SharedMediaNativeAppAdmissionTests {
+    @Test func backgroundSealsAndJoinsOpening() async throws {
+        let h = try Fixture(), gate = Gate()
+        let opening = Task { try await h.open { try $0.configureAppOpeningForTesting(pause: { await gate.pause() }) } }
+        await gate.arrived()
+        let native = h.di.nativeMediaLifecycle
+        native.sceneLifecycle.enterBackground { native.beginSceneShutdown() }
+        #expect(!native.sceneLifecycle.isReady)
+        await #expect(throws: (any Error).self) { _ = try await h.open() }
+        gate.release()
+        await #expect(throws: (any Error).self) { _ = try await opening.value }
+        try #require(await h.shutdown())
+        _ = try h.admission.acquireFence(container: h.container)
+        #expect(h.begins == h.finishes)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func failedOpeningReturnsBeforeJoiningItsCaptureBorrower(asynchronousFailure: Bool) async throws {
+        let h = try Fixture(), capture = CaptureInitialDraftWorkHost()
+        var borrowerClosed = false
+        // This fixture registers the real Capture host in the prepared-input
+        // slot; its close callback exercises the same active-work join.
+        let borrow = try h.di.nativeMediaLifecycle.preparedInputBorrowForTesting(
+            container: h.container, account: h.account(), consumer: capture,
+            install: { _ in h.installs += 1 }, close: {
+                let result = await capture.close()
+                borrowerClosed = true
+                return result
+            })
+        await #expect(throws: (any Error).self) {
+            try await capture.run(requireCurrent: { _ = try borrow.fence(container: h.container) }, operation: {
+                _ = try await h.open { owner in
+                    if asynchronousFailure {
+                        try owner.configureAppOpeningForTesting(fault: {
+                            if $0 == .afterSave { throw SharedMediaStorageFailure.unavailable }
+                        })
+                    } else {
+                        throw SharedMediaStorageFailure.unavailable
+                    }
+                }
+            })
+        }
+        let lifetime = try #require(h.di.nativeMediaLifecycle.nativeMediaLifetime)
+        #expect(lifetime.isClosed)
+        try #require(await lifetime.shutdown())
+        #expect(borrowerClosed && capture.isQuiescent && lifetime.shutdownFinished)
+        #expect(h.di.nativeMediaLifecycle.nativeMediaOwner == nil && h.begins == h.finishes)
+        _ = try h.admission.acquireFence(container: h.container)
+        // A committed bootstrap profile survives cleanup; no saved row is erased.
+        let rows = try ModelContext(h.container).fetch(FetchDescriptor<SharedMediaInventoryRecord>())
+        #expect(rows.count == (asynchronousFailure ? 1 : 0))
+    }
+
     @Test(.timeLimit(.minutes(1))) func bootstrapAndSignedOutRefusalStayInertUntilStableAdmission() async throws {
         let h = try Fixture()
         #expect(h.di.nativeMediaLifecycle.nativeMediaLifetime == nil && h.di.nativeMediaLifecycle.nativeMediaOwner == nil)
@@ -68,6 +120,7 @@ struct SharedMediaNativeAppAdmissionTests {
         gate.release()
         await #expect(throws: (any Error).self) { _ = try await opening.value }
         if let shutdown { try #require(await shutdown.value) }
+        if stale { try #require(await h.shutdown()) }
         #expect(h.di.nativeMediaLifecycle.nativeMediaOwner == nil && !retained.isReadyForAppDispatch)
         #expect(h.begins == h.finishes)
         _ = try h.admission.acquireFence(container: h.container)
@@ -92,6 +145,7 @@ struct SharedMediaNativeAppAdmissionTests {
         await #expect(throws: (any Error).self) {
             _ = try await h.open { try $0.configureAppOpeningForTesting(fault: { if $0 == .afterSave { throw SharedMediaStorageFailure.unavailable } }) }
         }
+        try #require(await h.shutdown())
         #expect(h.di.nativeMediaLifecycle.nativeMediaOwner == nil && h.di.nativeMediaLifecycle.nativeMediaLifetime != nil)
         let rows = try ModelContext(h.container).fetch(FetchDescriptor<SharedMediaInventoryRecord>())
         #expect(rows.count == 1)

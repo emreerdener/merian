@@ -2,7 +2,8 @@ import Foundation
 
 extension CaptureWorkspaceViewModel {
     var isDraftMutationLocked: Bool {
-        videoReviewCommitID != nil || reanalysisLoadTask != nil || reanalysisEditor?.isBusy == true || reanalysisEditor?.isFrozen == true
+        !diContainer.nativeMediaLifecycle.sceneLifecycle.isReady
+            || videoReviewCommitID != nil || reanalysisLoadTask != nil || reanalysisEditor?.isBusy == true || reanalysisEditor?.isFrozen == true
             || isQueueingStagedCapture || isCheckingScanAdmission || discardConfirmationGeneration != nil
             || nativePhotoImportTask != nil || nativePhotoDispositionTask != nil
             || isInitialDraftWorkActive || initialDraftSession?.frozenPlan != nil

@@ -210,6 +210,9 @@ struct CaptureWorkspaceOrchestrationModifier: ViewModifier {
 
     private func stateContent(_ content: Content) -> some View {
         lifecycleContent(content)
+        .onChange(of: viewModel.diContainer.nativeMediaLifecycle.sceneLifecycle.resumeRevision) { _, _ in
+            viewModel.handleNativeMediaSceneResume()
+        }
         .onChange(of: scenePhase) { _, newPhase in
             viewModel.handleScenePhaseChange(
                 newPhase,
@@ -276,13 +279,31 @@ struct CaptureWorkspaceOrchestrationModifier: ViewModifier {
             viewModel.handleDraftAccountChange()
         }
         .onChange(of: supabaseManager.isAuthTransitionInProgress) { _, active in
-            if !active { viewModel.restoreInitialDraftIfPossible() }
+            if !active {
+                Task { @MainActor in
+                    guard scenePhase == .active,
+                          await viewModel.diContainer.nativeMediaLifecycle.resumeNativeMediaScene(for: supabaseManager) else { return }
+                    viewModel.restoreInitialDraftIfPossible()
+                }
+            }
         }
         .onChange(of: supabaseManager.libraryAccountRecoveryRequired) { _, blocked in
-            if !blocked { viewModel.restoreInitialDraftIfPossible() }
+            if !blocked {
+                Task { @MainActor in
+                    guard scenePhase == .active,
+                          await viewModel.diContainer.nativeMediaLifecycle.resumeNativeMediaScene(for: supabaseManager) else { return }
+                    viewModel.restoreInitialDraftIfPossible()
+                }
+            }
         }
         .onChange(of: supabaseManager.librarySignOutRecoveryPending) { _, blocked in
-            if !blocked { viewModel.restoreInitialDraftIfPossible() }
+            if !blocked {
+                Task { @MainActor in
+                    guard scenePhase == .active,
+                          await viewModel.diContainer.nativeMediaLifecycle.resumeNativeMediaScene(for: supabaseManager) else { return }
+                    viewModel.restoreInitialDraftIfPossible()
+                }
+            }
         }
         .onChange(of: appSettings.showsCaptureGoalProgress) { _, isVisible in
             captureGoalIndicatorExpansionState =

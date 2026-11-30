@@ -9,7 +9,7 @@ final class SharedMediaStoreReadFence {
     static let name = ".merian-media-fence"
     private let parent: URL
     private let parentDescriptor: Int32
-    private let descriptor: Int32
+    private var descriptor: Int32
     private let parentIdentity: String
     private let identity: String
     private var invalidated = false
@@ -60,7 +60,21 @@ final class SharedMediaStoreReadFence {
         retained = true
     }
 
-    deinit { Darwin.close(descriptor); Darwin.close(parentDescriptor) }
+    deinit {
+        if descriptor >= 0 { Darwin.close(descriptor) }
+        Darwin.close(parentDescriptor)
+    }
+
+    /// Only the owning drain may retire a fence after every borrower has exited.
+    /// Stale presentation closures can retain this object, but cannot retain its
+    /// OS lock or regain authority once the lifetime is terminal.
+    func releaseAfterQuiescence() {
+        guard descriptor >= 0 else { return }
+        invalidated = true
+        let held = descriptor
+        descriptor = -1
+        if held >= 0 { Darwin.close(held) }
+    }
 
     struct Binding: Equatable {
         let parent: String

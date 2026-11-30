@@ -1,3 +1,16 @@
+## November 30 — joined scene suspension
+
+Native opening failures seal the retained drain and return before joining
+borrowers, avoiding a cycle with Capture work awaiting that same opening. Scene
+background uses the ordered drain; foreground waits for quiescence and renews
+through the existing account/session checks. A failed drain remains sealed and
+gets one explicit retry on foreground. Store-fence release occurs only after
+both local borrowers and native teardown finish. It invalidates the fence object
+and closes its descriptor even if stale presentation closures retain the object.
+Original journals, media and uncertain durable state remain owned by their
+existing recovery paths. Validation and device limitations are recorded in the
+[incident](../../../../../../docs/incidents/2026-11-history-opening-admission.md).
+
 ## November 28 — existing-directory access under App Sandbox
 
 `SharedMediaStorageFileOwner.openDirectory` validates the lexical path, then

@@ -183,6 +183,10 @@ jobs:
             -only-testing:merianTests/ModelContainerBootstrapperTests \
             -only-testing:merianTests/PersistentStoreBootstrapSessionTests \
             -only-testing:merianTests/StartupStoreFenceTests \
+            -only-testing:merianTests/SharedMediaNativeAppAdmissionTests \
+            -only-testing:merianTests/SharedMediaNativeAccountLifetimeTests \
+            -only-testing:merianTests/NativeMediaSceneLifecycleTests \
+            -only-testing:merianTests/AppLifecycleManagerTests \
             -only-testing:merianTests/AppRootArchitectureTests \
             -only-testing:merianTests/AppRootPresentationTests \
             -only-testing:merianTests/LocalImageLoaderTests \
