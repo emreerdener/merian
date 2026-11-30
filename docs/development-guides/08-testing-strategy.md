@@ -2686,6 +2686,13 @@ immutable. The complete source/control delta and current backend, web, admin,
 Agent Quality and unsigned archive requirements still apply to the final clean
 candidate. Native evidence reuse never labels a dirty local execution clean.
 
+Journey applicability compares the record's complete owned Git entries with the
+frozen predecessor. Exact equality needs no intermediate change review; any
+addition, deletion, mode or object difference requires the existing predecessor
+review. In both cases, every subsequent incident change still requires its exact
+reviewed delta and accepted regression coverage, and the final product must
+match the qualified source.
+
 `ios-native-baseline.py` independently revalidates the successful full native
 run's exact source, attempt, complete job inventory and all sixteen original
 shard ZIPs, plan and requalification evidence. Original archive digests and

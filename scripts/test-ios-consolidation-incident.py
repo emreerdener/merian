@@ -20,6 +20,57 @@ fixtures = module('fixtures', 'test-ios-consolidation-followups.py')
 
 
 class IncidentTests(unittest.TestCase):
+    def journey_fixture(self):
+        path = 'apps/ios/Merian/Core/Example.swift'
+        old = {'mode': '100644', 'type': 'blob', 'object': 'a' * 40}
+        new = {**old, 'object': 'b' * 40}
+        delta = dict(path=path, before=old, after=new, review='Reviewed source and regression.')
+        record = dict(requirement='mixed-media-identify', source_sha='original', owned_paths=['apps/ios/Merian/Core'])
+        pin = dict(prior_product_source='prior', product_source='product', reviewed_delta=[delta],
+                   runs=[dict(id='fresh', accepted_methods=['Tests/testPreservation'])],
+                   change_coverage={path: [dict(run='fresh', method='Tests/testPreservation')]})
+        trees = {'original': {path: old}, 'prior': {path: old}, 'product': {path: new}}
+        return {'incident_successor': pin}, record, trees
+
+    def test_unchanged_historical_journey_still_checks_incident_delta(self):
+        policy, record, trees = self.journey_fixture()
+        with patch.object(i, 'frozen_policy', return_value={}), \
+             patch.object(i.a, 'tree_entries', side_effect=trees.__getitem__), \
+             patch.object(i.a, 'product_tree', return_value=trees['product']), \
+             patch.object(i.f, 'journey_applicability') as historical:
+            i.journey_applicability(policy, record, 'candidate')
+            historical.assert_not_called()
+            policy['incident_successor']['reviewed_delta'] = []
+            with self.assertRaisesRegex(ValueError, 'Unreviewed follow-up delta'):
+                i.journey_applicability(policy, record, 'candidate')
+
+    def test_changed_historical_journey_requires_existing_review(self):
+        policy, record, trees = self.journey_fixture()
+        trees['original'] = {}
+        with patch.object(i, 'frozen_policy', return_value={}), \
+             patch.object(i.a, 'tree_entries', side_effect=trees.__getitem__), \
+             patch.object(i.f, 'journey_applicability', side_effect=ValueError('Missing journey impact review')) as historical:
+            with self.assertRaisesRegex(ValueError, 'Missing journey impact review'):
+                i.journey_applicability(policy, record, 'candidate')
+            historical.assert_called_once_with({}, record, 'prior')
+
+    def test_unchanged_historical_journey_cannot_hide_unaccepted_incident_method(self):
+        policy, record, trees = self.journey_fixture()
+        policy['incident_successor']['runs'][0]['accepted_methods'] = []
+        with patch.object(i, 'frozen_policy', return_value={}), \
+             patch.object(i.a, 'tree_entries', side_effect=trees.__getitem__), \
+             patch.object(i.a, 'product_tree', return_value=trees['product']):
+            with self.assertRaisesRegex(ValueError, 'unaccepted method'):
+                i.journey_applicability(policy, record, 'candidate')
+
+    def test_unchanged_historical_journey_cannot_hide_later_product_change(self):
+        policy, record, trees = self.journey_fixture()
+        with patch.object(i, 'frozen_policy', return_value={}), \
+             patch.object(i.a, 'tree_entries', side_effect=trees.__getitem__), \
+             patch.object(i.a, 'product_tree', side_effect=[{}, trees['product']]):
+            with self.assertRaisesRegex(ValueError, 'Journey candidate product changed'):
+                i.journey_applicability(policy, record, 'candidate')
+
     def fixture(self, root, failed=False):
         device = '11111111-1111-1111-1111-111111111111'
         summary, tree, selectors = fixtures.fixture(failed=failed)

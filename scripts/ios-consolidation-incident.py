@@ -248,9 +248,11 @@ def verify(policy, directory, candidate):
 def journey_applicability(policy, record, candidate):
     pin = policy['incident_successor']
     frozen = frozen_policy(pin)
-    f.journey_applicability(frozen, record, pin['prior_product_source'])
-    require(a.product_tree(policy, candidate) == a.product_tree(policy, pin['product_source']), 'Journey candidate product changed')
     before = owned(a.tree_entries(pin['prior_product_source']), record['owned_paths'])
+    original = owned(a.tree_entries(record['source_sha']), record['owned_paths'])
+    if original != before:
+        f.journey_applicability(frozen, record, pin['prior_product_source'])
+    require(a.product_tree(policy, candidate) == a.product_tree(policy, pin['product_source']), 'Journey candidate product changed')
     after = owned(a.tree_entries(pin['product_source']), record['owned_paths'])
     delta = [r for r in pin['reviewed_delta'] if r['path'] in before.keys() | after.keys()]
     f.validate_applicability(before, after, delta)
