@@ -3,6 +3,9 @@
 This module never substitutes these checks for native or device evidence and
 cannot grant publication, deployment, or distribution authority.
 """
+import re
+
+
 CONTRACTS = {
     "backend": {
         "paths": ["services/supabase"],
@@ -59,6 +62,18 @@ def validate(policy, candidate, git, trees):
     for i, (name, path) in enumerate(ownership):
         for other, other_path in ownership[i + 1:]:
             require(name == other or not (covers(path, other_path) or covers(other_path, path)), "Overlapping validation ownership")
+    additions = policy.get('incident_successor', {}).get('reviewed_backend_additions', [])
+    require(isinstance(additions, list) and len(additions) == len({r['path'] for r in additions}),
+            'Duplicate incident backend addition')
+    approved_additions = {r['path']: r for r in additions}
+    if policy.get('incident_successor'):
+        incident = policy['incident_successor']
+        require(incident.get('schema_version') == 1 and re.fullmatch(r'[a-f0-9]{40}', incident.get('product_source', '')),
+                'Unknown incident addition contract')
+        actual = {p for p in after.keys() - before.keys() if covers('services/supabase', p)}
+        require(set(approved_additions) == actual, 'Unreviewed incident backend addition')
+    else:
+        require(not additions, 'Unexpected backend addition allowance')
     verified = {}
     for name, contract in CONTRACTS.items():
         record = records[name]
@@ -73,9 +88,18 @@ def validate(policy, candidate, git, trees):
             path = item["path"]
             require(any(covers(owner, path) for owner in contract["paths"])
                     and item["before"] == before.get(path) and item["after"] == after.get(path), "Revalidated object changed")
-            require(item["before"] and item["after"]
-                    and item["before"]["type"] == item["after"]["type"] == "blob"
-                    and item["before"]["mode"] == item["after"]["mode"], "Revalidated mode/type changed")
+            if item['before'] is None:
+                approval = approved_additions.get(path, {})
+                require(name == 'backend' and policy.get('incident_successor')
+                        and set(approval) == {'path', 'after', 'review_state', 'review'}
+                        and approval['after'] == item['after'] and approval['review_state'] == 'approved'
+                        and isinstance(approval['review'], str) and approval['review'].strip()
+                        and 'pending' not in approval['review'].lower()
+                        and item['after'] and item['after']['type'] == 'blob' and item['after']['mode'] == '100644',
+                        'Unapproved incident backend addition')
+            else:
+                require(item["after"] and item["before"]["type"] == item["after"]["type"] == "blob"
+                        and item["before"]["mode"] == item["after"]["mode"], "Revalidated mode/type changed")
         verified[name] = record
     return verified
 

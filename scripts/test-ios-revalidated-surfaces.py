@@ -55,6 +55,27 @@ class RevalidatedSurfacesTests(unittest.TestCase):
         self.assertTrue(self.verify_runs()["backend"]["backend_evidence"]["complete_scope_executed"])
         self.backend.assert_called_once()
 
+    def test_incident_additions_require_closed_regular_blob_approval(self):
+        for change in ('none', 'no_incident', 'missing', 'extra', 'pending', 'object', 'symlink', 'executable'):
+            with self.subTest(change=change):
+                self.setUp()
+                path = self.paths['backend']; self.before.pop(path)
+                self.policy['revalidated_surfaces']['backend']['reviewed_delta'][0]['before'] = None
+                approval = dict(path=path, after=copy.deepcopy(self.after[path]), review_state='approved', review='Exact forward source addition reviewed.')
+                self.policy['incident_successor'] = {'schema_version': 1, 'product_source': 'b' * 40, 'reviewed_backend_additions': [approval]}
+                if change == 'no_incident': self.policy.pop('incident_successor')
+                if change == 'missing': self.policy['incident_successor']['reviewed_backend_additions'] = []
+                if change == 'extra': self.policy['incident_successor']['reviewed_backend_additions'].append(dict(approval, path='services/supabase/extra.py'))
+                if change == 'pending': approval['review_state'] = 'pending'
+                if change == 'object': approval['after']['object'] = 'f' * 40
+                if change in ('symlink', 'executable'):
+                    self.after[path]['mode'] = '120000' if change == 'symlink' else '100755'
+                    approval['after'] = copy.deepcopy(self.after[path])
+                    self.policy['revalidated_surfaces']['backend']['reviewed_delta'][0]['after'] = copy.deepcopy(self.after[path])
+                if change == 'none': self.validate()
+                else:
+                    with self.assertRaises(ValueError): self.validate()
+
     def test_legacy_policy_remains_supported_without_new_runs(self):
         self.assertEqual(surfaces.validate({}, "b" * 40, None, None), {})
         self.assertEqual(surfaces.verify_runs({}, {}, None, {}, None), {})
@@ -84,6 +105,15 @@ class RevalidatedSurfacesTests(unittest.TestCase):
             self.policy = copy.deepcopy(original)
             change(self.policy["revalidated_surfaces"]["backend"])
             with self.assertRaises(ValueError): self.validate()
+
+    def test_incident_never_allows_deletion_or_unversioned_exception(self):
+        path = self.paths['backend']; self.after.pop(path)
+        self.policy['revalidated_surfaces']['backend']['reviewed_delta'][0]['after'] = None
+        self.policy['incident_successor'] = {'schema_version': 1, 'product_source': 'b' * 40, 'reviewed_backend_additions': []}
+        with self.assertRaises(ValueError): self.validate()
+        self.setUp()
+        self.policy['incident_successor'] = {'reviewed_backend_additions': []}
+        with self.assertRaises(ValueError): self.validate()
 
     def test_mode_change_is_rejected_even_when_manifest_matches(self):
         path = self.paths["backend"]

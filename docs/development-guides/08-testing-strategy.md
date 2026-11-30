@@ -2677,6 +2677,55 @@ regression checks, recovery provenance/archive adversarial cases,
 combined-method coverage, change-impact and reviewed-report tests. Keep the
 source policy and its review with the acceptance result.
 
+#### November 29 History incident evidence
+
+The incident successor adds scoped library-opening, legacy-import, History
+navigation and reanalysis checks over the frozen November 26 follow-up policy.
+`ios-consolidation-incident.py` keeps that predecessor policy and product source
+immutable. The complete source/control delta and current backend, web, admin,
+Agent Quality and unsigned archive requirements still apply to the final clean
+candidate. Native evidence reuse never labels a dirty local execution clean.
+
+`ios-native-baseline.py` independently revalidates the successful full native
+run's exact source, attempt, complete job inventory and all sixteen original
+shard ZIPs, plan and requalification evidence. Original archive digests and
+extracted contents must match before aggregation is recomputed. The products
+archive is bound by API metadata and the plan/receipt digest; its bytes are not
+downloaded or claimed verified by this collector. CI uses its existing read-only
+`GITHUB_TOKEN`. This collector runs no native tests and grants no release
+authority. The baseline's separately required integration method remains a
+separate coverage requirement.
+
+Each incident execution binds the actual managed command, selected methods,
+configuration, SDK, simulator, original XCResult and regenerated exports. Its
+complete compiled map must match the embedded source fingerprint and an exact
+reviewed add/delete/mode/object delta from the recorded Git head, including
+inputs outside native product ownership. Contemporary before/after maps must be
+identical. A later complete map is usable only with the same original embedded
+fingerprint and explicit provenance review; a scoped file list is insufficient.
+Every changed native owner requires accepted method coverage. Each retained run
+names its immutable applicability source; it cannot qualify a later change to
+that owner. The final asynchronous UI run requires contemporary full source maps
+and the exact audit-manifest selector/owner. The two Debug/UI source changes,
+History documentation and the exact new Release-seed exclusion line belong only
+to that fresh layer. The exclusion must be the sole workflow change, and the
+final exact-source archive remains mandatory. Original failed executions remain
+failed and require a later applicable pass for each failing method. A successful
+replay without compiled-input binding is diagnostic only.
+
+The asynchronous History UI fixture covers route opening, retry, imported-origin
+presentation, selection and Undo using synthetic domain values. Composition and
+persistence tests separately qualify the import owner and preserved saved first
+entry. These checks do not establish provider dispatch, hosted enrollment,
+camera frames or the installed phone journey. Those retain their applicable
+backend, processed-build and physical-device prerequisites. Incident backend
+additions require a closed list of approved exact regular-file Git objects,
+separate from the native mapping; deletions, symlinks and mode changes remain
+ineligible. This records new forward-migration and test/observer source
+ownership without allowing historical backend results to replace current
+candidate CI. Automatic prompts remain paused; no acceptance command changes
+that setting.
+
 #### November 27 dependency successor validation
 
 The all-branches successor preserves the qualified native product tree while

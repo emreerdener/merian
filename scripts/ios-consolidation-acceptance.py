@@ -236,6 +236,8 @@ def verify_focused(policy, directory, candidate):
 
 
 def verify_combined_evidence(policy, directory, candidate):
+    if policy.get("incident_successor"):
+        return module("incident", "ios-consolidation-incident.py").verify(policy, directory, candidate)
     if policy.get("successor_followups"):
         return module("followups", "ios-consolidation-followups.py").verify(policy, directory, candidate)
     legacy, recovered = bool(policy.get("focused_evidence")), bool(policy.get("focused_recovery"))
@@ -269,7 +271,10 @@ def reviewed_records(policy, field, required, evidence, candidate):
         if recovery.git("diff", "--name-only", record["source_sha"], candidate, "--", *owned).strip():
             require(field == "journey_evidence" and policy.get("successor_followups"),
                     "Historical acceptance owner changed; rerun or supply current evidence")
-            module("followups", "ios-consolidation-followups.py").journey_applicability(policy, record, candidate)
+            if policy.get("incident_successor"):
+                module("incident", "ios-consolidation-incident.py").journey_applicability(policy, record, candidate)
+            else:
+                module("followups", "ios-consolidation-followups.py").journey_applicability(policy, record, candidate)
         report = evidence / path
         require(report.is_file() and not report.is_symlink() and shards.digest(report) == record["sha256"],
                 "Reviewed acceptance evidence missing or changed")
@@ -320,6 +325,10 @@ def assess(policy, focused, evidence, output, stage, client, recovery_run, archi
             and hosted["event"] in ("push", "workflow_dispatch"), "Required exact-verifier recovery workflow has not passed")
     jobs = client.listing(f"/actions/runs/{recovery_run}/attempts/{hosted['run_attempt']}/jobs", "jobs")["jobs"]
     require(len(jobs) == 1 and jobs[0]["name"] == "Recovered development evidence" and jobs[0]["conclusion"] == "success", "Missing qualifying recovery job")
+    if policy.get("incident_successor"):
+        steps = [s for s in jobs[0]["steps"] if s['name'] == 'Verify successful native baseline artifacts']
+        require(len(steps) == 1 and steps[0]['status'] == 'completed' and steps[0]['conclusion'] == 'success',
+                'Missing trusted successful-baseline verification')
     require(not output.exists(), "Acceptance output must be new")
     output.mkdir(parents=True)
     # Recollect API metadata and pinned artifacts live. This is read-only and

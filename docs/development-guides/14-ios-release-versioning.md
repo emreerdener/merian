@@ -148,6 +148,15 @@ older signed archive does not qualify a different release commit. Existing
 target approval, backend cutover, site promotion and tester-assignment controls
 remain in force.
 
+The November 29 History incident successor adds
+[scoped incident evidence](08-testing-strategy.md#november-29-history-incident-evidence)
+without rewriting earlier native outcomes. The original successful full native
+baseline is reverified, and changed native owners require applicable executed
+regressions with complete compiled-source binding. Its dirty local executions
+remain distinct from the final clean release candidate. The final exact-source
+archive, hosted compatibility and installed older-scan journey remain required
+at their existing release stages; simulator results alone do not qualify them.
+
 ## Version and Build Policy
 
 `project.yml` is the repository source of truth:
