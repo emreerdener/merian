@@ -1,9 +1,10 @@
+import { historicalDatabaseURL } from "./historicalGeminiDatabase.ts";
 import { assert, assertEquals } from "@std/assert";
 import { Client } from "https://deno.land/x/postgres@v0.19.3/mod.ts";
 
 import { evidenceDispatchFixture } from "./observationEvidenceDispatchFixture.ts";
 
-const databaseUrl = Deno.env.get("SUPABASE_DB_TEST_URL");
+const databaseUrl = historicalDatabaseURL(import.meta.url);
 const retirement =
   "SELECT public.retire_expired_observation_evidence_for_dispatch($1) AS count";
 const settle = <T>(promise: Promise<T>) =>

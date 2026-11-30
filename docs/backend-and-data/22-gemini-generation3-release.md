@@ -275,6 +275,43 @@ Run database catalogs against a freshly reset disposable database. Run the
 database-backed function suite separately; its integration fixtures must not
 overlap catalog transactions or become the catalog suite's starting state.
 
+Historical baseline-admission catalogs may freeze only the dispatch clock by
+replacing `gemini_dispatch_open` inside their rollback-only transaction. The
+replacement must delegate to the unchanged `gemini_dispatch_open_at` predicate
+with an explicit pre-cutoff instant, preserving model and revision checks. Keep
+this setup outside helper blocks extracted by committing concurrency tests.
+These historical cases do not establish current model availability. Cutoff
+boundary and live-clock restoration checks must retain the production predicate;
+never extend the production deadline to make historical success fixtures pass.
+
+The complete Edge Function suite uses
+`test_historical_gemini_database.py --normal-container supabase_db_merian` with
+`SUPABASE_DB_TEST_URL` pointing to the ordinary disposable database. The runner
+creates a separate owned loopback database for explicitly allowlisted historical
+modules. `historicalDatabaseURL(import.meta.url)` requires both distinct targets
+and never falls back to the ordinary database. The runner invokes the unchanged
+complete Deno test task, restores and verifies the historical clock and
+privileges, checks that the ordinary database clock is unchanged, and removes
+its owned container. Generation 3 and current-cutoff fixtures retain the
+ordinary live clock. Keep historical module routing explicit; split
+mixed-generation fixtures before adding them to the allowlist.
+
+Atomic-admission C1 qualifications also preserve their original legacy admission
+fixtures. After verifying the fresh replay and immutable disposable-container
+identity, they scope the same historical dispatch predicate around the selected
+suite and restore it before marking the qualification passed. Clock checks are
+recorded in their existing sanitized receipt. The catalog clock setup sits after
+the extracted composer fixture, so committing C1 fixtures cannot install it.
+Media-source, preparation-contention and handoff qualifications retain live
+time.
+
+Legacy in-process SDK/REST fixtures use `legacy.test` from the test-only
+historical clock helper. Its scoped wall-clock offset still advances, so elapsed
+timeout and cancellation assertions remain meaningful, and it restores
+`Date.now` in `finally`. Current-cutoff and Generation 3 transport tests use
+ordinary `Deno.test`; these historical fixtures do not qualify a retired
+provider model.
+
 Run affected contract generation, immutable-byte/recovery tests,
 reasoning-response fixtures, response-identity/accounting tests, SQL
 catalog/migration/privileged routine gates, recursive Deno checks,

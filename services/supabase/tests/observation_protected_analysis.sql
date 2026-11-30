@@ -2,6 +2,13 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SELECT extensions.no_plan();
+-- Historical success fixture: freeze only the dispatch clock inside this
+-- rollback-only transaction. The production cutoff predicate remains intact.
+-- Keep this outside extracted helpers used by committing concurrency tests.
+CREATE OR REPLACE FUNCTION internal.gemini_dispatch_open(p_model TEXT,p_revision BIGINT)
+ RETURNS BOOLEAN LANGUAGE SQL VOLATILE SET search_path='' AS $$
+ SELECT internal.gemini_dispatch_open_at(p_model,p_revision,TIMESTAMPTZ '2026-11-29 23:59:59.999+00');
+$$;
 -- BEGIN PROTECTED ANALYSIS HELPERS
 CREATE FUNCTION pg_temp.history_append_request(observation UUID, analysis UUID, source UUID DEFAULT NULL)
 RETURNS JSONB LANGUAGE SQL AS $$

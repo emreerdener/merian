@@ -1,7 +1,8 @@
+import { historicalDatabaseURL } from "./historicalGeminiDatabase.ts";
 import { assert, assertEquals } from "@std/assert";
 import { Client } from "https://deno.land/x/postgres@v0.19.3/mod.ts";
 
-const url = Deno.env.get("SUPABASE_DB_TEST_URL");
+const url = historicalDatabaseURL(import.meta.url);
 const cases = [
   "pre-row owner",
   "pre-row fence",

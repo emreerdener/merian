@@ -1,10 +1,11 @@
+import { historicalDatabaseURL } from "./historicalGeminiDatabase.ts";
 import { assert, assertEquals } from "@std/assert";
 import { Client } from "https://deno.land/x/postgres@v0.19.3/mod.ts";
 import { insertUser } from "./exploreDbTestHelpers.ts";
 
 const DEFAULT_DB_URL =
   "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
-const CONFIGURED_DB_URL = Deno.env.get("SUPABASE_DB_TEST_URL");
+const CONFIGURED_DB_URL = historicalDatabaseURL(import.meta.url);
 const DB_URL = CONFIGURED_DB_URL ?? DEFAULT_DB_URL;
 
 interface RolloutState {

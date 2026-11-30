@@ -1,3 +1,4 @@
+import { legacy } from "../../_tests/historicalGeminiClock.ts";
 import { identificationInputProfile } from "./identificationInput.ts";
 import { assert, assertEquals, assertRejects, assertThrows } from "@std/assert";
 import type { AIRequest, UserRequestAuthority } from "./contracts.ts";
@@ -414,7 +415,7 @@ Deno.test("AI snapshots preserve admitted policy and complete describe request p
 
 // Exercise the installed SDK and production composition with intercepted HTTP.
 // This test runs without network permission and retains the admitted Gemini route.
-Deno.test("AI Gemini adapter preserves dispatch, usage, finish and timeout behavior", async (t) => {
+legacy.test("AI Gemini adapter preserves dispatch, usage, finish and timeout behavior", async (t) => {
   const names = [
     "GEMINI_PAID_API_KEY",
     "GOOGLE_GENAI_USE_VERTEXAI",

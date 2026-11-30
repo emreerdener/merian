@@ -81,6 +81,58 @@ struct HistoryReanalysisCompositionTests {
         #expect(actual == target)
     }
 
+    @Test func composedHistoryImportsSavedIdentificationOnceWithoutChangingDisplay() async throws {
+        let enrollment = ObservationHistoryEnrollmentTests()
+        let (container, response) = try SavedIdentificationDisplayBaselineTests().legacyPrimaryFixture(primaryPresent: false)
+        let observation = try #require(UUID(uuidString: enrollment.support.support.observation))
+        let owner = enrollment.support.support.owner
+        let state = try ObservationHistoryState.decode(response,
+            request: .init(observation_id: observation.uuidString, analysis_id: nil), ownerID: owner)
+        let before = AnalysisDisplaySnapshot(analysisID: state.result.analysisID,
+            record: try #require(ModelContext(container).fetch(FetchDescriptor<LocalScanRecord>()).first))
+        var cloud = enrollment.service(state: response).cloud, imports = 0
+        let enroll = cloud.enroll
+        cloud.enroll = { imports += 1; return try await enroll($0) }
+        let routes = AppRouteCoordinator()
+        let bundle = PreparedHistoryReanalysisComposition(routes: routes, cloud: cloud,
+            currentOwner: { owner }, generation: { 1 }, sessionIsCurrent: { $0.userID == owner },
+            preparationOwner: .init(), enrollmentOwner: .init(), containerIsCurrent: { $0 === container },
+            submitted: { _ in Issue.record("Opening History submitted reanalysis") },
+            cleanup: { Issue.record("Opening History requested cleanup") })
+        let open = try #require(bundle.history.openImportingSaved)
+        #expect(imports == 0)
+        let first = try await open(observation.uuidString, container)
+        #expect(try first.context().selected == state.result.analysisID)
+        first.close()
+        let reopened = try await open(observation.uuidString, container)
+        defer { reopened.close() }
+        #expect(imports == 1 && routes.pendingRequests.isEmpty)
+        let context = ModelContext(container)
+        let scan = try #require(context.fetch(FetchDescriptor<LocalScanRecord>()).first)
+        let record = try #require(scan.analysisRecords?.first)
+        let display = try #require(record.state?.displaySnapshotData)
+        #expect(try ObservationHistoryDisplayProjection.restore(display, matching: state.result) == before)
+        #expect(record.resultSnapshotData == state.result.bytes)
+        #expect(scan.primaryIdentificationData == nil && scan.identificationProvenanceData == nil)
+        #expect(scan.fieldNotes == "Preserved private note" && scan.customTags == ["Preserved tag"])
+        #expect(try context.fetchCount(FetchDescriptor<LocalAnalysisRecord>()) == 1)
+        // Import retains one completed identity fence, not runnable analysis work.
+        let jobs = try context.fetch(FetchDescriptor<OfflineJobRecord>())
+        #expect(jobs.count == 1)
+        let fence = try #require(jobs.first)
+        #expect(fence.id == ObservationHistoryEnrollmentIntent.baselineJobID(observation.uuidString))
+        #expect(fence.kind == .future && fence.status == .complete && fence.nextRunAt == nil)
+        let savedAssociation = try ObservationHistoryEnrollmentIntent.baseline(
+            observationID: observation, ownerID: owner, context: context)
+        let association = try #require(savedAssociation)
+        #expect(association.baselineAnalysisID == state.result.analysisID)
+        #expect(association.snapshotSHA256 == ObservationHistoryEnrollmentIntent.baselineDigest(state.result.bytes))
+        #expect(try context.fetchCount(FetchDescriptor<OfflineQueuedScan>()) == 0)
+        let entry = try ObservationHistoryListingService(cloud: cloud).cached(observationID: observation.uuidString,
+            analysisID: state.result.analysisID, container: container)
+        #expect(try IdentificationHistoryPresentation.row(entry).isImported)
+    }
+
     @Test func oneInjectedAccountOwnsHistoryPhotosCaptureAndSubmittedStatus() async throws {
         let seed = try fixture.seed(count: 1), root = try ObservationReanalysisFileStoreTests().directory()
         defer { try? FileManager.default.removeItem(at: root) }

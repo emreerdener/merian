@@ -1,5 +1,13 @@
 \set ON_ERROR_STOP on
 BEGIN;
+-- Historical success fixture: freeze only the dispatch clock inside this
+-- rollback-only transaction. The production cutoff predicate remains intact.
+-- Keep this outside extracted helpers used by committing concurrency tests.
+CREATE OR REPLACE FUNCTION internal.gemini_dispatch_open(p_model TEXT,p_revision BIGINT)
+ RETURNS BOOLEAN LANGUAGE SQL VOLATILE SET search_path='' AS $$
+ SELECT internal.gemini_dispatch_open_at(p_model,p_revision,TIMESTAMPTZ '2026-11-29 23:59:59.999+00');
+$$;
+
 -- Exercise the preserved OpenAI configuration and replay after a Gemini switch.
 -- Current default assignments are tested by gemini_photo_return.sql.
 UPDATE internal.identification_provider_bindings

@@ -154,6 +154,47 @@ def held_terminal_cases(qualification):
         replay('deleted_precedes_' + dispatch, dispatch, 'INSERT INTO internal.scan_deletion_tombstones(scan_id,user_id) VALUES(a,o);', '55000', 'initial_analysis_deleted')
         replay('wrong_owner_' + dispatch, dispatch, 'SELECT id INTO STRICT o FROM public.users WHERE id<>o LIMIT 1;', 'P0002', 'initial_analysis_owner_unavailable')
 
+def run_cases(qualification, suite):
+    if suite not in ("recovery-order", "counter-images", "counter-order", "scan-delete-order", "account-order", "registry-order", "ghost-order", "account-batch", "admitted-expiry", "legacy-media-expiry", "historical-no-media-expiry", "resource"):
+        qualification.seed(count=1 if suite in ("explicit", "session-authority", "explicit-edges", "cross-owner") else 3, held=suite not in ("terminal", "explicit-edges"))
+    if suite == "explicit":
+        boundary_cases(qualification)
+        explicit_cases(qualification)
+    elif suite == "terminal":
+        terminal_cases(qualification)
+    elif suite == "terminal-held":
+        held_terminal_cases(qualification)
+    elif suite == "session-authority":
+        session_authority_cases(qualification)
+    elif suite == "explicit-edges":
+        explicit_edge_cases(qualification)
+    elif suite == "cross-owner":
+        cross_owner_cases(qualification)
+    elif suite == "recovery-order":
+        recovery_order_cases(qualification)
+    elif suite == "counter-images":
+        counter_image_cases(qualification)
+    elif suite == "counter-order":
+        counter_order_cases(qualification)
+    elif suite == "scan-delete-order":
+        scan_delete_order_cases(qualification)
+    elif suite == "account-order":
+        account_order_cases(qualification)
+    elif suite == "registry-order":
+        registry_order_cases(qualification)
+    elif suite == "ghost-order":
+        ghost_order_cases(qualification)
+    elif suite == "account-batch":
+        account_batch_cases(qualification)
+    elif suite == "admitted-expiry":
+        admitted_expiry_cases(qualification)
+    elif suite == "legacy-media-expiry":
+        legacy_media_expiry_cases(qualification)
+    elif suite == "historical-no-media-expiry":
+        historical_no_media_expiry_cases(qualification)
+    else:
+        resource_cases(qualification)
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--disposable-container", required=True)
@@ -170,45 +211,7 @@ def main():
         bootstrap_path = directory / (args.suite + "-bootstrap-" + uuid.uuid4().hex + ".json")
         bootstrap_path.write_text(json.dumps(bootstrap, indent=2) + "\n")
         qualification = Qualification(args.disposable_container, args.evidence_directory, args.suite, args.replay_manifest)
-        if args.suite not in ("recovery-order", "counter-images", "counter-order", "scan-delete-order", "account-order", "registry-order", "ghost-order", "account-batch", "admitted-expiry", "legacy-media-expiry", "historical-no-media-expiry", "resource"):
-            qualification.seed(count=1 if args.suite in ("explicit", "session-authority", "explicit-edges", "cross-owner") else 3, held=args.suite not in ("terminal", "explicit-edges"))
-        if args.suite == "explicit":
-            boundary_cases(qualification)
-            explicit_cases(qualification)
-        elif args.suite == "terminal":
-            terminal_cases(qualification)
-        elif args.suite == "terminal-held":
-            held_terminal_cases(qualification)
-        elif args.suite == "session-authority":
-            session_authority_cases(qualification)
-        elif args.suite == "explicit-edges":
-            explicit_edge_cases(qualification)
-        elif args.suite == "cross-owner":
-            cross_owner_cases(qualification)
-        elif args.suite == "recovery-order":
-            recovery_order_cases(qualification)
-        elif args.suite == "counter-images":
-            counter_image_cases(qualification)
-        elif args.suite == "counter-order":
-            counter_order_cases(qualification)
-        elif args.suite == "scan-delete-order":
-            scan_delete_order_cases(qualification)
-        elif args.suite == "account-order":
-            account_order_cases(qualification)
-        elif args.suite == "registry-order":
-            registry_order_cases(qualification)
-        elif args.suite == "ghost-order":
-            ghost_order_cases(qualification)
-        elif args.suite == "account-batch":
-            account_batch_cases(qualification)
-        elif args.suite == "admitted-expiry":
-            admitted_expiry_cases(qualification)
-        elif args.suite == "legacy-media-expiry":
-            legacy_media_expiry_cases(qualification)
-        elif args.suite == "historical-no-media-expiry":
-            historical_no_media_expiry_cases(qualification)
-        else:
-            resource_cases(qualification)
+        qualification.run_historical_cases(lambda: run_cases(qualification, args.suite))
         qualification.finish()
         bootstrap.update(passed=True, phase="complete", receipt=qualification.path.name)
         bootstrap_path.write_text(json.dumps(bootstrap, indent=2) + "\n")

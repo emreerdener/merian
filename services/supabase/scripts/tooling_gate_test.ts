@@ -1088,7 +1088,7 @@ Deno.test("direct main validation is independent of the cumulative production sc
     const duplicate of [
       "supabase db start",
       "test_supabase_tooling.sh",
-      "deno task --config supabase/functions/deno.json test",
+      "python3 -B supabase/scripts/test_historical_gemini_database.py --normal-container supabase_db_merian",
       "Validate shared Edge runtime checks",
     ]
   ) {

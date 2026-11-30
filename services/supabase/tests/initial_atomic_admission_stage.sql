@@ -1,6 +1,7 @@
 -- Synthetic preparation fixture mirrors initial_preparation_execution.sql; all changes roll back.
 \set ON_ERROR_STOP on
 BEGIN;
+
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SELECT extensions.no_plan();
 CREATE FUNCTION pg_temp.admission_owner(owner_id UUID) RETURNS VOID LANGUAGE PLPGSQL AS $$
@@ -121,6 +122,14 @@ BEGIN
 END; $$;
 
 -- END ATOMIC ADMISSION COMPOSER FIXTURE
+-- Historical success fixture: freeze only the dispatch clock inside this
+-- rollback-only transaction. The production cutoff predicate remains intact.
+-- Keep this outside extracted helpers used by committing concurrency tests.
+CREATE OR REPLACE FUNCTION internal.gemini_dispatch_open(p_model TEXT,p_revision BIGINT)
+ RETURNS BOOLEAN LANGUAGE SQL VOLATILE SET search_path='' AS $$
+ SELECT internal.gemini_dispatch_open_at(p_model,p_revision,TIMESTAMPTZ '2026-11-29 23:59:59.999+00');
+$$;
+
 -- Durable exact-boundary regression through the complete guarded private owner.
 -- Synthetic preparation and privileged composition do not enable a public
 -- admission/dispatch lane. Each case rolls back all rows and local settings.

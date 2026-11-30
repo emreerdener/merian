@@ -1,3 +1,4 @@
+import { historicalDatabaseURL } from "./historicalGeminiDatabase.ts";
 import { evidenceDispatchFixture } from "./observationEvidenceDispatchFixture.ts";
 import { decodeAnalysisResultSnapshot } from "../_shared/analysisHistory/result.ts";
 import { parseHistoryPage } from "../_shared/analysisHistory/page.ts";
@@ -17,7 +18,7 @@ import { videoSourceFingerprint } from "../_shared/analysisHistory/videoSourceFi
 import {
   buildVideoSourceRetirementRequest,
 } from "../_shared/analysisHistory/videoSourceRetirement.ts";
-const url = Deno.env.get("SUPABASE_DB_TEST_URL");
+const url = historicalDatabaseURL(import.meta.url);
 const gates = [
   "append_enabled",
   "media_enabled",

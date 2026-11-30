@@ -1,3 +1,4 @@
+import { legacy } from "./historicalGeminiClock.ts";
 import { assert, assertEquals, assertRejects, assertThrows } from "@std/assert";
 import {
   decodeProtectedChatProvider,
@@ -72,7 +73,7 @@ Deno.test("protected provider closes answer and exact granted-model accounting",
     null,
   );
 });
-Deno.test("protected provider posts one fixed no-redirect request and cannot repeat", async () => {
+legacy.test("protected provider posts one fixed no-redirect request and cannot repeat", async () => {
   let calls = 0;
   const invoke = prepareProtectedChatProvider(
     "system",
@@ -105,7 +106,7 @@ Deno.test("protected provider posts one fixed no-redirect request and cannot rep
   await assertRejects(() => invoke(new AbortController().signal));
   assertEquals(calls, 1);
 });
-Deno.test("provider failures never retry and never expose upstream details", async () => {
+legacy.test("provider failures never retry and never expose upstream details", async () => {
   for (const status of [429, 503, 200]) {
     let calls = 0;
     const invoke = prepareProtectedChatProvider(
@@ -133,7 +134,7 @@ Deno.test("provider failures never retry and never expose upstream details", asy
     assertEquals(calls, 1);
   }
 });
-Deno.test("provider abort reaches stalled headers and body", async () => {
+legacy.test("provider abort reaches stalled headers and body", async () => {
   for (const phase of ["headers", "body"]) {
     const controller = new AbortController();
     let cancelled = false;
@@ -174,7 +175,7 @@ Deno.test("provider abort reaches stalled headers and body", async () => {
     assert(cancelled);
   }
 });
-Deno.test("provider rejects oversized declared and streaming bodies", async () => {
+legacy.test("provider rejects oversized declared and streaming bodies", async () => {
   for (const declared of [false, true]) {
     const invoke = prepareProtectedChatProvider(
       "system",
@@ -197,7 +198,7 @@ Deno.test("provider rejects oversized declared and streaming bodies", async () =
   }
 });
 
-Deno.test("protected semantic rejection persists provider facts before application outcome", async () => {
+legacy.test("protected semantic rejection persists provider facts before application outcome", async () => {
   const events: string[] = [];
   const raw = envelope();
   raw.candidates[0].content.parts[0].text = '{"unexpected":true}';

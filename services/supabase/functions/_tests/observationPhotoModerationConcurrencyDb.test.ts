@@ -1,7 +1,8 @@
+import { historicalDatabaseURL } from "./historicalGeminiDatabase.ts";
 import { assert, assertEquals } from "@std/assert";
 import { Client } from "https://deno.land/x/postgres@v0.19.3/mod.ts";
 
-const databaseUrl = Deno.env.get("SUPABASE_DB_TEST_URL");
+const databaseUrl = historicalDatabaseURL(import.meta.url);
 const settle = <T>(promise: Promise<T>) =>
   promise.then(
     (value) => ({ ok: true as const, value }),

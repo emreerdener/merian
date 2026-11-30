@@ -457,7 +457,7 @@ Deno.test("Supabase candidate validation is reusable and production-isolated", a
   );
   assertStringIncludes(
     candidateWorkflow,
-    "deno task --config supabase/functions/deno.json test",
+    "python3 -B supabase/scripts/test_historical_gemini_database.py --normal-container supabase_db_merian",
   );
   assertStringIncludes(candidateWorkflow, "supabase db lint --local");
   assertStringIncludes(candidateWorkflow, "supabase db advisors --local");
@@ -468,7 +468,7 @@ Deno.test("Supabase candidate validation is reusable and production-isolated", a
   assert(!deployWorkflow.includes("supabase db start"));
   assert(
     !deployWorkflow.includes(
-      "deno task --config supabase/functions/deno.json test",
+      "python3 -B supabase/scripts/test_historical_gemini_database.py --normal-container supabase_db_merian",
     ),
   );
   assert(
@@ -986,7 +986,7 @@ Deno.test("production deploy runs the discovery-based complete Edge suite before
 
   assertMatch(
     candidateWorkflow,
-    /- name: Test complete Edge Function suite\n\s+env:\n\s+SUPABASE_DB_TEST_URL:[^\n]+\n\s+run: deno task --config supabase\/functions\/deno\.json test/,
+    /- name: Test complete Edge Function suite\n\s+env:\n\s+SUPABASE_DB_TEST_URL:[^\n]+\n\s+run: python3 -B supabase\/scripts\/test_historical_gemini_database\.py --normal-container supabase_db_merian/,
   );
   for (
     const command of [
@@ -1365,7 +1365,7 @@ Deno.test("complete release gates execute the purchase identity rollout tool tes
   );
   assertStringIncludes(
     candidateWorkflow,
-    "deno task --config supabase/functions/deno.json test",
+    "python3 -B supabase/scripts/test_historical_gemini_database.py --normal-container supabase_db_merian",
   );
   assertStringIncludes(
     deployWorkflow,

@@ -1,3 +1,4 @@
+import { legacy } from "../_tests/historicalGeminiClock.ts";
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -24,7 +25,7 @@ function assertContent(
 
 // Exercise the preserved helpers through the shared adapter and installed SDK.
 // All HTTP is intercepted. The system label cannot trigger user analytics.
-Deno.test("biology helpers preserve their Gemini requests and results", async (t) => {
+legacy.test("biology helpers preserve their Gemini requests and results", async (t) => {
   const environment = [
     "GEMINI_PAID_API_KEY",
     "GOOGLE_GENAI_USE_VERTEXAI",

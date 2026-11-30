@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import uuid
+from test_historical_gemini_database import with_historical_clock
 
 ROOT = Path(__file__).resolve().parents[3]
 STAGE = "services/supabase/tests/initial_atomic_admission_stage.sql"
@@ -55,7 +56,10 @@ class Qualification:
             raise ValueError("running disposable local database required")
         if shutil.disk_usage(ROOT).free < 20 * 1024**3:
             raise ValueError("20 GiB disk floor")
-        self.command = ["docker", "exec", "-i", container, "psql", "-X", "-qAt",
+        identifier = info.get("Id", "")
+        if not re.fullmatch(r"[a-f0-9]{64}", identifier):
+            raise ValueError("immutable disposable container identity required")
+        self.command = ["docker", "exec", "-i", identifier, "psql", "-X", "-qAt",
                         "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1",
                         "-v", "VERBOSITY=verbose"]
         directory = Path(evidence_directory).resolve()
@@ -77,9 +81,11 @@ class Qualification:
                                 Path(__file__).with_name("initial_atomic_admission_ghost_order.py"),
                                 Path(__file__).with_name("initial_atomic_admission_account_expiry.py"),
                                 Path(__file__).with_name("initial_atomic_admission_historical_expiry.py"),
-                                Path(__file__).with_name("initial_atomic_admission_resource.py")]
+                                Path(__file__).with_name("initial_atomic_admission_resource.py"),
+                                Path(__file__).with_name("test_historical_gemini_database.py"),
+                                Path(__file__).with_name("run_recovery_catalogs.py")]
         self.record = {
-            "suite": suite, "container": container, "passed": False, "checks": [],
+            "suite": suite, "container": container, "container_id": identifier, "passed": False, "checks": [],
             "scope": "Fresh local synthetic SQL admission/C1 only; no provider, blob IO, installed or device qualification.",
             "source_manifest": {str(p.relative_to(ROOT)): self.digest(p) for p in sources},
         }
@@ -200,7 +206,22 @@ COMMIT;
                      "SET LOCAL ROLE service_role;"
                      f"SELECT public.test_initial_dispatch('{scan}',NULL); COMMIT;")
 
+    def run_historical_cases(self, run):
+        """C1 retains original legacy admissions; clock restoration precedes success."""
+        self.record["historical_clock_restored"] = False
+        self.save()
+        step = 0
+        def execute(sql):
+            nonlocal step
+            step += 1
+            return self.execute("historical_dispatch_clock_" + str(step), sql)
+        with_historical_clock(execute, run)
+        self.record["historical_clock_restored"] = True
+        self.save()
+
     def finish(self):
+        if self.record.get("historical_clock_restored") is not True:
+            raise ValueError("historical clock restoration required")
         if self.execute("activation_remains_disabled", "SELECT NOT initial_analysis_lifecycle_enabled FROM internal.initial_analysis_rollout;") != "t":
             raise ValueError("activation changed")
         for name, digest in self.record["source_manifest"].items():

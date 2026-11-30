@@ -1,3 +1,4 @@
+import { historicalDatabaseURL } from "./historicalGeminiDatabase.ts";
 import { assert, assertEquals } from "@std/assert";
 import { Client } from "https://deno.land/x/postgres@v0.19.3/mod.ts";
 import vectors from "../_shared/initialAnalysis/fixtures/admission-v1.json" with {
@@ -5,7 +6,7 @@ import vectors from "../_shared/initialAnalysis/fixtures/admission-v1.json" with
 };
 import { initialCanonicalText } from "../_shared/initialAnalysis/canonical.ts";
 
-const url = Deno.env.get("SUPABASE_DB_TEST_URL");
+const url = historicalDatabaseURL(import.meta.url);
 function localURL(): string {
   assert(url);
   assert(["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname));

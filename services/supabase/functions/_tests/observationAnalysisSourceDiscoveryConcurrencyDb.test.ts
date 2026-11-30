@@ -1,7 +1,8 @@
+import { historicalDatabaseURL } from "./historicalGeminiDatabase.ts";
 import { assert, assertEquals } from "@std/assert";
 import { Client } from "https://deno.land/x/postgres@v0.19.3/mod.ts";
 import { parseSourceDiscovery } from "../_shared/analysisHistory/sourceDiscovery.ts";
-const databaseUrl = Deno.env.get("SUPABASE_DB_TEST_URL");
+const databaseUrl = historicalDatabaseURL(import.meta.url);
 async function blocked(observer: Client, waiter: number, blocker: number) {
   for (let attempt = 0; attempt < 100; attempt++) {
     const result = await observer.queryObject<{ blocked: boolean }>(

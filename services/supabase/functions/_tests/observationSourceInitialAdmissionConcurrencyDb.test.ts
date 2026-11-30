@@ -1,6 +1,7 @@
+import { historicalDatabaseURL } from "./historicalGeminiDatabase.ts";
 import { assert, assertEquals } from "@std/assert";
 import { Client } from "https://deno.land/x/postgres@v0.19.3/mod.ts";
-const databaseUrl = Deno.env.get("SUPABASE_DB_TEST_URL");
+const databaseUrl = historicalDatabaseURL(import.meta.url);
 async function blocked(observer: Client, waiter: number, blocker: number) {
   for (let i = 0; i < 100; i++) {
     if (

@@ -1,3 +1,4 @@
+import { historicalDatabaseURL } from "./historicalGeminiDatabase.ts";
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { Client } from "https://deno.land/x/postgres@v0.19.3/mod.ts";
 import vectors from "../_shared/analysisHistory/fixtures/composition-request-v5.json" with {
@@ -20,7 +21,7 @@ import videoVectors from "../_shared/analysisHistory/fixtures/video-request-v4.j
 };
 import { videoSourceFingerprint } from "../_shared/analysisHistory/videoSourceFingerprint.ts";
 import { sourceReservationFingerprint } from "../_shared/analysisHistory/sourceFingerprint.ts";
-const url = Deno.env.get("SUPABASE_DB_TEST_URL");
+const url = historicalDatabaseURL(import.meta.url);
 async function connect() {
   assert(
     url && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname),

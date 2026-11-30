@@ -1,3 +1,4 @@
+import { legacy } from "../../_tests/historicalGeminiClock.ts";
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { evidenceDigest } from "./evidence.ts";
 import {
@@ -49,7 +50,7 @@ function output(
   };
 }
 const response = (value: unknown) => Response.json(value);
-Deno.test("photo classifier freezes verified bytes and proof before one provider call", async () => {
+legacy.test("photo classifier freezes verified bytes and proof before one provider call", async () => {
   const bytes = png.slice();
   const f = await fixture(bytes);
   let calls = 0;
@@ -173,7 +174,7 @@ Deno.test("photo classifier checks type, byte budget, digest and keys before tra
   );
   assertEquals(read, false);
 });
-Deno.test("photo classifier accepts supported photo signatures without transforming content", async () => {
+legacy.test("photo classifier accepts supported photo signatures without transforming content", async () => {
   for (
     const [bytes, type] of [
       [new Uint8Array([255, 216, 255, 0]), "image/jpeg"],
@@ -209,7 +210,7 @@ Deno.test("photo classifier accepts supported photo signatures without transform
     assertEquals(prepared.proof.source.sha256, await evidenceDigest(bytes));
   }
 });
-Deno.test("photo classifier requires high confidence and safe decision; review never approves", async (t) => {
+legacy.test("photo classifier requires high confidence and safe decision; review never approves", async (t) => {
   for (
     const [decision, confidence, categories, expected] of [
       ["allow", 0.95, [], "approved"],
@@ -231,7 +232,7 @@ Deno.test("photo classifier requires high confidence and safe decision; review n
     });
   }
 });
-Deno.test("photo classifier treats malformed, blocked or unaccounted output as unknown", async (t) => {
+legacy.test("photo classifier treats malformed, blocked or unaccounted output as unknown", async (t) => {
   const cases: Array<(v: ReturnType<typeof output>) => void> = [
     (v) => v.modelVersion = "gemini-other",
     (v) => v.candidates[0].finishReason = "MAX_TOKENS",
@@ -298,7 +299,7 @@ Deno.test("photo classifier treats malformed, blocked or unaccounted output as u
     });
   }
 });
-Deno.test("photo classifier bounds streamed responses, never leaks provider errors or retries", async (t) => {
+legacy.test("photo classifier bounds streamed responses, never leaks provider errors or retries", async (t) => {
   const cases: Array<() => Response> = [
     () => new Response("private provider diagnostics", { status: 429 }),
     () => new Response("private provider diagnostics", { status: 503 }),
@@ -338,7 +339,7 @@ Deno.test("photo classifier bounds streamed responses, never leaks provider erro
     });
   }
 });
-Deno.test("photo classifier parallel invocation consumes the local permit once", async () => {
+legacy.test("photo classifier parallel invocation consumes the local permit once", async () => {
   const f = await fixture();
   let calls = 0;
   const p = await preparePublicationPhotoClassifier(f.source, {
@@ -353,7 +354,7 @@ Deno.test("photo classifier parallel invocation consumes the local permit once",
   assertEquals(calls, 1);
 });
 
-Deno.test("photo classifier caller deadline cancels late response headers without a second call", async () => {
+legacy.test("photo classifier caller deadline cancels late response headers without a second call", async () => {
   const f = await fixture();
   const controller = new AbortController();
   let cancelled = false, calls = 0;
@@ -387,7 +388,7 @@ Deno.test("photo classifier caller deadline cancels late response headers withou
     "photo_classifier_already_invoked",
   );
 });
-Deno.test("photo classifier expired caller cannot start a provider request", async () => {
+legacy.test("photo classifier expired caller cannot start a provider request", async () => {
   const f = await fixture();
   const controller = new AbortController();
   let calls = 0;
@@ -404,7 +405,7 @@ Deno.test("photo classifier expired caller cannot start a provider request", asy
   assertEquals(calls, 0);
 });
 
-Deno.test("photo classifier worker deadline cancels an already streaming stalled body", async () => {
+legacy.test("photo classifier worker deadline cancels an already streaming stalled body", async () => {
   const f = await fixture();
   const controller = new AbortController();
   let cancelled = false;

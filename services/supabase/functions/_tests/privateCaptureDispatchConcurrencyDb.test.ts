@@ -1,3 +1,4 @@
+import { historicalDatabaseURL } from "./historicalGeminiDatabase.ts";
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import {
   Client,
@@ -12,7 +13,7 @@ import {
 import { parseInitialEvidenceCapturePlan } from "../_shared/analysisHistory/initialEvidenceCapturePlan.ts";
 import { buildPrivateCaptureIntent } from "../_shared/analysisHistory/privateCaptureIntent.ts";
 
-const url = Deno.env.get("SUPABASE_DB_TEST_URL");
+const url = historicalDatabaseURL(import.meta.url);
 const provenance = {
   version: 1,
   provider: "gemini",
