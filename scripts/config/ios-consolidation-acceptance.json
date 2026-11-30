@@ -2130,9 +2130,9 @@
       "after": {
         "mode": "100644",
         "type": "blob",
-        "object": "8486180cba4eb26fe75c4216719ea9f1a5d91cd2"
+        "object": "ac449cdbff28bb689bb8d1d8f63dfd2059bcb327"
       },
-      "review_scope": "Canonical incident evidence contract documents dirty-source applicability, fresh async UI coverage, original-artifact limits and unchanged release-stage authorities."
+      "review_scope": "Independent native_release_contract_review approved exact owned-tree equality reuse for unchanged historical evidence. Changed predecessor and all incident deltas still require existing source and accepted-method reviews; four adversarial regressions and all nine real journey records passed. No product behavior changed."
     },
     {
       "path": "docs/development-guides/14-ios-release-versioning.md",
@@ -2490,9 +2490,9 @@
       "after": {
         "mode": "100644",
         "type": "blob",
-        "object": "c926c4f2688f8ccbc894423322a55cc0924883b1"
+        "object": "802cd2f4f15ae05f503c982b1ad1dc162947c7f3"
       },
-      "review_scope": "Strict incident acceptance and original-artifact verification controls: complete source maps, exact reviewed deltas, original failures, final-source archive and backend gates; portable adversarial tests and independent contract review required."
+      "review_scope": "Independent native_release_contract_review approved exact owned-tree equality reuse for unchanged historical evidence. Changed predecessor and all incident deltas still require existing source and accepted-method reviews; four adversarial regressions and all nine real journey records passed. No product behavior changed."
     },
     {
       "path": "scripts/ios-evidence-recovery.py",
@@ -2588,9 +2588,9 @@
       "after": {
         "mode": "100644",
         "type": "blob",
-        "object": "f24dce1aed2fa11300087cc9248ba7515b771756"
+        "object": "6430670ac87881a17851f139a329b3f6e9a00320"
       },
-      "review_scope": "Strict incident acceptance and original-artifact verification controls: complete source maps, exact reviewed deltas, original failures, final-source archive and backend gates; portable adversarial tests and independent contract review required."
+      "review_scope": "Independent native_release_contract_review approved exact owned-tree equality reuse for unchanged historical evidence. Changed predecessor and all incident deltas still require existing source and accepted-method reviews; four adversarial regressions and all nine real journey records passed. No product behavior changed."
     },
     {
       "path": "scripts/test-ios-device-review-schemes.py",
