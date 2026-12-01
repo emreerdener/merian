@@ -111,9 +111,14 @@ of that coverage.
    bootstrap. First-launch parent creation is descriptor-relative beneath the
    entitlement-backed App Group root. Opening an existing directory uses one
    `O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC` call after lexical
-   validation. The kernel rejects symlinks in every path component without
-   requiring independent read opens of system ancestors outside the container
-   grant. Do not fall back to leaf-only `O_NOFOLLOW` or resolve symlinks to
+   validation. Before that call, only a leading `/var` component may be expanded
+   to `/private/var`, after `readlink("/var")` confirms exactly `private/var` or
+   `/private/var`. The suffix is unchanged and the syscall receives a String,
+   avoiding Foundation URL standardization that can reintroduce `/var`. Missing
+   or unexpected alias targets refuse admission. The kernel rejects symlinks in
+   every component of the resulting physical spelling without requiring
+   independent read opens of system ancestors outside the container grant. Do
+   not fall back to leaf-only `O_NOFOLLOW` or resolve arbitrary symlinks to
    admit a rejected path. Child creation remains descriptor-relative and
    no-follow. Recheck parent/control ownership before and after construction and
    archive/replacement. Legitimate SQLite/WAL/SHM evolution is allowed; this is

@@ -240,10 +240,35 @@ final class SharedMediaStorageFileOwner {
         return try measurement.measure(.directoryDescriptorWalk) {
             // The sandbox grants access to the container, not read access to
             // every system ancestor. Let the kernel resolve the full path while
-            // still refusing symlinks at ANY component, not only the leaf.
-            let fd = Darwin.open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
-            guard fd >= 0 else { throw SharedMediaStorageFailure.unavailable }
+            // still refusing symlinks at ANY component of the physical spelling.
+            let path = try directoryOpenPath(url.path)
+            let fd = Darwin.open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+            guard fd >= 0 else {
+                let code = errno
+                SharedMediaOpeningDiagnostics.filesystemFailure(.directoryOpen, code: code)
+                throw SharedMediaStorageFailure.unavailable
+            }
             return fd
         }
+    }
+
+    private static func directoryOpenPath(_ path: String) throws -> String {
+        guard path == "/var" || path.hasPrefix("/var/") else { return path }
+        var bytes = [CChar](repeating: 0, count: 32)
+        let count = readlink("/var", &bytes, bytes.count)
+        let target = count > 0
+            ? String(bytes: bytes.prefix(count).map { UInt8(bitPattern: $0) }, encoding: .utf8) : nil
+        return try directoryPathResolvingSystemVarAlias(path, aliasTarget: target)
+    }
+
+    /// Foundation may remove /private after resolving a URL. Expand only the
+    /// verified platform alias; never resolve a caller-controlled path component.
+    /// Keep this as a String: URL standardization could reintroduce /var.
+    static func directoryPathResolvingSystemVarAlias(_ path: String, aliasTarget: String?) throws -> String {
+        guard path == "/var" || path.hasPrefix("/var/") else { return path }
+        guard aliasTarget == "private/var" || aliasTarget == "/private/var" else {
+            throw SharedMediaStorageFailure.unavailable
+        }
+        return "/private" + path
     }
 }

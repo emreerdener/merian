@@ -1,8 +1,42 @@
+import Foundation
 @testable import Merian
 import Testing
 
 @Suite("Identity-safe logging")
 struct MerianLogTests {
+    @Test("Media-opening diagnostics never include arbitrary error payloads")
+    func mediaOpeningDiagnosticsOmitPayloads() {
+        let error = NSError(domain: "synthetic-private-domain", code: 42,
+                            userInfo: [NSLocalizedDescriptionKey: "synthetic-private-description",
+                                       NSFilePathErrorKey: "/synthetic/private/path"])
+        #expect(SharedMediaOpeningDiagnostics.category(error) == "other")
+        #expect(SharedMediaOpeningDiagnostics.category(IdentityBearingError()) == "other")
+        #expect(SharedMediaOpeningDiagnostics.category(SharedMediaStorageFailure.busy) == "storageBusy")
+        #expect(SharedMediaOpeningDiagnostics.category(SharedMediaStorageFailure.conflict) == "storageConflict")
+        #expect(SharedMediaOpeningDiagnostics.category(PhotoPreparationFailure.inconsistentOwnership) == "inconsistentOwnership")
+        #expect(SharedMediaOpeningDiagnostics.category(CancellationError()) == "cancelled")
+    }
+
+    @Test("Media-opening observation preserves errors, results and execution count")
+    @MainActor
+    func mediaOpeningObservationDoesNotRetryOrWrap() throws {
+        let error = NSError(domain: "synthetic", code: 7)
+        var attempts = 0
+        do {
+            try SharedMediaOpeningDiagnostics.observe(.nativeDiscovery) {
+                attempts += 1
+                throw error
+            }
+            Issue.record("Expected the original error")
+        } catch let caught as NSError {
+            #expect(caught === error)
+        }
+        #expect(attempts == 1)
+        let value = SharedMediaOpeningDiagnostics.observe(.storeFence) { attempts += 1; return 42 }
+        #expect(value == 42)
+        #expect(attempts == 2)
+    }
+
     private struct IdentityBearingError: Error, CustomStringConvertible {
         let description = "customer=550e8400-e29b-41d4-a716-446655440000"
     }

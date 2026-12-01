@@ -5,6 +5,30 @@ import XCTest
 
 @MainActor
 final class StartupStoreFenceTests: XCTestCase {
+    func testDirectoryOpenExpandsOnlyVerifiedSystemVarAlias() throws {
+        for target in ["private/var", "/private/var"] {
+            for path in ["/var", "/var/mobile/container", "/var/mobile/caller-link/child"] {
+                XCTAssertEqual(try SharedMediaStorageFileOwner.directoryPathResolvingSystemVarAlias(
+                    path, aliasTarget: target), "/private" + path)
+            }
+        }
+        for path in ["/various/container", "/private/var/mobile/container", "/fixture/caller-link/child"] {
+            XCTAssertEqual(try SharedMediaStorageFileOwner.directoryPathResolvingSystemVarAlias(
+                path, aliasTarget: nil), path)
+        }
+    }
+
+    func testDirectoryOpenRejectsMissingOrUnexpectedSystemAliasTarget() {
+        for target: String? in [nil, "", "tmp", "private/var/extra", "/private/var/extra", "../private/var"] {
+            for path in ["/var", "/var/mobile/container"] {
+                XCTAssertThrowsError(try SharedMediaStorageFileOwner.directoryPathResolvingSystemVarAlias(
+                    path, aliasTarget: target)) {
+                    XCTAssertEqual($0 as? SharedMediaStorageFailure, .unavailable)
+                }
+            }
+        }
+    }
+
     func testSearchOnlyAncestorDoesNotPreventContainerFenceOrRevalidation() throws {
         let root = try StoreRecoveryTestSupport.makeTempDirectory().resolvingSymlinksInPath()
         let ancestor = root.appendingPathComponent("search-only")

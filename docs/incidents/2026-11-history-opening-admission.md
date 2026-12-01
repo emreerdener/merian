@@ -532,3 +532,77 @@ Physical-device startup controls, background/foreground recovery and older-scan
 reanalysis remain required runtime confirmation. These checks do not establish
 which lock caused the reported TestFlight termination. No physical-device fix,
 upload or incident closure is claimed. Automatic prompts remain paused.
+
+## Build 277 follow-up — November 30, 2026
+
+The user reports responsive workspace controls, but a retained-observation
+restoration warning immediately on launch and a photo-staging warning on new
+capture. Source tracing places these messages in startup draft restoration and
+initial camera capture, which share native storage admission. Both handlers
+previously discarded the underlying error. Neither message proves that a saved
+draft exists or that saved scans are damaged.
+
+A source-supported candidate is a successful persistent-library retry with no
+native startup admission: the bootstrap can report normal library state after a
+retry while deliberately withholding native construction provenance. Capture
+then cannot borrow the native store fence. Existing bootstrap tests explicitly
+exercise the normal-library/nil-admission outcome. No build-277 startup log yet
+establishes that this occurred on the device, so it remains a hypothesis.
+
+The local diagnostic candidate records fixed opening stages and error
+categories, plus directory-open errno without paths. It preserves the original
+error, all admission checks, recovery order and retained data. It is diagnostic
+instrumentation, not a repair or runtime resolution. No phone installation,
+hosted action or automation change has been performed for this follow-up.
+
+Validation completed December 1: the managed simulator run passed 36 tests (40
+expanded cases) across bootstrap-session, native-app-admission and logging
+suites, with zero failures or skips. The source bindings matched the candidate
+manifest after execution. Generated membership, preflight, event routing,
+privacy, transport security, versioning, migration guardrails and Markdown
+checks passed. Independent review found no diagnostic privacy or behavioral
+regression. Full device/Release validation and the phone's actual refusal remain
+open; these results do not qualify a repair or another TestFlight archive.
+
+## Diagnostic directory-open refusal — December 1, 2026
+
+The next supplied log contains the newly added diagnostic markers and reports
+`a48f947a5` with a dirty source fingerprint and baseline version `1.1.0(275)`.
+It is evidence from an instrumented build, not proof of the unchanged
+TestFlight-277 binary. It selects the current V74 store, then records
+`directoryOpen errno=62`, `nativeDiscovery/storageUnavailable`, and
+`retainedDraftRestore/storageUnavailable`. Later attempts encounter the sealed
+lifetime (`storageClosed`). Native discovery was reached, ruling out missing
+startup admission for this execution.
+
+Darwin defines errno 62 as `ELOOP`. The existing strict directory open uses
+`O_NOFOLLOW_ANY`, so a symlink in the path causes this refusal. Foundation's
+[documented NSURL resolution](https://developer.apple.com/documentation/foundation/nsurl/resolvingsymlinksinpath)
+may strip `/private` from an existing path, reintroducing the platform `/var`
+alias. A local Foundation experiment reproduced that spelling. A disposable
+POSIX fixture reproduced errno 62 through `/var`, then opened the identical
+directory through the verified physical spelling while still refusing an app
+symlink at both leaf and ancestor positions. The phone log does not name the
+rejected component, so device confirmation remains required.
+
+The narrow repair expands only a leading `/var` after verifying its exact system
+target with `readlink`, and preserves the suffix without further URL
+normalization. The syscall retains `O_NOFOLLOW_ANY`, and all descriptor,
+account, receipt, exclusivity and recovery checks remain unchanged. It neither
+relocates nor clears data and does not broadly resolve app-owned symlinks.
+Deterministic tests cover accepted and unexpected alias targets, exact prefix
+matching and suffix preservation; existing directory/fence regressions retain
+the leaf/ancestor-symlink, read-access and exclusive-ownership checks.
+
+The first alias candidate stopped at the existing failable-string-conversion
+lint rule; it is not a passing test result. After that correction, the managed
+simulator run passed all 35 tests (54 expanded cases) across
+`StartupStoreFenceTests`, `SharedMediaNativeControlParentTests` and
+`SharedMediaNativeAppAdmissionTests`, with zero failures or skips. All tested
+source bindings matched candidate-02 after execution. Static preflight,
+generated membership, resources, migration guardrails and Markdown checks
+passed; the earlier diagnostics-only evidence remains separate. Independent
+review found no security or correctness blocker. The native slot is released. No
+physical-device installation, hosted mutation or TestFlight action occurred;
+confirmation on the affected phone remains open. Automatic prompts remain
+paused.

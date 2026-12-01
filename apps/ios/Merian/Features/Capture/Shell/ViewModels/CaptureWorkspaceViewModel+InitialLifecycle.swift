@@ -118,6 +118,7 @@ extension CaptureWorkspaceViewModel {
                 }
                 revokeAutomaticSubmission()
             } catch {
+                SharedMediaOpeningDiagnostics.failure(error, at: .retainedDraftRestore)
                 guard isDraftAccountCurrent, draftSession.generation == generation else { return }
                 offlineToastMessage = .error("Your retained observation couldn’t be restored yet. Its media is kept.")
             }

@@ -59,6 +59,7 @@ extension CaptureWorkspaceViewModel {
                 try await refreshInitialDraftPresentation(session, generation: draftGeneration)
                 succeeded = true
             } catch {
+            SharedMediaOpeningDiagnostics.failure(error, at: .initialPhotoStage)
                 guard isDraftAccountCurrent, draftSession.generation == draftGeneration else { return }
                 offlineToastMessage = .error("The photo couldn’t finish staging. Any retained original is kept for recovery.")
             }

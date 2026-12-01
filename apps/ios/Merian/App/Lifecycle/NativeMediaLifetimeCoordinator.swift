@@ -35,7 +35,7 @@ final class NativeMediaLifetimeCoordinator {
         operation: @escaping @MainActor () async throws -> Value,
         discard: @escaping @MainActor (Value) async -> Void = { _ in }
     ) async throws -> Value {
-        let (host, current) = try captureDraftWorkAdmission(ownerID: ownerID)
+        let (host, current) = try SharedMediaOpeningDiagnostics.observe(.draftWorkAdmission) { try captureDraftWorkAdmission(ownerID: ownerID) }
         return try await host.run(requireCurrent: current, operation: operation, discard: discard)
     }
 
@@ -51,7 +51,7 @@ final class NativeMediaLifetimeCoordinator {
 
     func captureDraftProducerResources(ownerID: UUID) async throws
         -> CaptureInitialDraftWorkHost.Retained<CaptureInitialProducerResources> {
-        let (host, current) = try captureDraftWorkAdmission(ownerID: ownerID, producers: true)
+        let (host, current) = try SharedMediaOpeningDiagnostics.observe(.draftProducerAdmission) { try captureDraftWorkAdmission(ownerID: ownerID, producers: true) }
         let resources = CaptureInitialProducerResources()
         return try await host.runRetained(requireCurrent: current,
             operation: { resources }, cleanup: { await resources.discard() })
@@ -209,12 +209,11 @@ final class NativeMediaLifetimeCoordinator {
             return true
         } catch { return false }
     }
-
-    /// Inert in ordinary builds. No account or filesystem work occurs at setup.
     func configureNativeMediaLifetime(container: ModelContainer?, admission: NativeReleaseStartupAdmission?) throws {
         guard PreparedHistoryReanalysisComposition.isAppInstallationQualified else { return }
         guard nativeMediaStartup == nil, nativeMediaLifetime == nil else { throw SharedMediaStorageFailure.closed }
-        guard let container, let admission else { return }
+        guard let container else { SharedMediaOpeningDiagnostics.failure(StoreBootstrapBoundaryFailure.configuration, at: .startupContainerUnavailable); return }
+        guard let admission else { SharedMediaOpeningDiagnostics.failure(StoreBootstrapBoundaryFailure.configuration, at: .startupAdmissionUnavailable); return }
         nativeMediaStartup = (container, admission)
         try configureInputRecovery(owner: offlineQueueManager.reanalysisErasureOwner, manager: supabaseManager)
         offlineQueueManager.captureExecutionRecovery = { [weak self] in self?.requestCaptureExecution() }
@@ -532,6 +531,7 @@ final class NativeMediaLifetimeCoordinator {
                     }
                     return owner
                 } catch {
+                    SharedMediaOpeningDiagnostics.failure(error, at: .nativeOwnerOpen)
                     // Propagate failure before cleanup joins the borrower awaiting this opening.
                     lifetime.beginShutdown()
                     throw error

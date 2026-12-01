@@ -93,7 +93,7 @@ final class SharedMediaNativeOriginalDrain {
             guard lease.session.userID == account.ownerID, account.isCurrent(lease) else { throw PhotoPreparationFailure.accountChanged }
             try Task.checkCancellation()
             let fence = try retainFence(container: startup.container)
-            let value = try make(startup.container, startup.admission, fence)
+            let value = try SharedMediaOpeningDiagnostics.observe(.nativeDiscovery) { try make(startup.container, startup.admission, fence) }
             discovery = value
             try Task.checkCancellation()
             guard account.isCurrent(lease) else { throw PhotoPreparationFailure.accountChanged }
@@ -154,7 +154,7 @@ final class SharedMediaNativeOriginalDrain {
 
     private func retainFence(container: ModelContainer) throws -> SharedMediaStoreReadFence {
         guard let startup, startup.container === container else { throw SharedMediaStorageFailure.closed }
-        let fence = try sharedFence ?? startup.admission.acquireFence(container: container)
+        let fence = try SharedMediaOpeningDiagnostics.observe(.storeFence) { try sharedFence ?? startup.admission.acquireFence(container: container) }
         try startup.admission.require(container: container, fence: fence)
         sharedFence = fence
         return fence

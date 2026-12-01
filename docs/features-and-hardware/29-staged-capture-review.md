@@ -4,6 +4,17 @@ This document separates the current successor source checkpoint from the
 retained staging/submission contracts. Repository implementation is not a
 production deployment or qualification claim.
 
+## Local opening diagnostics — November 30, 2026
+
+Capture reports failed startup restoration and photo staging through local
+`media-opening` logs. The diagnostic records only a fixed stage and error
+category. Storage directory-open refusals additionally record the POSIX error
+number through `media-filesystem`, without paths. Missing startup container or
+native admission is reported separately from native discovery and owner opening.
+These diagnostics do not wrap errors, retry operations, relax admission, clear
+retained media or send analytics. The restoration banner can precede journal
+discovery; it does not itself establish that a retained draft exists.
+
 ## Manual selection qualification — November 26, 2026
 
 The current source exposes manual photo selection only through qualified initial
