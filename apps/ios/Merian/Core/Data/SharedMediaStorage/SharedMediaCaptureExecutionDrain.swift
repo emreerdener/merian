@@ -86,7 +86,7 @@ final class SharedMediaCaptureExecutionDrain {
             for _ in 0..<8 {
                 try requireCurrent(account)
                 guard dependencies.canUseNetwork() else { return nil }
-                let page = try await dependencies.page(cursor, account)
+                let page = try await SharedMediaOpeningDiagnostics.captureOperation(.executionPage) { try await dependencies.page(cursor, account) }
                 try requireCurrent(account)
                 for candidate in page.candidates {
                     try requireCurrent(account)
@@ -107,12 +107,14 @@ final class SharedMediaCaptureExecutionDrain {
                     }
                     var claimed: Candidate?
                     do {
-                        let claim = try await dependencies.claim(candidate, dependencies.now(), account)
+                        let claim = try await SharedMediaOpeningDiagnostics.captureOperation(.executionClaim) { try await dependencies.claim(candidate, dependencies.now(), account) }
                         claimed = claim
                         try requireCurrent(account)
                         guard dependencies.canUseNetwork() else { throw SharedMediaStorageFailure.unavailable }
-                        if claim.dispatch == nil { try await dependencies.execute(claim, account) } else {
-                            try await dependencies.recover(claim, account)
+                        if claim.dispatch == nil {
+                            try await SharedMediaOpeningDiagnostics.captureOperation(.executionDispatch) { try await dependencies.execute(claim, account) }
+                        } else {
+                            try await SharedMediaOpeningDiagnostics.captureOperation(.executionRecovery) { try await dependencies.recover(claim, account) }
                         }
                         try requireCurrent(account)
                     } catch {

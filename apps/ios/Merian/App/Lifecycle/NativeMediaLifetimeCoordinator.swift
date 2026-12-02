@@ -172,12 +172,10 @@ final class NativeMediaLifetimeCoordinator {
     @ObservationIgnored private var nativeMediaOpening: Task<SharedMediaNativeOriginalOwner, Error>?
     @ObservationIgnored private var nativeMediaAccountID: UUID?
     @ObservationIgnored private var captureExecutionDrain: SharedMediaCaptureExecutionDrain?
-    @ObservationIgnored private var captureExecutionTask: Task<Void, Never>?
+    @ObservationIgnored private let captureExecutionWake = NativeMediaRecoveryWake()
     @ObservationIgnored private var captureFundingDrain: SharedMediaCaptureFundingDrain?
     @ObservationIgnored private var captureHistoryDrain: CaptureCompletedHistoryDrain?
-    @ObservationIgnored private var captureHistoryTask: Task<Void, Never>?
-    @ObservationIgnored private var captureHistoryTaskID: UUID?
-    @ObservationIgnored private var captureHistoryWakePending = false
+    @ObservationIgnored private let captureHistoryWake = NativeMediaRecoveryWake()
 
     /// Stable Auth only. Original bootstrap provenance stays bound to its container;
     /// every retired owner remains terminal, including after a stale completion.
@@ -203,9 +201,9 @@ final class NativeMediaLifetimeCoordinator {
             captureDraftWorkHost = CaptureInitialDraftWorkHost()
             captureDraftProducerHost = CaptureInitialDraftWorkHost()
             nativeMediaLifetime = nil; nativeMediaAccountID = nil
-            captureFundingDrain = nil; captureExecutionDrain = nil; captureExecutionTask = nil
-            captureHistoryDrain = nil; captureHistoryTask?.cancel(); captureHistoryTask = nil; captureHistoryTaskID = nil
-            captureHistoryWakePending = false
+            captureFundingDrain = nil; captureExecutionDrain = nil
+            captureExecutionWake.reset()
+            captureHistoryDrain = nil; captureHistoryWake.reset()
             return true
         } catch { return false }
     }
@@ -222,13 +220,11 @@ final class NativeMediaLifetimeCoordinator {
     }
 
     private func requestCaptureExecution() {
-        guard captureExecutionTask == nil else { return }
-        captureExecutionTask = Task { @MainActor [weak self] in
+        captureExecutionWake.request { [weak self] in
             guard let self else { return }
-            defer { captureExecutionTask = nil }
-            await drainCaptureFunding()
-            await drainCaptureExecution()
-            await drainCaptureHistory()
+            await SharedMediaOpeningDiagnostics.captureOperation(.fundingDrain) { await self.drainCaptureFunding() }
+            await SharedMediaOpeningDiagnostics.captureOperation(.executionDrain) { await self.drainCaptureExecution() }
+            await SharedMediaOpeningDiagnostics.captureOperation(.historyDrain) { await self.drainCaptureHistory() }
         }
     }
 
@@ -237,18 +233,24 @@ final class NativeMediaLifetimeCoordinator {
               offlineQueueManager.modelContext?.container === startup.container,
               offlineQueueManager.isOnline, !offlineQueueManager.isCurrentNetworkConstrained,
               !supabaseManager.isAuthTransitionInProgress, !supabaseManager.librarySignOutRecoveryPending,
-              !AccountDeletionLocalCleanupStore.isPending(), let ownerID = supabaseManager.currentUser?.id else { return }
+              !AccountDeletionLocalCleanupStore.isPending(), let ownerID = supabaseManager.currentUser?.id else {
+            SharedMediaOpeningDiagnostics.captureEvent(.executionDrain, .admissionDeferred); return
+        }
         if let worker = captureExecutionDrain { await worker.drain(); return }
         do {
             let capture = SharedMediaCaptureAcceptance.mediaAuthority
             var query = FetchDescriptor<OfflineQueuedScan>(predicate: #Predicate { $0.mediaAuthorityRaw == capture })
             query.fetchLimit = 1
-            guard try !ModelContext(startup.container).fetch(query).isEmpty else { return }
+            guard try !ModelContext(startup.container).fetch(query).isEmpty else {
+                SharedMediaOpeningDiagnostics.captureEvent(.executionDrain, .queueEmpty); return
+            }
             let owner = try await admittedNativeMediaOwner()
             guard owner.isReadyForCaptureSettlement, supabaseManager.currentUser?.id == ownerID,
                   nativeMediaStartup?.container === startup.container,
                   offlineQueueManager.modelContext?.container === startup.container,
-                  let lifetime = nativeMediaLifetime, !lifetime.isClosed else { return }
+                  let lifetime = nativeMediaLifetime, !lifetime.isClosed else {
+                SharedMediaOpeningDiagnostics.captureEvent(.executionDrain, .ownerDeferred); return
+            }
             if let worker = captureExecutionDrain { await worker.drain(); return }
             let manager = supabaseManager
             let account = PhotoOriginalPreparationOwner.AccountAccess(ownerID: ownerID,
@@ -272,6 +274,7 @@ final class NativeMediaLifetimeCoordinator {
             captureExecutionDrain = worker
             await worker.drain()
         } catch {
+            SharedMediaOpeningDiagnostics.failure(error, at: .captureExecutionOpen)
             // A later scheduler wake reopens only this retained root. It cannot
             // fall back to the legacy inference or media upload queue.
         }
@@ -324,23 +327,7 @@ final class NativeMediaLifetimeCoordinator {
     }
 
     private func requestCaptureHistory() {
-        requestCaptureHistory { [weak self] in await self?.drainCaptureHistory() }
-    }
-
-    private func requestCaptureHistory(drain: @escaping @MainActor () async -> Void) {
-        captureHistoryWakePending = true
-        guard captureHistoryTask == nil else { return }
-        let id = UUID(); captureHistoryTaskID = id
-        captureHistoryTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            defer {
-                if captureHistoryTaskID == id { captureHistoryTask = nil; captureHistoryTaskID = nil }
-            }
-            while captureHistoryTaskID == id, captureHistoryWakePending, !Task.isCancelled {
-                captureHistoryWakePending = false
-                await drain()
-            }
-        }
+        captureHistoryWake.request { [weak self] in await self?.drainCaptureHistory() }
     }
 
     private func drainCaptureHistory() async {
@@ -557,9 +544,16 @@ final class NativeMediaLifetimeCoordinator {
     }
 
     #if DEBUG
+    func requestCaptureExecutionForTesting(drain: @escaping @MainActor () async -> Void) throws {
+        guard TestExecutionCoordinator.isRunningTests else { throw SharedMediaStorageFailure.closed }
+        captureExecutionWake.request(drain: drain)
+    }
+
+    var captureExecutionIsIdleForTesting: Bool { captureExecutionWake.isIdle }
+
     func requestCaptureHistoryForTesting(drain: @escaping @MainActor () async -> Void) throws {
         guard TestExecutionCoordinator.isRunningTests else { throw SharedMediaStorageFailure.closed }
-        requestCaptureHistory(drain: drain)
+        captureHistoryWake.request(drain: drain)
     }
 
     func configureNativeMediaForTesting(container: ModelContainer, admission: NativeReleaseStartupAdmission) throws {

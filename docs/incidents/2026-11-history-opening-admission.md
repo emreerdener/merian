@@ -710,3 +710,42 @@ storage/video and tooling checks are reused because those implementations are
 unchanged. Independent source review found no blocker. Phone confirmation and
 the cause of the long import delay remain open. The native slot is released; no
 phone data or automatic prompt settings changed.
+
+## Identify saved locally without analysis — December 1, 2026
+
+The next clean `80efd12fa` report reached photo review, disabled its controls
+while Identify ran, then showed the saved-request toast without a result. The
+supplied log has no matching native execution or stage timing evidence. Legacy
+pending-scan/replay counts cannot establish the state of this separate native
+queue. The cause of the reported delay and this exact phone failure remains
+unproven.
+
+Source tracing found an execution wake-loss race. The outer coordinator ignored
+all wakes while its task existed, including acceptance after an empty execution
+sweep while the History tail was still suspended. That hint never reached the
+execution worker's own coalescer. The correction shares History's existing
+pending-pass semantics through a contained lifecycle wake owner. New hints
+coalesce into a fresh pass; lifetime retirement cancels and invalidates old
+tasks, and a late old completion cannot clear the successor. Admission, funding,
+durable identity, claim and provider retry guards are unchanged.
+
+A focused integration regression retains synthetic media, performs real local
+acceptance, invokes the live acceptance wake callback through the coordinator's
+Debug drain-injection seam while a synthetic tail holds the empty sweep, then
+observes the same request through real durable discovery and claim. It uses the
+production wake owner but does not execute the live funding/History chain. Its
+transport boundary is synthetic; it does not prove normal-auth provider or phone
+completion. A separate regression checks reset and late completion against a
+successor. Typed local stage timings cover preparation, acceptance, presentation
+release and background execution; startup configuration and missing execution
+callbacks no longer fail without a local diagnostic. No user data, auth/session
+details or server responses are logged. The managed simulator run passed 32
+selected tests in four suites, including both new regressions, with no failures
+or skips. Project/source membership, event-routing, privacy, transport,
+versioning, migration and Markdown checks passed. The initial static command
+stopped after the passing event-routing check because of a misspelled subsequent
+target; the corrected remaining gate command passed. Existing unchanged
+CI-tooling checks were reused. Independent source review found no blocker and
+retained the integration limitation above. The full test target compiled; the
+complete runtime suite and phone journey were not rerun. No phone, provider,
+hosted or automation operation occurred.

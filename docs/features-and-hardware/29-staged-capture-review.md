@@ -4,6 +4,24 @@ This document separates the current successor source checkpoint from the
 retained staging/submission contracts. Repository implementation is not a
 production deployment or qualification claim.
 
+## Initial request acceptance and execution wake
+
+The initial Capture success toast reports durable local acceptance, not a
+completed or remotely submitted identification. Accepted native requests use the
+native capture execution worker; legacy pending-scan counts do not describe that
+queue. A wake arriving during a funding, execution or History sweep is coalesced
+into another full pass. The worker still rechecks account, lifetime,
+connectivity, funding and the durable claim before contacting a provider.
+Retiring a lifetime cancels its wake; a late completion cannot clear a
+successor.
+
+Local `capture-handoff` diagnostics record fixed stage/event names, monotonic
+elapsed milliseconds and allowlisted failure categories. They contain no media,
+paths, account/session state, request identifiers or server response bodies.
+They distinguish preparation/acceptance from execution, including an absent
+execution callback or deferred admission. A successful local save alone does not
+establish that analysis ran.
+
 ## Local opening diagnostics — November 30, 2026
 
 Capture reports failed startup restoration and photo staging through local

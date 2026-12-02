@@ -19,7 +19,11 @@ struct CaptureInitialSubmissionAccess {
             // A lost acknowledgement may still have committed. This is only
             // a wake hint, including on cancellation/account change; the
             // worker requalifies the current account and durable accepted job.
-            queue.captureExecutionRecovery?()
+            guard let wake = queue.captureExecutionRecovery else {
+                SharedMediaOpeningDiagnostics.captureEvent(.acceptance, .callbackUnavailable); return
+            }
+            SharedMediaOpeningDiagnostics.captureEvent(.acceptance, .wakeRequested)
+            wake()
         }, prepare: { owner in
             queue.restoreFundingReservationsForCurrentAccount()
             try await owner.restoreCaptureAdmissionFunding()

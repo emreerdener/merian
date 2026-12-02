@@ -7,7 +7,34 @@ enum SharedMediaOpeningDiagnostics {
         case draftWorkAdmission, draftProducerAdmission, storeFence, nativeDiscovery
         case nativeOwnerOpen, retainedDraftRestore, initialPhotoStage
         case initialVideoStage, initialVideoPresentation, retainedDraftRetry
-        case startupContainerUnavailable, startupAdmissionUnavailable
+        case startupContainerUnavailable, startupAdmissionUnavailable, startupConfiguration, captureExecutionOpen
+    }
+
+    enum CaptureStage: String {
+        case sourceRecovery, evidencePreparation, acceptance, presentationRelease
+        case fundingDrain, executionDrain, historyDrain, executionPage, executionClaim, executionDispatch, executionRecovery
+    }
+    enum CaptureEvent: String { case started, finished, failed, callbackUnavailable, wakeRequested, admissionDeferred, queueEmpty, ownerDeferred }
+
+    static func captureEvent(_ stage: CaptureStage, _ event: CaptureEvent) {
+        MerianLog.data.info("capture-handoff stage=\(stage.rawValue, privacy: .public) event=\(event.rawValue, privacy: .public)")
+    }
+
+    /// Monotonic stage durations, never identifiers, media details or error descriptions.
+    @MainActor
+    static func captureOperation<Value>(_ stage: CaptureStage, operation: () async throws -> Value) async rethrows -> Value {
+        let start = ProcessInfo.processInfo.systemUptime
+        captureEvent(stage, .started)
+        do {
+            let value = try await operation()
+            let milliseconds = Int((ProcessInfo.processInfo.systemUptime - start) * 1_000)
+            MerianLog.data.info("capture-handoff stage=\(stage.rawValue, privacy: .public) event=finished elapsed_ms=\(milliseconds, privacy: .public)")
+            return value
+        } catch {
+            let milliseconds = Int((ProcessInfo.processInfo.systemUptime - start) * 1_000), reason = category(error)
+            MerianLog.data.error("capture-handoff stage=\(stage.rawValue, privacy: .public) event=failed elapsed_ms=\(milliseconds, privacy: .public) category=\(reason, privacy: .public)")
+            throw error
+        }
     }
 
     enum FileOperation: String { case directoryOpen }

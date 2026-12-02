@@ -26,6 +26,23 @@ struct CaptureCompletedHistoryDrainTests {
         #expect(passes == 2)
     }
 
+    @Test func retiredWakeCannotConsumeOrClearSuccessorPass() async {
+        let wake = NativeMediaRecoveryWake(), oldGate = InferenceOperationGate(), newGate = InferenceOperationGate()
+        var oldPasses = 0, newPasses = 0
+        wake.request { oldPasses += 1; await oldGate.wait() }
+        await oldGate.waitUntilStarted()
+        wake.request { Issue.record("A pending hint must not replace the active drain") }
+        wake.reset()
+        wake.request { newPasses += 1; if newPasses == 1 { await newGate.wait() } }
+        await newGate.waitUntilStarted()
+        await oldGate.release()
+        // A pending successor hint must survive the old task's deferred exit.
+        wake.request { Issue.record("A pending hint must not replace the active drain") }
+        await newGate.release()
+        while !wake.isIdle { await Task.yield() }
+        #expect(oldPasses == 1 && newPasses == 2)
+    }
+
     private func candidate(releasing: Bool = false) -> SharedMediaCaptureCompletedRecovery.Candidate {
         .init(scanID: UUID(), generation: UUID(), releaseStarted: releasing)
     }

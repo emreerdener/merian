@@ -6,6 +6,61 @@ import Testing
 @Suite("Initial Capture admission handoff", .serialized, .sharedProcessState(.offlineQueueManager))
 @MainActor
 struct CaptureInitialSubmissionAccessTests {
+    @Test func acceptanceDuringFinishingSweepReachesExecutionWithoutAnotherSchedulerWake() async throws {
+        let dependencies = AppDIContainer.shared, queue = dependencies.offlineQueueManager
+        let previousWake = queue.captureExecutionRecovery
+        defer { queue.captureExecutionRecovery = previousWake }
+        let coordinator = NativeMediaLifetimeCoordinator(manager: dependencies.supabaseManager,
+            queue: queue, repository: dependencies.scanRepository, mapStore: dependencies.privateScanMapStore)
+        let store = try await SharedMediaCaptureArtifactWriterTests.Store(), owner = try await store.open()
+        let session = CaptureInitialDraftSession(identity: .init(ownerID: store.base.ownerID,
+            scanID: store.input.scanID, generation: store.input.submissionGeneration), requireCurrent: {}, resolveOwner: { owner })
+        let source = try await session.retain(itemID: UUID(), bytes: store.bytes, role: .sourceAudio,
+            contentType: "audio/wav", context: .init(origin: .microphone, cameraVerticalCenter: nil))
+        let plan = try await session.prepare(items: [.audio(source)])
+        let context = try SharedMediaCaptureSubmissionContextTests.context(plan)
+        let gate = InferenceOperationGate()
+        var passes = 0, executions = 0, seen: [UUID] = []
+        let worker = SharedMediaCaptureExecutionDrain(dependencies: .init(begin: {
+            .init(ownerID: store.base.ownerID, isCurrent: { true }, release: {})
+        }, page: { cursor, _ in try await owner.captureExecutionRecoveryPage(after: cursor) },
+        claim: { candidate, now, _ in try await owner.beginAppCaptureExecution(candidate, now: now) },
+        execute: { candidate, _ in
+            // Stop at the transport boundary: this test never contacts a provider.
+            executions += 1; seen.append(candidate.scanID)
+        }, postpone: { _, _, _ in Issue.record("Unexpected retry"); return false }))
+        let drain = {
+            passes += 1
+            await worker.drain()
+            // Execution has seen an empty page; the same coordinator pass is
+            // still awaiting its history tail when a new request is accepted.
+            if passes == 1 { await gate.wait() }
+        }
+        queue.captureExecutionRecovery = {
+            do { try coordinator.requestCaptureExecutionForTesting(drain: drain) }
+            catch { Issue.record("Unable to request execution") }
+        }
+        queue.captureExecutionRecovery?()
+        await gate.waitUntilStarted()
+        #expect(executions == 0)
+        let live = CaptureInitialSubmissionAccess.live(queue: queue)
+        let access = CaptureInitialSubmissionAccess(begin: { _, _, _ in context }, end: { _ in },
+            acceptanceAttemptFinished: live.acceptanceAttemptFinished)
+        _ = try await session.submit(using: access) { _, _ in context }
+        live.acceptanceAttemptFinished() // duplicate hint coalesces, never another acceptance
+        #expect(passes == 1 && executions == 0)
+        await gate.release()
+        while !coordinator.captureExecutionIsIdleForTesting { await Task.yield() }
+        #expect(passes == 2 && executions == 1 && seen == [plan.scanID])
+        let read = ModelContext(store.container); read.autosaveEnabled = false
+        #expect(try read.fetchCount(FetchDescriptor<OfflineQueuedScan>()) == 1)
+        let retained = try #require(try SharedMediaCaptureSubmissionReceipt.matching(scanID: plan.scanID,
+            generation: plan.generation, in: read))
+        #expect(retained.artifacts.allSatisfy { $0.remoteStage == nil })
+        await worker.close()
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
     @Test func lostAcceptanceWakesRecoveryAndColdRetryReusesFunding() async throws {
         let store = try await SharedMediaCaptureArtifactWriterTests.Store(), owner = try await store.open()
         let session = CaptureInitialDraftSession(identity: .init(ownerID: store.base.ownerID,

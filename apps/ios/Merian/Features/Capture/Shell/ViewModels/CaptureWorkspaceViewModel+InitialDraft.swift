@@ -101,10 +101,16 @@ extension CaptureWorkspaceViewModel {
         do {
             try await diContainer.nativeMediaLifecycle.runCaptureDraftWork(ownerID: session.identity.ownerID) { [self] in
                 try requireInitialDraft(session, generation: generation)
-                if session.frozenPlan == nil { try await recoverInitialDraftSources(session, generation: generation) }
+                if session.frozenPlan == nil {
+                    try await SharedMediaOpeningDiagnostics.captureOperation(.sourceRecovery) {
+                        try await recoverInitialDraftSources(session, generation: generation)
+                    }
+                }
                 try await retireInitialInboxCopies(session, generation: generation)
                 try await persistInitialDraftNotes(session)
-                if session.frozenPlan == nil { _ = try await session.prepareReview() }
+                if session.frozenPlan == nil {
+                    _ = try await SharedMediaOpeningDiagnostics.captureOperation(.evidencePreparation) { try await session.prepareReview() }
+                }
                 try requireInitialDraft(session, generation: generation)
                 // Choose the first physical item's immutable shutter/import
                 // facts. Unknown time is represented by its original addedAt,
@@ -119,14 +125,18 @@ extension CaptureWorkspaceViewModel {
                     hasGalleryStill: journal.value.sources.contains { $0.input.role == .sourceImage && $0.input.context.origin == .imported },
                     hasAudio: journal.value.sources.contains { $0.input.role == .sourceAudio || $0.input.role == .sourceCompanionAudio },
                     hasVideo: journal.value.sources.contains { $0.input.role == .sourceVideo })
-                _ = try await session.submit(using: .live(queue: diContainer.offlineQueueManager)) { plan, funding in
-                    try .init(plan: plan, funding: funding, timestamp: facts.captureDate ?? facts.addedAt,
-                        telemetry: facts.telemetry, blurScore: nil, preferredGoal: goal)
+                _ = try await SharedMediaOpeningDiagnostics.captureOperation(.acceptance) {
+                    try await session.submit(using: .live(queue: diContainer.offlineQueueManager)) { plan, funding in
+                        try .init(plan: plan, funding: funding, timestamp: facts.captureDate ?? facts.addedAt,
+                            telemetry: facts.telemetry, blurScore: nil, preferredGoal: goal)
+                    }
                 }
             }
             try requireInitialDraft(session, generation: generation)
-            try await releaseInitialDraftPresentation()
-            try await releaseInitialProducerResources()
+            try await SharedMediaOpeningDiagnostics.captureOperation(.presentationRelease) {
+                try await releaseInitialDraftPresentation()
+                try await releaseInitialProducerResources()
+            }
             // Acceptance, not presentation dismissal, authorizes clearing this
             // editor. The completed-History worker owns originals from here.
             retireMediaReview()

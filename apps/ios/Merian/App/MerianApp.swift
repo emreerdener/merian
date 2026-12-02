@@ -142,8 +142,10 @@ struct MerianApp: App {
         container = bootstrapOutcome.container
         nativeReleaseStartupAdmission = bootstrapOutcome.nativeReleaseAdmission
         // Failure leaves native composition unavailable; ordinary installation is gated off.
-        try? dependencies.nativeMediaLifecycle.configureNativeMediaLifetime(container: bootstrapOutcome.container,
-            admission: bootstrapOutcome.nativeReleaseAdmission)
+        do {
+            try dependencies.nativeMediaLifecycle.configureNativeMediaLifetime(container: bootstrapOutcome.container,
+                admission: bootstrapOutcome.nativeReleaseAdmission)
+        } catch { SharedMediaOpeningDiagnostics.failure(error, at: .startupConfiguration) }
         startupStoreState = bootstrapOutcome.startupStoreState
         startupRecoveryNotice = StartupRecoveryNoticePolicy.combined(
             storeNotice: bootstrapOutcome.startupNotice
