@@ -8,7 +8,6 @@ struct CaptureStagingToolbarPresentation {
     let submitAccessibilityHint: String
     let isSubmitDisabled: Bool
     let showsProMediaPlaceholder: Bool
-    let isRetainedMediaRecovery: Bool
 
     /// Usable empty slots only; the upgrade placeholder never increases admission.
     var emptyMediaSlotCount: Int { photoSelectionCount ?? 0 }
@@ -16,11 +15,9 @@ struct CaptureStagingToolbarPresentation {
     init(
         stagedCapture: StagedCapture,
         isRefining: Bool,
-        stagedCaptureLimit: Int,
-        isRetainedMediaRecovery: Bool = false
+        stagedCaptureLimit: Int
     ) {
-        self.isRetainedMediaRecovery = isRetainedMediaRecovery
-        showsProMediaPlaceholder = !isRetainedMediaRecovery && !isRefining
+        showsProMediaPlaceholder = !isRefining
             && stagedCaptureLimit == 1
             && stagedCapture.physicalItemCount < stagedCaptureCapacity
         visibleNodes = stagedCapture.orderedNodes.filter { node in
@@ -33,9 +30,7 @@ struct CaptureStagingToolbarPresentation {
             return true
         }
 
-        if isRetainedMediaRecovery {
-            photoSelectionCount = nil
-        } else if isRefining {
+        if isRefining {
             let slots = stagedCapture.availableEvidenceSlots(
                 limit: stagedCaptureLimit,
                 isRefining: true
@@ -50,9 +45,8 @@ struct CaptureStagingToolbarPresentation {
             photoSelectionCount = nil
         }
 
-        submitTitle = isRetainedMediaRecovery ? "Try again" : (isRefining ? "Reanalyze" : "Identify")
-        submitAccessibilityHint = isRetainedMediaRecovery ? "Recover retained media for review"
-            : (isRefining ? "Submit scan for reanalysis" : "Submit scan for identification")
+        submitTitle = isRefining ? "Reanalyze" : "Identify"
+        submitAccessibilityHint = isRefining ? "Submit scan for reanalysis" : "Submit scan for identification"
         isSubmitDisabled = stagedCapture.isEmpty
     }
 }

@@ -16,6 +16,11 @@ extension CaptureWorkspaceViewModel {
         return hasMedia && initialDraftSession?.frozenPlan == nil && stagedCapture.physicalItemCount == 0
     }
 
+    /// Emit only from a failed operation, never from retained-source presence.
+    func initialMediaFailureToast(_ message: String) -> ToastPayload {
+        .error(message, action: hasUnpresentedInitialMedia ? .retry : nil)
+    }
+
     /// Recover the existing original and its preview; this action never submits.
     func retryInitialDraftPresentation() {
         guard hasUnpresentedInitialMedia, canRecoverInitialDraft, let session = initialDraftSession else { return }
@@ -37,7 +42,7 @@ extension CaptureWorkspaceViewModel {
             } catch {
                 SharedMediaOpeningDiagnostics.failure(error, at: .retainedDraftRetry)
                 guard isDraftAccountCurrent, draftSession.generation == generation else { return }
-                offlineToastMessage = .error("Your media is kept. It couldn’t be prepared yet; try again.")
+                offlineToastMessage = initialMediaFailureToast("Your media is kept. It couldn’t be prepared yet; try again.")
             }
         }
     }
@@ -152,7 +157,7 @@ extension CaptureWorkspaceViewModel {
             } catch {
                 SharedMediaOpeningDiagnostics.failure(error, at: .retainedDraftRestore)
                 guard isDraftAccountCurrent, draftSession.generation == generation else { return }
-                offlineToastMessage = .error("Your retained observation couldn’t be restored yet. Its media is kept.")
+                offlineToastMessage = initialMediaFailureToast("Your retained observation couldn’t be restored yet. Its media is kept.")
             }
         }
     }

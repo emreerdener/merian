@@ -39,6 +39,7 @@ struct CaptureWorkspacePresentationModifier: ViewModifier {
             .ignoresSafeArea(.keyboard, edges: viewModel.isFieldNotesOccupied ? [] : .bottom)
             .merianSystemFeedback(
                 toast: offlineToastMessageBinding,
+                toastAction: CaptureWorkspacePresentationBindings.retainedMediaToastAction(for: viewModel),
                 toastAlignment: .top
             )
             .environment(\.composingCenter, viewModel.composingZoneVerticalCenter)

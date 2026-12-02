@@ -85,7 +85,7 @@ extension CaptureWorkspaceViewModel {
             } catch {
                 guard isDraftAccountCurrent, draftSession.generation == generation else { return }
                 if recorder.recordingID == operation.id { recorder.restoreSubmissionForReview() }
-                offlineToastMessage = .error("The recording is retained. It couldn’t finish staging; try again.")
+                offlineToastMessage = initialMediaFailureToast("The recording is retained. It couldn’t finish staging; try again.")
             }
         }
     }

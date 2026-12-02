@@ -683,3 +683,30 @@ now explicitly covers the legacy file owner under the unchanged global ceiling.
 Successful authenticated VM retry, phone recording, black-preview recovery and a
 new archive remain unexecuted. The native slot is released. User media and
 automatic prompts are unchanged.
+
+## Correction: pending photo preparation is not recovery failure — December 1, 2026
+
+The user reported that clean `80efd12fa` showed the new recovery toolbar during
+photo import, then reached normal photo review without retrying. The supplied
+log contains no matching media-opening error. Source tracing confirms the new
+predicate was true between original retention and preview completion, including
+while the mutation task was still active. It therefore misrepresented a normal
+intermediate state as an error. The delay itself remains unexplained by these
+screenshots and log.
+
+The successor removes the recovery-specific toolbar. Retained media without a
+preview does not create an empty initial toolbar. Actual failed operations use
+the existing top toast, with a guarded Retry action for the same retained
+initial media. A superseded toast, account or draft cannot trigger that action.
+The regression covers retained imported-photo bytes, pending work with no error
+UI, successful preview and the ordinary toolbar, then failure/retry feedback
+through the toast binding. No data clearing, admission bypass or provider call
+is added. The managed simulator run passed all 15 selected tests, including the
+new photo-transition/toast-action regression, with zero failures or skips.
+Static project, event-routing, privacy, transport, versioning, migration and
+Markdown gates passed. The first test command stopped at shell parsing before
+launch; the corrected, quoted selector executed the regression. Prior
+storage/video and tooling checks are reused because those implementations are
+unchanged. Independent source review found no blocker. Phone confirmation and
+the cause of the long import delay remain open. The native slot is released; no
+phone data or automatic prompt settings changed.

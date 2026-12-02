@@ -15,15 +15,20 @@ These diagnostics do not wrap errors, retry operations, relax admission, clear
 retained media or send analytics. The restoration banner can precede journal
 discovery; it does not itself establish that a retained draft exists.
 
-## Retained video without a preview — December 1, 2026
+## Media preparation and failure feedback — December 1, 2026
 
-When a recorded original is held but staging has not produced a preview, the
-workspace shows “Media needs recovery” and “Try again”. It does not present
-empty add-media slots or an Identify action for that state. Retry recovers the
-same retained sources and prepares their review presentation; it never submits
-an identification or records another video. Account, generation, lifecycle and
-complete-source admission checks remain required. Failed retries retain the
-original and companion membership. Notes-only drafts are not media recovery.
+Retaining an original before its preview is ready is a normal preparation state,
+not proof of failure. Initial media without a presentation does not create a
+recovery toolbar or empty add-media slots. Once preparation succeeds, the normal
+review toolbar presents the media. Existing staged content and frozen-request
+controls keep their established behavior.
+
+Actual staging/restoration failures use the existing top toast. When the same
+retained initial media can be recovered, its Retry action prepares the existing
+sources for review without submitting or recapturing. The action is bound to the
+current toast, session, generation and account and becomes unavailable during
+work. Failure feedback is emitted by failed operations, never inferred from
+retained-source presence. Originals and companion membership stay intact.
 
 Video staging, presentation and explicit recovery failures emit fixed local
 `media-opening` stage/category diagnostics without media paths or account data.

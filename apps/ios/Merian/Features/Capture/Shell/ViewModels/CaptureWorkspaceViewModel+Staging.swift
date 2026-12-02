@@ -20,7 +20,7 @@ extension CaptureWorkspaceViewModel {
 
     var shouldPresentActiveScanToolbar: Bool {
         Self.shouldPresentActiveScanToolbar(
-            hasStagedContent: !stagedCapture.isEmpty || hasInitialDraftLiability,
+            hasStagedContent: !stagedCapture.isEmpty || (hasInitialDraftLiability && initialDraftSession?.frozenPlan != nil),
             isRefining: isReanalyzing,
             isAutomaticSubmissionPending: isAutomaticStagedSubmissionPending
         )

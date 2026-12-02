@@ -7,7 +7,7 @@ import UIKit
 @Suite("Initial Capture editing presentation", .serialized)
 @MainActor
 struct CaptureInitialDraftPresentationTests {
-    @Test func recoveryRetryPreservesSourcesWhenNativeAdmissionIsUnavailable() async throws {
+    @Test func pendingPhotoShowsNoErrorToolbarAndFailureRetriesFromToast() async throws {
         let store = try await SharedMediaCaptureArtifactWriterTests.Store(), owner = try await store.open()
         let accountID = store.base.ownerID
         var currentAccount: UUID? = accountID
@@ -28,22 +28,50 @@ struct CaptureInitialDraftPresentationTests {
             scanID: store.input.scanID, generation: store.input.submissionGeneration), requireCurrent: {}, resolveOwner: { owner })
         model.initialDraftSession = session
         #expect(!model.hasUnpresentedInitialMedia)
-        let bytes = makeInferenceTestPCM16WAVData(sampleRate: 44_100, sampleAt: { _ in 12 })
-        let source = try await session.retain(itemID: UUID(), bytes: bytes, role: .sourceAudio,
-            contentType: "audio/wav", context: .init(origin: .microphone, cameraVerticalCenter: nil))
+        let image = UIGraphicsImageRenderer(size: .init(width: 32, height: 32)).image { drawing in
+            UIColor.green.setFill(); drawing.fill(.init(x: 0, y: 0, width: 32, height: 32))
+        }
+        let bytes = try #require(image.jpegData(compressionQuality: 0.8))
+        let source = try await session.retain(itemID: UUID(), bytes: bytes, role: .sourceImage,
+            contentType: "image/jpeg", context: .init(origin: .imported, cameraVerticalCenter: nil),
+            review: .photo(.init(format: .stillImage, isPro: false, cropDisplaySize: 1,
+                quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0)))
         let saved = try #require(session.journal)
-        #expect(model.hasUnpresentedInitialMedia && model.canRecoverInitialDraft)
-        model.retryInitialDraftPresentation()
+        // Original retention precedes preview preparation during a healthy import.
+        model.initialDraftMutationTask = Task { }
+        #expect(model.hasUnpresentedInitialMedia && model.isInitialDraftWorkActive)
+        #expect(!model.shouldPresentActiveScanToolbar && model.offlineToastMessage == nil)
+        #expect(CaptureWorkspacePresentationBindings.retainedMediaToastAction(for: model).wrappedValue == nil)
+        let presentation = try await session.editingPresentation()
+        model.stagedCapture = presentation.capture
+        model.initialDraftMutationTask = nil
+        #expect(model.shouldPresentActiveScanToolbar && model.stagedCapture.images.count == 1)
+        #expect(!model.hasUnpresentedInitialMedia && model.offlineToastMessage == nil)
+        #expect(await presentation.discard())
+
+        // A real failure uses the toast owner; it must not invent an empty toolbar.
+        model.stagedCapture = StagedCapture()
+        model.offlineToastMessage = model.initialMediaFailureToast("Photo import couldn’t finish.")
+        let staleAction = try #require(CaptureWorkspacePresentationBindings.retainedMediaToastAction(for: model).wrappedValue)
+        model.offlineToastMessage = .information("Different message")
+        staleAction()
+        #expect(model.initialDraftLifecycleTask == nil)
+        model.offlineToastMessage = model.initialMediaFailureToast("Photo import couldn’t finish.")
+        let action = try #require(CaptureWorkspacePresentationBindings.retainedMediaToastAction(for: model).wrappedValue)
+        action()
         let task = try #require(model.initialDraftLifecycleTask), lifecycleID = model.initialDraftLifecycleID
         model.retryInitialDraftPresentation()
         #expect(model.initialDraftLifecycleID == lifecycleID)
         await task.value
         #expect(model.initialDraftLifecycleTask == nil && model.initialDraftLifecycleID == nil)
-        #expect(model.offlineToastMessage != nil && model.stagedCapture.isEmpty)
+        #expect(model.offlineToastMessage?.action?.id == .retry && model.stagedCapture.isEmpty)
+        #expect(!model.shouldPresentActiveScanToolbar)
         #expect(session.journal == saved && session.frozenPlan == nil)
         #expect(try await session.read(source) == bytes)
         #expect(!model.isQueueingStagedCapture && model.hasUnpresentedInitialMedia)
+        let accountAction = try #require(CaptureWorkspacePresentationBindings.retainedMediaToastAction(for: model).wrappedValue)
         currentAccount = UUID()
+        accountAction()
         model.retryInitialDraftPresentation()
         #expect(model.initialDraftLifecycleTask == nil && session.journal == saved)
         #expect(try await session.read(source) == bytes)

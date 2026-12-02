@@ -25,6 +25,22 @@ enum CaptureWorkspacePresentationBindings {
     }
 
     @MainActor
+    static func retainedMediaToastAction(for viewModel: CaptureWorkspaceViewModel) -> Binding<(() -> Void)?> {
+        Binding(get: {
+            guard let toast = viewModel.offlineToastMessage, toast.action?.id == .retry,
+                  viewModel.canRecoverInitialDraft, viewModel.hasUnpresentedInitialMedia,
+                  let session = viewModel.initialDraftSession else { return nil }
+            let generation = viewModel.draftSession.generation
+            return { [weak viewModel] in
+                guard let viewModel, viewModel.offlineToastMessage?.id == toast.id,
+                      viewModel.initialDraftSession === session,
+                      viewModel.draftSession.generation == generation else { return }
+                viewModel.retryInitialDraftPresentation()
+            }
+        }, set: { _ in }) // The action is derived from the current toast, not stored independently.
+    }
+
+    @MainActor
     static func restoreBottomChrome(
         isKeyboardVisible: Binding<Bool>,
         animated: Bool

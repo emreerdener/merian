@@ -45,7 +45,7 @@ extension CaptureWorkspaceViewModel {
                 operationState.clearExternalImportPresentationHistory(for: item.id)
             } catch {
                 guard isDraftAccountCurrent, draftSession.generation == generation else { return }
-                offlineToastMessage = .error("The shared photo is kept. Import couldn’t finish; try again.")
+                offlineToastMessage = initialMediaFailureToast("The shared photo is kept. Import couldn’t finish; try again.")
             }
         }
         initialDraftMutationTask = work
