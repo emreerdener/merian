@@ -6,6 +6,7 @@ enum SharedMediaOpeningDiagnostics {
     enum Stage: String {
         case draftWorkAdmission, draftProducerAdmission, storeFence, nativeDiscovery
         case nativeOwnerOpen, retainedDraftRestore, initialPhotoStage
+        case initialVideoStage, initialVideoPresentation, retainedDraftRetry
         case startupContainerUnavailable, startupAdmissionUnavailable
     }
 

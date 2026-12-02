@@ -7,6 +7,19 @@ import UIKit
 @MainActor
 @Suite("Capture staging toolbar presentation")
 struct CaptureStagingToolbarPresentationTests {
+    @Test func retainedMediaWithoutPreviewOffersRecoveryWithoutEmptySlots() {
+        for limit in [1, 2, 3] {
+            let presentation = CaptureStagingToolbarPresentation(stagedCapture: StagedCapture(),
+                isRefining: false, stagedCaptureLimit: limit, isRetainedMediaRecovery: true)
+            #expect(presentation.visibleNodes.isEmpty)
+            #expect(presentation.emptyMediaSlotCount == 0 && !presentation.showsProMediaPlaceholder)
+            #expect(presentation.submitTitle == "Try again")
+            #expect(presentation.submitAccessibilityHint == "Recover retained media for review")
+            // Recovery readiness comes from the retained owner, not empty pixels.
+            #expect(presentation.isSubmitDisabled)
+        }
+    }
+
     @Test("Describe-first and media-first drafts show every unused physical slot")
     func allPhysicalSlotsRemainVisibleWithSharedText() {
         for limit in [1, 2] {

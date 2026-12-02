@@ -9,6 +9,7 @@ struct ActiveScanToolbar: View {
     let isMutationLocked: Bool
     let isNotesPresented: Bool
     let allowsFrozenRequestActions: Bool
+    let isRetainedMediaRecovery: Bool
     let selectedNodeID: String?
     let primaryActionTitle: String?
     let onAddMore: (() -> Void)?
@@ -46,6 +47,7 @@ struct ActiveScanToolbar: View {
         isMutationLocked: Bool = false,
         isNotesPresented: Bool = false,
         allowsFrozenRequestActions: Bool = false,
+        isRetainedMediaRecovery: Bool = false,
         selectedNodeID: String? = nil,
         primaryActionTitle: String? = nil,
         onAddMore: (() -> Void)? = nil,
@@ -68,6 +70,7 @@ struct ActiveScanToolbar: View {
         self.isMutationLocked = isMutationLocked
         self.isNotesPresented = isNotesPresented
         self.allowsFrozenRequestActions = allowsFrozenRequestActions
+        self.isRetainedMediaRecovery = isRetainedMediaRecovery
         self.selectedNodeID = selectedNodeID
         self.primaryActionTitle = primaryActionTitle
         self.onAddMore = onAddMore
@@ -115,7 +118,7 @@ struct ActiveScanToolbar: View {
             .modifier(CaptureTrayGlass(isExpanded: true))
         }
         .overlay(alignment: .top) {
-            if !isNotesPresented, !ownsGrabber {
+            if !isRetainedMediaRecovery, !isNotesPresented, !ownsGrabber {
                 CaptureNotesGrabber().padding(.top, 6)
             }
         }
@@ -123,12 +126,12 @@ struct ActiveScanToolbar: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("CaptureObservationToolbar")
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
-            guard !ownsGrabber, !isNotesPresented, !isMutationLocked, value.translation.height < -30,
+            guard !isRetainedMediaRecovery, !ownsGrabber, !isNotesPresented, !isMutationLocked, value.translation.height < -30,
                   abs(value.translation.height) > abs(value.translation.width) else { return }
             onNoteTap()
         })
         .overlay(alignment: .top) {
-            if showTooltip && !isNotesPresented {
+            if showTooltip && !isNotesPresented && !isRetainedMediaRecovery {
                 Text("Add a note about what you noticed")
                     .font(.caption).padding(8)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
@@ -226,32 +229,38 @@ struct ActiveScanToolbar: View {
 
     @ViewBuilder
     private var mediaNodes: some View {
-        CaptureStagingToolbarMediaRow(
-            presentation: presentation,
-            selectedNodeID: notesAreVisible ? nil : selectedNodeID,
-            addAccessibilityLabel: onAddMore == nil ? "Add photo" : "Add media",
-            isReview: onAddMore != nil,
-            isAddingMedia: !notesAreVisible && (onAddMore == nil || (isNotesPresented && selectedNodeID == nil)),
-            isCheckingPhotoImportAdmission:
-                isCheckingPhotoImportAdmission,
-            onRequestPhotoPickerPresentation:
-                requestPhotoPickerPresentation,
-            onUpgradeTap: onUpgradeTap,
-            onThumbnailTap: onThumbnailTap,
-            onDescriptionTap: onDescriptionTap,
-            onAudioTap: onAudioTap,
-            onVideoTap: onVideoTap
-        )
-        .disabled(isCheckingPhotoImportAdmission || isMutationLocked)
-        Button(action: onNoteTap) {
-            CaptureStagingNoteIcon(hasNote: hasSharedNote)
-                .frame(width: CaptureStagingToolbarMetrics.nodeSize, height: CaptureStagingToolbarMetrics.nodeSize)
-                .modifier(CaptureStagingNodeSurface(isEmpty: !hasSharedNote, isSelected: notesAreVisible))
+        if isRetainedMediaRecovery {
+            Label("Media needs recovery", systemImage: "arrow.clockwise")
+                .font(.callout)
+                .accessibilityIdentifier("CaptureRetainedMediaRecovery")
+        } else {
+            CaptureStagingToolbarMediaRow(
+                presentation: presentation,
+                selectedNodeID: notesAreVisible ? nil : selectedNodeID,
+                addAccessibilityLabel: onAddMore == nil ? "Add photo" : "Add media",
+                isReview: onAddMore != nil,
+                isAddingMedia: !notesAreVisible && (onAddMore == nil || (isNotesPresented && selectedNodeID == nil)),
+                isCheckingPhotoImportAdmission:
+                    isCheckingPhotoImportAdmission,
+                onRequestPhotoPickerPresentation:
+                    requestPhotoPickerPresentation,
+                onUpgradeTap: onUpgradeTap,
+                onThumbnailTap: onThumbnailTap,
+                onDescriptionTap: onDescriptionTap,
+                onAudioTap: onAudioTap,
+                onVideoTap: onVideoTap
+            )
+            .disabled(isCheckingPhotoImportAdmission || isMutationLocked)
+            Button(action: onNoteTap) {
+                CaptureStagingNoteIcon(hasNote: hasSharedNote)
+                    .frame(width: CaptureStagingToolbarMetrics.nodeSize, height: CaptureStagingToolbarMetrics.nodeSize)
+                    .modifier(CaptureStagingNodeSurface(isEmpty: !hasSharedNote, isSelected: notesAreVisible))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(hasSharedNote ? "Edit field notes" : "Add field notes")
+            .accessibilityAddTraits(notesAreVisible ? .isSelected : [])
+            .accessibilityIdentifier("CaptureFieldNotes")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(hasSharedNote ? "Edit field notes" : "Add field notes")
-        .accessibilityAddTraits(notesAreVisible ? .isSelected : [])
-        .accessibilityIdentifier("CaptureFieldNotes")
     }
 
     private var hasSharedNote: Bool {
@@ -264,7 +273,8 @@ struct ActiveScanToolbar: View {
         CaptureStagingToolbarPresentation(
             stagedCapture: stagedCapture,
             isRefining: isRefining,
-            stagedCaptureLimit: stagedCaptureLimit
+            stagedCaptureLimit: stagedCaptureLimit,
+            isRetainedMediaRecovery: isRetainedMediaRecovery
         )
     }
 

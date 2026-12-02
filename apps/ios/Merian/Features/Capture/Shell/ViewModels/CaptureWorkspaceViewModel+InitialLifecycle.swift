@@ -10,6 +10,38 @@ extension CaptureWorkspaceViewModel {
         initialDraftMutationTask != nil || initialDraftLifecycleTask != nil || initialDraftSession?.isBusy == true
     }
 
+    var hasUnpresentedInitialMedia: Bool {
+        let hasMedia = initialDraftSession?.sources.isEmpty == false || !initialDraftPendingSources.isEmpty
+            || !initialDraftTemporaryFiles.isEmpty || !initialDraftVideoAttempts.isEmpty
+        return hasMedia && initialDraftSession?.frozenPlan == nil && stagedCapture.physicalItemCount == 0
+    }
+
+    /// Recover the existing original and its preview; this action never submits.
+    func retryInitialDraftPresentation() {
+        guard hasUnpresentedInitialMedia, canRecoverInitialDraft, let session = initialDraftSession else { return }
+        let generation = draftSession.generation, lifecycleID = UUID()
+        initialDraftLifecycleID = lifecycleID
+        initialDraftLifecycleTask = Task { @MainActor [self] in
+            defer {
+                if initialDraftLifecycleID == lifecycleID {
+                    initialDraftLifecycleTask = nil; initialDraftLifecycleID = nil
+                }
+            }
+            do {
+                try await diContainer.nativeMediaLifecycle.runCaptureDraftWork(ownerID: session.identity.ownerID) { [self] in
+                    try requireInitialDraft(session, generation: generation)
+                    try await recoverInitialDraftSources(session, generation: generation)
+                    try requireInitialDraft(session, generation: generation)
+                }
+                try await refreshInitialDraftPresentation(session, generation: generation)
+            } catch {
+                SharedMediaOpeningDiagnostics.failure(error, at: .retainedDraftRetry)
+                guard isDraftAccountCurrent, draftSession.generation == generation else { return }
+                offlineToastMessage = .error("Your media is kept. It couldn’t be prepared yet; try again.")
+            }
+        }
+    }
+
     var canRetryInitialDraft: Bool {
         initialDraftSession?.frozenPlan != nil && !isInitialDraftWorkActive
             && !isCheckingScanAdmission && !isQueueingStagedCapture && isDraftAccountCurrent
@@ -25,7 +57,7 @@ extension CaptureWorkspaceViewModel {
     }
 
     /// A failed preview or uncertain original write still has one whole-draft
-    /// Identify action. Missing cold sources without retained retry bytes stay
+    /// recovery action. Missing cold sources without retained retry bytes stay
     /// held; they cannot be silently omitted from the observation.
     var canRecoverInitialDraft: Bool {
         guard let session = initialDraftSession, session.frozenPlan == nil, !session.needsPreparationAbort,

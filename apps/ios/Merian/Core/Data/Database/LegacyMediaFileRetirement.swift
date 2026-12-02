@@ -30,15 +30,7 @@ final class LegacyMediaDirectory: Sendable {
     }
 
     private static func openDirectory(_ url: URL) -> Int32 {
-        var current = Darwin.open("/", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard current >= 0 else { return -1 }
-        for part in url.pathComponents.dropFirst() {
-            let next = openat(current, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-            Darwin.close(current)
-            guard next >= 0 else { return -1 }
-            current = next
-        }
-        return current
+        (try? SharedMediaStorageFileOwner.openDirectory(url)) ?? -1
     }
 
     func matches(_ name: String, descriptor: Int32, snapshot: stat? = nil) -> Bool {

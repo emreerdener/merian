@@ -77,7 +77,11 @@ actor's cleanup authority.
 
 `LegacyMediaFileRetirement.swift` contains the immutable legacy-root descriptor
 and exact-file retirement capability shared by FileIO and private producer
-promotion. `MediaProducerOutput` exclusively creates one private temporary
+promotion. Directory acquisition uses the shared strict opener, including only
+the verified system `/var` alias mapping. It does not require read access to
+search-only ancestors; application symlinks remain refused. Root identity,
+regular single-link file checks and immutable replacement/retirement receipts
+are unchanged. `MediaProducerOutput` exclusively creates one private temporary
 encoder directory, pins created output and freezes the receipt after actual
 producer exit. Its bounded exclusive copy mints destination authority from the
 creation descriptor. Existing-file temporary leases still refuse a missing file

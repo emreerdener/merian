@@ -1048,6 +1048,7 @@
     "apps/ios/Merian/Core/Data/PhotoPreparation"
   ],
   "globalOnlyFiles": [
+    "apps/ios/Merian/Core/Data/Database/LegacyMediaFileRetirement.swift",
     "apps/ios/Merian/Core/Network/Transport/AuthenticatedRequestExecutor.swift",
     "apps/ios/Merian/Core/Network/Transport/EdgeFunctionRoutePolicy.swift",
     "apps/ios/Merian/Models/SchemaVersions.swift",

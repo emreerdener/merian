@@ -15,6 +15,21 @@ These diagnostics do not wrap errors, retry operations, relax admission, clear
 retained media or send analytics. The restoration banner can precede journal
 discovery; it does not itself establish that a retained draft exists.
 
+## Retained video without a preview — December 1, 2026
+
+When a recorded original is held but staging has not produced a preview, the
+workspace shows “Media needs recovery” and “Try again”. It does not present
+empty add-media slots or an Identify action for that state. Retry recovers the
+same retained sources and prepares their review presentation; it never submits
+an identification or records another video. Account, generation, lifecycle and
+complete-source admission checks remain required. Failed retries retain the
+original and companion membership. Notes-only drafts are not media recovery.
+
+Video staging, presentation and explicit recovery failures emit fixed local
+`media-opening` stage/category diagnostics without media paths or account data.
+A five-second AVFoundation stop marked successfully finished remains a valid
+recording completion, rather than a recording error.
+
 ## Manual selection qualification — November 26, 2026
 
 The current source exposes manual photo selection only through qualified initial

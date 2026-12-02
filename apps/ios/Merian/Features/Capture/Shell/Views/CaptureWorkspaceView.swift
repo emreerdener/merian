@@ -451,6 +451,7 @@ struct CaptureWorkspaceView: View {
             isMutationLocked: viewModel.isDraftMutationLocked || viewModel.fieldNotesSession?.isSubmitting == true,
             isNotesPresented: viewModel.isFieldNotesOccupied,
             allowsFrozenRequestActions: viewModel.canRetryHistoryWorkspace || viewModel.canRetryInitialDraft || viewModel.canRecoverInitialDraft,
+            isRetainedMediaRecovery: viewModel.hasUnpresentedInitialMedia,
             onAddMore: viewModel.isFieldNotesOccupied ? { navigateNotesToolbar(.addMore) } : nil,
             onNoteTap: editSharedNote,
             onUpgradeTap: {
@@ -468,7 +469,7 @@ struct CaptureWorkspaceView: View {
             },
             onCancel: { viewModel.requestDraftDiscard() },
             onSubmit: {
-                submitActiveStagedCapture()
+                if viewModel.hasUnpresentedInitialMedia { viewModel.retryInitialDraftPresentation() } else { submitActiveStagedCapture() }
             },
             onDescriptionTap: { index in
                 guard viewModel.stagedCapture.observationContexts.indices.contains(index) else { return }

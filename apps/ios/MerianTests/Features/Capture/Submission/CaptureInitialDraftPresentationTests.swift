@@ -7,6 +7,90 @@ import UIKit
 @Suite("Initial Capture editing presentation", .serialized)
 @MainActor
 struct CaptureInitialDraftPresentationTests {
+    @Test func recoveryRetryPreservesSourcesWhenNativeAdmissionIsUnavailable() async throws {
+        let store = try await SharedMediaCaptureArtifactWriterTests.Store(), owner = try await store.open()
+        let accountID = store.base.ownerID
+        var currentAccount: UUID? = accountID
+        let base = CaptureWorkspaceDependencies.live(diContainer: .preview)
+        let submission = CaptureSubmissionDependencies(context: base.submission.context,
+            admission: .init(isOnline: { false }, canStartLocally: { _ in false },
+                preview: { _ in .unavailable }, accountID: { currentAccount }),
+            deferredContext: base.submission.deferredContext)
+        let dependencies = CaptureWorkspaceDependencies(scan: base.scan, submission: submission,
+            controls: base.controls, navigation: base.navigation, stagingToolbar: base.stagingToolbar,
+            prepareImage: { _ in nil }, prepareHistoricalAudio: { _ in nil },
+            externalImageImports: base.externalImageImports, downloadRefinementImage: { _ in nil },
+            prewarmConnections: {}, sharedExplorePostId: { _ in nil }, captureGoalAccountId: { $0?.uuidString },
+            requestNotificationAuthorization: { _ in }, feedback: base.feedback)
+        let model = CaptureWorkspaceViewModel(diContainer: .preview, dependencies: dependencies, prewarmHeadersOnInit: false)
+        #expect(model.bindDraftToCurrentAccount())
+        let session = CaptureInitialDraftSession(identity: .init(ownerID: accountID,
+            scanID: store.input.scanID, generation: store.input.submissionGeneration), requireCurrent: {}, resolveOwner: { owner })
+        model.initialDraftSession = session
+        #expect(!model.hasUnpresentedInitialMedia)
+        let bytes = makeInferenceTestPCM16WAVData(sampleRate: 44_100, sampleAt: { _ in 12 })
+        let source = try await session.retain(itemID: UUID(), bytes: bytes, role: .sourceAudio,
+            contentType: "audio/wav", context: .init(origin: .microphone, cameraVerticalCenter: nil))
+        let saved = try #require(session.journal)
+        #expect(model.hasUnpresentedInitialMedia && model.canRecoverInitialDraft)
+        model.retryInitialDraftPresentation()
+        let task = try #require(model.initialDraftLifecycleTask), lifecycleID = model.initialDraftLifecycleID
+        model.retryInitialDraftPresentation()
+        #expect(model.initialDraftLifecycleID == lifecycleID)
+        await task.value
+        #expect(model.initialDraftLifecycleTask == nil && model.initialDraftLifecycleID == nil)
+        #expect(model.offlineToastMessage != nil && model.stagedCapture.isEmpty)
+        #expect(session.journal == saved && session.frozenPlan == nil)
+        #expect(try await session.read(source) == bytes)
+        #expect(!model.isQueueingStagedCapture && model.hasUnpresentedInitialMedia)
+        currentAccount = UUID()
+        model.retryInitialDraftPresentation()
+        #expect(model.initialDraftLifecycleTask == nil && session.journal == saved)
+        #expect(try await session.read(source) == bytes)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
+    @Test func recordedVideoRetainsOriginalAndCompanionBeforeLivePreview() async throws {
+        let fixture = try await VideoAudioFixture(channels: 2, width: 96, frameCount: 150,
+            transform: .init(a: -1, b: 0, c: 0, d: 1, tx: 96, ty: 0))
+        defer { fixture.remove() }
+        // Match the camera's flat temporary-file custody, including /var spelling.
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        try FileManager.default.copyItem(at: fixture.videoURL, to: url)
+        let producer = CaptureScanTemporaryFileLease(fileURL: url)
+        let bytes = try await producer.readOriginal(maximumBytes: 12_582_912)
+        let companion = try #require(await CaptureScanVideoAudioExtractor.extract(videoURL: url))
+        let audio = try await companion.readOriginal(maximumBytes: 2_700_000)
+        let store = try await SharedMediaCaptureArtifactWriterTests.Store(), owner = try await store.open()
+        let session = CaptureInitialDraftSession(identity: .init(ownerID: store.base.ownerID,
+            scanID: store.input.scanID, generation: store.input.submissionGeneration), requireCurrent: {}, resolveOwner: { owner })
+        let itemID = UUID()
+        // The camera callback includes a little wall-clock overhead past its five-second limit.
+        let recipe = SharedMediaCaptureDraftJournal.VideoRecipe(duration: 5.156708, isPro: true,
+            composingCenter: 0.5, scale: 1, offsetX: 0, offsetY: 0, displaySize: nil, quarterTurns: 0)
+        let sources = try await session.retainSources([
+            .init(itemID: itemID, bytes: bytes, role: .sourceVideo, contentType: "video/mp4",
+                context: .init(origin: .camera, cameraVerticalCenter: 0.5), review: .video(recipe)),
+            .init(itemID: itemID, bytes: audio, role: .sourceCompanionAudio, contentType: "audio/wav",
+                context: .init(origin: .videoAudio, cameraVerticalCenter: nil), review: nil)
+        ])
+        let saved = try #require(session.journal)
+        let presentation = try await session.editingPresentation()
+        let video = try #require(presentation.capture.videos.first)
+        #expect(video.id == itemID && video.coverImage != nil)
+        let audioPath = try #require(video.audioFilePath)
+        #expect(try Data(contentsOf: StagedVideo.localURL(for: audioPath)) == audio)
+        #expect(session.journal == saved && session.frozenPlan == nil)
+        #expect(try await session.read(sources[0]) == bytes)
+        #expect(try await session.read(sources[1]) == audio)
+        #expect(await presentation.discard())
+        try await producer.discard(); try await companion.discard()
+        // Removing disposable playback and producer files never removes the retained sources.
+        #expect(try await session.read(sources[0]) == bytes)
+        #expect(try await session.read(sources[1]) == audio)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
     @Test(arguments: [false, true])
     func coldVideoUsesOnlyItsRetainedCompanion(hasCompanion: Bool) async throws {
         let store = try await SharedMediaCaptureArtifactWriterTests.Store(), owner = try await store.open()

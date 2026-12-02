@@ -4,6 +4,31 @@ import Foundation
 import Testing
 
 struct LegacyMediaFileRetirementTests {
+    @Test func producerReceiptReadsThroughSearchOnlyAncestorAndRejectsReplacement() async throws {
+        let h = try Fixture()
+        defer { _ = chmod(h.root.path, 0o700); h.remove() }
+        let path = h.documents.appendingPathComponent("recording.mp4"), bytes = Data(repeating: 7, count: 32)
+        try bytes.write(to: path)
+        #expect(chmod(h.root.path, 0o111) == 0)
+        let io = h.io(), receipt = try #require(await io.retirementForDisposableFile(at: path.path))
+        #expect(await io.readRetainedOriginal(receipt, maximumBytes: 32) == bytes)
+        #expect(try Data(contentsOf: path) == bytes)
+        try bytes.write(to: path, options: .atomic)
+        #expect(await io.readRetainedOriginal(receipt, maximumBytes: 32) == nil)
+        #expect(await io.retireDisposableFiles([receipt]) == false)
+        #expect(try Data(contentsOf: path) == bytes)
+    }
+
+    @Test func directoryAdmissionRejectsApplicationSymlinks() throws {
+        let h = try Fixture(); defer { h.remove() }
+        let child = h.documents.appendingPathComponent("child")
+        try FileManager.default.createDirectory(at: child, withIntermediateDirectories: false)
+        let link = h.root.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: h.documents)
+        #expect(LegacyMediaDirectory(link) == nil)
+        #expect(LegacyMediaDirectory(link.appendingPathComponent("child")) == nil)
+    }
+
     private struct Fixture {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         var documents: URL { root.appendingPathComponent("documents") }

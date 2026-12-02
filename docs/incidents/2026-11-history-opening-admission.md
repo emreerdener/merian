@@ -647,3 +647,39 @@ transport security, versioning and migration guardrails passed. Independent
 review found no safety or actor-isolation blocker. The native slot is released;
 phone confirmation and a new archive remain unexecuted. No user data, hosted
 state or automatic prompt settings changed.
+
+## Video custody and empty recovery toolbar — December 1, 2026
+
+The supplied clean `855758d6f` runtime opened the current V74 store without the
+earlier startup media-opening failure. Its video callback reported AVFoundation
+`-11810` at the configured five-second limit with successfully-finished true,
+then emitted video completion. That is evidence of recording completion, not
+successful retention or preview preparation. The screenshot shows an empty
+active toolbar and a black preview; the log does not establish the black
+preview's cause or the exact post-recording filesystem failure.
+
+Source tracing found another root-to-leaf directory walk in the legacy
+exact-file receipt owner used by temporary video leases, original reads and
+preview outputs. It is replaced with the shared strict directory opener while
+preserving root identity, direct-child, single-link and replacement checks. The
+candidate adds a search-only ancestor regression with replacement preservation,
+application-symlink refusal and a real synthetic video journey through original
+custody, companion extraction, durable retention and preview.
+
+Retained retry material previously activated an empty toolbar with Identify. The
+successor displays an explicit media-recovery state and Try again; this recovers
+existing sources and preview only, without submitting or recapturing. Fixed
+local diagnostics distinguish initial video staging, presentation and
+retained-draft retry. Notes-only drafts remain ordinary editing. Two managed
+simulator runs passed all 91 tests (124 expanded cases), with zero failures or
+skips. Coverage includes real video/companion retention and preview,
+failed-admission VM retry, repeat-tap/account guards, exact-file replacement and
+symlink refusal, cold draft recovery, file copying, producer cleanup and video
+processing. Project membership, event routing, privacy, transport security,
+versioning, migration guardrails and the complete portable iOS tooling gate
+passed. Independent review found no safety blocker. The source-size preflight
+now explicitly covers the legacy file owner under the unchanged global ceiling.
+
+Successful authenticated VM retry, phone recording, black-preview recovery and a
+new archive remain unexecuted. The native slot is released. User media and
+automatic prompts are unchanged.

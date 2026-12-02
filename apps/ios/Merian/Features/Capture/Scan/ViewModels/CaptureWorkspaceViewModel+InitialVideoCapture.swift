@@ -14,6 +14,7 @@ extension CaptureWorkspaceViewModel {
         videoRecordingProgress = 0
         let task = Task { @MainActor [self] in
             var succeeded = false
+            var failureStage = SharedMediaOpeningDiagnostics.Stage.initialVideoStage
             defer {
                 initialDraftMutationTask = nil
                 finishVideoCaptureUI(for: generation, resetProgress: true)
@@ -60,9 +61,11 @@ extension CaptureWorkspaceViewModel {
                     try await persistInitialDraftNotes(session)
                     return session
                 }
+                failureStage = .initialVideoPresentation
                 try await refreshInitialDraftPresentation(session, generation: draftGeneration)
                 succeeded = true
             } catch {
+                SharedMediaOpeningDiagnostics.failure(error, at: failureStage)
                 guard isDraftAccountCurrent, draftSession.generation == draftGeneration else { return }
                 offlineToastMessage = .error("The video couldn’t finish staging. Retained media is kept for recovery.")
             }
