@@ -119,8 +119,10 @@ of that coverage.
    every component of the resulting physical spelling without requiring
    independent read opens of system ancestors outside the container grant. Do
    not fall back to leaf-only `O_NOFOLLOW` or resolve arbitrary symlinks to
-   admit a rejected path. Child creation remains descriptor-relative and
-   no-follow. Recheck parent/control ownership before and after construction and
+   admit a rejected path. Native Inbox initial opening and named-root
+   revalidation share this opener, including after held-descriptor transfer.
+   Child creation remains descriptor-relative and no-follow. Recheck
+   parent/control ownership before and after construction and
    archive/replacement. Legitimate SQLite/WAL/SHM evolution is allowed; this is
    cooperative writer exclusion, not an adversarial filesystem or private
    framework-drain guarantee.

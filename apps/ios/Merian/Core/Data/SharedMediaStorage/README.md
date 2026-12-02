@@ -1,3 +1,13 @@
+## December 1 — Inbox owner directory admission
+
+`SharedMediaInboxFiles` now uses `SharedMediaStorageFileOwner.openDirectory` for
+both initial opening and named-root revalidation, including after native
+descriptor transfer. This applies the same verified system `/var` expansion and
+whole-path no-follow open without requiring read access to each ancestor.
+Binding markers, descriptor identities, namespace membership and locks remain
+unchanged. The legacy import fence and non-native PhotoPreparation walker remain
+separate paths; this change does not qualify them on a physical device.
+
 ## November 30 — joined scene suspension
 
 Native opening failures seal the retained drain and return before joining
@@ -20,7 +30,7 @@ It is shared by store-fence acquisition/revalidation and existing native owners;
 descriptor-relative child creation, inode checks and locks are unchanged. See
 the
 [startup contract](../../../../../../docs/backend-and-data/08-startup-store-recovery.md).
-Separate legacy inbox/retirement directory walkers are outside this incident
+Separate legacy import/retirement directory walkers are outside this incident
 change; this does not claim to qualify those paths on a physical device.
 
 ## Current Capture ownership — November 21, 2026

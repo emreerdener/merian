@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 @testable import Merian
 import SwiftData
@@ -65,6 +66,28 @@ struct SharedMediaNativeControlParentTests {
         #expect(try Data(contentsOf: h.receiptURL) == bytes)
         reopened.invalidate()
         #expect(throws: (any Error).self) { _ = try h.discover(ownerID: UUID()) }
+    }
+
+    @Test func nativeOwnerInitializesAndReopensThroughSearchOnlyAncestor() async throws {
+        let h = try Fixture(), discovery = try h.discover()
+        let id = discovery.inventoryID, receipt = try Data(contentsOf: h.receiptURL)
+        defer { _ = chmod(h.support.path, 0o700) }
+        #expect(chmod(h.support.path, 0o111) == 0)
+        let drain = SharedMediaNativeOriginalDrain()
+        let owner = try SharedMediaNativeOriginalOwner.appInitialization(account: h.account, drain: drain)
+        _ = try await owner.initializeApp(container: h.container, parent: discovery.parent,
+            inventoryID: id, discovery: discovery)
+        #expect(await drain.shutdown())
+        #expect(chmod(h.support.path, 0o700) == 0)
+        let reopened = try h.discover()
+        #expect(reopened.inventoryID == id)
+        #expect(reopened.existingProfile?.ownerID == h.ownerID)
+        #expect(chmod(h.support.path, 0o111) == 0)
+        let nextDrain = SharedMediaNativeOriginalDrain()
+        let next = try SharedMediaNativeOriginalOwner.app(account: h.account, drain: nextDrain, discovery: reopened)
+        _ = try await next.openApp(container: h.container, discovery: reopened)
+        #expect(await nextDrain.shutdown())
+        #expect(try Data(contentsOf: h.receiptURL) == receipt)
     }
 
     @Test(arguments: [SharedMediaNativeBootstrapBoundary.afterIntent, .beforeSave, .afterSave])

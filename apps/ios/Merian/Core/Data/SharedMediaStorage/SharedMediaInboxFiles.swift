@@ -28,7 +28,7 @@ final class SharedMediaInboxFiles: @unchecked Sendable {
                 identity = Self.directoryIdentity(r) + "/" + Self.directoryIdentity(n)
                 try check(); return
             }
-            rootFD = try Self.openDirectory(root)
+            rootFD = try SharedMediaStorageFileOwner.openDirectory(root)
             guard flock(rootFD, LOCK_EX | LOCK_NB) == 0 else { throw SharedMediaStorageFailure.busy }
             if binding.initializing { try names(rootFD, maximum: 0) }
             try checkBinding(initializing: binding.initializing)
@@ -53,7 +53,7 @@ final class SharedMediaInboxFiles: @unchecked Sendable {
 
     func check() throws {
         try checkBinding(initializing: false)
-        let named = try Self.openDirectory(root)
+        let named = try SharedMediaStorageFileOwner.openDirectory(root)
         defer { Darwin.close(named) }
         var r = stat(), n = stat(), rn = stat(), nn = stat()
         guard fstat(rootFD, &r) == 0, fstat(named, &rn) == 0, fstat(namespaceFD, &n) == 0,
@@ -288,17 +288,6 @@ final class SharedMediaInboxFiles: @unchecked Sendable {
                   binding.bytes.withUnsafeBytes({ fsetxattr(rootFD, Self.marker, $0.baseAddress, binding.bytes.count, 0, XATTR_CREATE) }) == 0,
                   fsync(rootFD) == 0 else { throw SharedMediaStorageFailure.conflict }
         }
-    }
-    private static func openDirectory(_ url: URL) throws -> Int32 {
-        guard url.isFileURL, url.path.hasPrefix("/") else { throw SharedMediaStorageFailure.invalid }
-        var fd = Darwin.open("/", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { throw SharedMediaStorageFailure.unavailable }
-        for component in url.standardizedFileURL.pathComponents.dropFirst() {
-            let next = openat(fd, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-            Darwin.close(fd)
-            guard next >= 0 else { throw SharedMediaStorageFailure.unavailable }; fd = next
-        }
-        return fd
     }
     private static func directoryIdentity(_ value: stat) -> String { "\(value.st_dev):\(value.st_ino)" }
     private static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }

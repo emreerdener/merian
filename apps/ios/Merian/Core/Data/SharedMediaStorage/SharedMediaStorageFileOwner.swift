@@ -230,29 +230,42 @@ final class SharedMediaStorageFileOwner {
 
     private static func identity(_ value: stat) -> String { "\(value.st_dev):\(value.st_ino)" }
 
-    static func openDirectory(_ url: URL, measurement: SharedMediaNativeInspectionMeasurement? = nil) throws -> Int32 {
+    nonisolated static func openDirectory(_ url: URL) throws -> Int32 {
+        try validateDirectoryURL(url)
+        return try openValidatedDirectory(url)
+    }
+
+    static func openDirectory(_ url: URL, measurement: SharedMediaNativeInspectionMeasurement?) throws -> Int32 {
         let measurement = measurement ?? SharedMediaNativeInspectionMeasurement()
         try measurement.measure(.directoryLexicalValidation) {
-            guard url.isFileURL, url.path.hasPrefix("/") else { throw SharedMediaStorageFailure.invalid }
-            let components = url.pathComponents
-            guard !components.contains("..") else { throw SharedMediaStorageFailure.invalid }
+            try validateDirectoryURL(url)
         }
         return try measurement.measure(.directoryDescriptorWalk) {
-            // The sandbox grants access to the container, not read access to
-            // every system ancestor. Let the kernel resolve the full path while
-            // still refusing symlinks at ANY component of the physical spelling.
-            let path = try directoryOpenPath(url.path)
-            let fd = Darwin.open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
-            guard fd >= 0 else {
-                let code = errno
-                SharedMediaOpeningDiagnostics.filesystemFailure(.directoryOpen, code: code)
-                throw SharedMediaStorageFailure.unavailable
-            }
-            return fd
+            try openValidatedDirectory(url)
         }
     }
 
-    private static func directoryOpenPath(_ path: String) throws -> String {
+    nonisolated private static func validateDirectoryURL(_ url: URL) throws {
+        guard url.isFileURL, url.path.hasPrefix("/"), !url.pathComponents.contains("..") else {
+            throw SharedMediaStorageFailure.invalid
+        }
+    }
+
+    nonisolated private static func openValidatedDirectory(_ url: URL) throws -> Int32 {
+        // The sandbox grants access to the container, not read access to
+        // every system ancestor. Let the kernel resolve the full path while
+        // still refusing symlinks at ANY component of the physical spelling.
+        let path = try directoryOpenPath(url.path)
+        let fd = Darwin.open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard fd >= 0 else {
+            let code = errno
+            SharedMediaOpeningDiagnostics.filesystemFailure(.directoryOpen, code: code)
+            throw SharedMediaStorageFailure.unavailable
+        }
+        return fd
+    }
+
+    nonisolated private static func directoryOpenPath(_ path: String) throws -> String {
         guard path == "/var" || path.hasPrefix("/var/") else { return path }
         var bytes = [CChar](repeating: 0, count: 32)
         let count = readlink("/var", &bytes, bytes.count)
@@ -264,7 +277,7 @@ final class SharedMediaStorageFileOwner {
     /// Foundation may remove /private after resolving a URL. Expand only the
     /// verified platform alias; never resolve a caller-controlled path component.
     /// Keep this as a String: URL standardization could reintroduce /var.
-    static func directoryPathResolvingSystemVarAlias(_ path: String, aliasTarget: String?) throws -> String {
+    nonisolated static func directoryPathResolvingSystemVarAlias(_ path: String, aliasTarget: String?) throws -> String {
         guard path == "/var" || path.hasPrefix("/var/") else { return path }
         guard aliasTarget == "private/var" || aliasTarget == "/private/var" else {
             throw SharedMediaStorageFailure.unavailable

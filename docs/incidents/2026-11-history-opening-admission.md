@@ -606,3 +606,44 @@ review found no security or correctness blocker. The native slot is released. No
 physical-device installation, hosted mutation or TestFlight action occurred;
 confirmation on the affected phone remains open. Automatic prompts remain
 paused.
+
+## Inbox owner opening after discovery — December 1, 2026
+
+The next supplied log identifies clean source `0785b4b59`, selects the current
+V74 store and reports `nativeOwnerOpen/storageUnavailable` followed by
+`retainedDraftRestore/storageUnavailable`. The earlier directory errno and
+`nativeDiscovery` failure are absent. The unchanged banner therefore does not
+identify the same failed stage or establish lost media.
+
+The native repository transfers held Inbox descriptors, but its immediate
+`SharedMediaInboxFiles.check()` still reopened the named root through a private
+root-to-leaf walker. This bypassed the shared system-alias repair and required
+read access to every ancestor. A synthetic filesystem reproduction refused the
+system `/var` component with the old walk and opened the same inode with the
+shared flags and verified physical spelling; app symlinks remained refused and
+synthetic saved bytes unchanged. The new native regression independently failed
+with `storageUnavailable` after discovery when the synthetic ancestor allowed
+search but not reads. An earlier method-only selector ran zero tests and is
+retained as unqualified evidence; the containing suite executed the failure.
+
+The repair routes Inbox initial opening and named-root revalidation through the
+existing shared opener. It leaves marker, inode, namespace, locking, account and
+receipt checks intact and does not move, reset or delete data. The full native
+initialization/reopen regression retains the inventory and creation receipt.
+This identifies a reproduced source defect consistent with the new phone stage;
+the phone log does not expose its exact failing syscall. Device confirmation
+remains required.
+
+The direct delegation initially failed compilation because the shared owner was
+main-actor isolated while Inbox file work is not. The final implementation keeps
+the owner and inspection measurement on the main actor, sharing only stateless
+directory validation and syscall helpers through a nonisolated entry. The
+corrected managed simulator run passed 50 tests (76 expanded cases), with zero
+failures or skips, across native control-parent/admission, Inbox recovery and
+startup-fence suites. The previously failing initialization/reopen regression
+passed. All six candidate source/document bindings matched after execution.
+Generated membership, static preflight, resources, event routing, privacy,
+transport security, versioning and migration guardrails passed. Independent
+review found no safety or actor-isolation blocker. The native slot is released;
+phone confirmation and a new archive remain unexecuted. No user data, hosted
+state or automatic prompt settings changed.
