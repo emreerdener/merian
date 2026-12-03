@@ -15,9 +15,9 @@ final class SharedMediaNativeStorageRepository {
     private let binding: Data, nativeBinding: SharedMediaNativeBinding
     #if DEBUG
     private var debug: SharedMediaNativeDebugHooks?
-    private func measuredInspection<T>(_ part: SharedMediaNativeInspectionComponent, _ body: () throws -> T) rethrows -> T { if let trace = debug?.inspectionTrace { return try trace.measure(part, body) }; return try body() }
+    private func measuredInspection<T>(_ part: SharedMediaNativeInspectionComponent, _ body: () throws -> T) rethrows -> T { do { if let trace = debug?.inspectionTrace { return try trace.measure(part, body) }; return try body() } catch { SharedMediaOpeningDiagnostics.inspectionFailure(error, component: part); throw error } }
     #else
-    private func measuredInspection<T>(_ part: SharedMediaNativeInspectionComponent, _ body: () throws -> T) rethrows -> T { try body() }
+    private func measuredInspection<T>(_ part: SharedMediaNativeInspectionComponent, _ body: () throws -> T) rethrows -> T { do { return try body() } catch { SharedMediaOpeningDiagnostics.inspectionFailure(error, component: part); throw error } }
     #endif
     private let sources: [String: URL]
     #if DEBUG
@@ -34,7 +34,7 @@ final class SharedMediaNativeStorageRepository {
         openKind = originals ? .qualificationOriginal : .qualificationEmpty
         scopedIdentity = nil; scopedRoots = nil
         guard container.configurations.count == 1, let configuration = container.configurations.first,
-              !configuration.isStoredInMemoryOnly, !container.mainContext.hasChanges else { throw SharedMediaStorageFailure.invalid }
+              !configuration.isStoredInMemoryOnly, SharedMediaOpeningDiagnostics.cleanContext(container.mainContext.hasChanges, failure: .invalid) else { throw SharedMediaStorageFailure.invalid }
         try SharedMediaNativeEligibility.requireTopology(storeURL: configuration.url, authorityRoot: authorityRoot, photoRoot: photoRoot, inboxRoot: inboxRoot)
         self.originalWriterEpoch = originalWriterEpoch
         self.container = container; self.inventoryID = inventoryID; self.originals = originals; self.expectedOwnerID = expectedOwnerID
@@ -81,7 +81,7 @@ final class SharedMediaNativeStorageRepository {
     /// an audit snapshot is not a constructor, writer or cleanup capability.
     func snapshot() throws -> SharedMediaStorageSnapshot {
         guard openKind == .qualificationEmpty, !originals else { throw SharedMediaStorageFailure.closed }
-        guard !container.mainContext.hasChanges else { throw SharedMediaStorageFailure.conflict }
+        guard SharedMediaOpeningDiagnostics.cleanContext(container.mainContext.hasChanges) else { throw SharedMediaStorageFailure.conflict }
         try files.requireEmpty()
         try files.bindStore(binding, initializing: false)
         guard rootBinding == (try SharedMediaStorageLookup.binding(authority: files.identity, sources: sources)) else {
@@ -103,7 +103,7 @@ final class SharedMediaNativeStorageRepository {
                  grant: SharedMediaNativeScopedReadGrant) throws {
         try grant.validate()
         guard container.configurations.count == 1, let configuration = container.configurations.first,
-              !configuration.isStoredInMemoryOnly, !container.mainContext.hasChanges else { throw SharedMediaStorageFailure.conflict }
+              !configuration.isStoredInMemoryOnly, SharedMediaOpeningDiagnostics.cleanContext(container.mainContext.hasChanges) else { throw SharedMediaStorageFailure.conflict }
         try SharedMediaNativeScopedEligibility.requireRoots(authority: authorityRoot, photo: photoRoot, inbox: inboxRoot)
         openKind = .scopedInspection; scopedIdentity = grant.scope
         scopedRoots = .init(authority: authorityRoot, photo: photoRoot, inbox: inboxRoot)
@@ -142,7 +142,7 @@ final class SharedMediaNativeStorageRepository {
         try grant.validate()
         guard openKind == .scopedInspection, scopedIdentity == grant.scope,
               originalWriterEpoch == grant.writerEpoch, let roots = scopedRoots,
-              !container.mainContext.hasChanges else { throw SharedMediaStorageFailure.closed }
+              SharedMediaOpeningDiagnostics.cleanContext(container.mainContext.hasChanges, failure: .closed) else { throw SharedMediaStorageFailure.closed }
         try SharedMediaNativeScopedEligibility.requireRoots(authority: roots.authority, photo: roots.photo, inbox: roots.inbox)
         try files.check(); try files.bindStore(binding, initializing: false)
         try photos.checkIdentity(); try inbox.check()
@@ -206,7 +206,7 @@ final class SharedMediaNativeStorageRepository {
     func appInitializationSnapshot(grant: SharedMediaNativeAppGrant) throws -> SharedMediaStorageSnapshot {
         try grant.validate()
         guard openKind == .appInitialization, expectedOwnerID == grant.ownerID,
-              originalWriterEpoch == grant.writerEpoch, !container.mainContext.hasChanges else { throw SharedMediaStorageFailure.closed }
+              originalWriterEpoch == grant.writerEpoch, SharedMediaOpeningDiagnostics.cleanContext(container.mainContext.hasChanges, failure: .closed) else { throw SharedMediaStorageFailure.closed }
         try files.bindStore(binding, initializing: false); try photos.checkIdentity(); try inbox.check()
         return try SharedMediaNativeBootstrapDatabase.initialSnapshot(container, inventoryID: inventoryID,
             rootBinding: rootBinding, storeIdentity: storeIdentity, generation: generation)
@@ -358,7 +358,7 @@ final class SharedMediaNativeStorageRepository {
     private func requireAppIdentity(profile: SharedMediaNativeAppProfile, epoch: UUID, databaseReadOnly: Bool = false) throws {
         guard openKind == .appDispatch, expectedOwnerID == profile.ownerID,
               originalWriterEpoch == epoch, let roots = scopedRoots,
-              !container.mainContext.hasChanges else { throw SharedMediaStorageFailure.closed }
+              SharedMediaOpeningDiagnostics.cleanContext(container.mainContext.hasChanges, failure: .closed) else { throw SharedMediaStorageFailure.closed }
         if databaseReadOnly { try files.checkAuditReadIdentity(); return }
         try measuredInspection(.roots) { try SharedMediaNativeScopedEligibility.requireRoots(authority: roots.authority, photo: roots.photo, inbox: roots.inbox) }
         try measuredInspection(.storeBinding) { try files.bindStore(binding, initializing: false) }; try measuredInspection(.photoIdentity) { try photos.checkIdentity() }; try measuredInspection(.inboxIdentity) { try inbox.check() }
@@ -602,7 +602,7 @@ final class SharedMediaNativeStorageRepository {
     }
 
     private func originalHeader(audit: Bool) throws -> SharedMediaStorageSnapshot {
-        guard openKind == .qualificationOriginal, originals, !container.mainContext.hasChanges else { throw SharedMediaStorageFailure.conflict }
+        guard openKind == .qualificationOriginal, originals, SharedMediaOpeningDiagnostics.cleanContext(container.mainContext.hasChanges) else { throw SharedMediaStorageFailure.conflict }
         try files.requireEmpty(); try files.bindStore(binding, initializing: false); try photos.checkIdentity()
         guard rootBinding == (try SharedMediaStorageLookup.binding(authority: files.identity, sources: sources)) else { throw SharedMediaStorageFailure.conflict }
         try inbox.validateInventory([])
@@ -685,7 +685,7 @@ final class SharedMediaNativeBootstrapAuthority {
     }
     func validate() throws {
         if let grant { try grant.validate() } else if let existingGrant { try existingGrant.validate() } else { throw SharedMediaStorageFailure.closed }
-        guard !container.mainContext.hasChanges else { throw SharedMediaStorageFailure.conflict }
+        guard SharedMediaOpeningDiagnostics.cleanContext(container.mainContext.hasChanges) else { throw SharedMediaStorageFailure.conflict }
     }
     func boundary(_ value: SharedMediaNativeBootstrapBoundary) throws {
         try validate()

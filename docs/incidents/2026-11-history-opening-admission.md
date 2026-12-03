@@ -749,3 +749,54 @@ CI-tooling checks were reused. Independent source review found no blocker and
 retained the integration limitation above. The full test target compiled; the
 complete runtime suite and phone journey were not rerun. No phone, provider,
 hosted or automation operation occurred.
+
+## Capture reopening refused — December 2, 2026
+
+The user reports clean `676690803` immediately showing the restoration warning
+on launch, followed by failed library import and camera capture. The supplied
+log selects the existing V74 store and records `nativeOwnerOpen/storageConflict`
+before later `accountChanged` and `storageClosed` refusals. That outer stage
+includes both owner opening and capture-root recovery. It does not identify a
+damaged record, prove an account transition or establish a provider failure.
+Xcode's run had finished when inspected; no live throw stack was available.
+
+Read-only tracing found that generic legacy queue writers are denied access to
+the native capture queue. Existing cold-open coverage includes multiple accepted
+captures and an unbound retained source. No valid-record producer/validator
+mismatch has been established. A dirty shared main context can independently
+cause the same conflict; it remains a competing explanation rather than a proven
+phone cause.
+
+The investigation candidate adds fixed opening checkpoints and inspection
+components while preserving error identity and every admission guard. It adds
+synthetic cases for an unsaved unrelated context edit during owner admission and
+for an accepted observation alongside retained photo and interrupted video
+journals. These are bounded storage investigations, not camera, video-decoding,
+normal-auth or provider qualification. No phone data was read into fixtures,
+changed or reset; automatic prompts remain paused. Runtime recovery remains an
+open exit criterion.
+
+The first diagnostic simulator run compiled the unit target and executed 24
+selected test methods: 23 passed and the new mixed-draft test failed. That test
+incorrectly compared a stale in-memory acceptance snapshot and tried to read the
+interrupted video before acknowledging its saved original. Its cold-store resume
+had already succeeded. The corrected test uses the durable accepted receipt,
+verifies unchanged journals after reopening, then exercises the existing audited
+pending-to-ready recovery before reading the video. The first failed result
+remains retained; it is not passing validation or a reproduction of the phone's
+opening conflict.
+
+The second run passed the dirty-context and cancellation/admission checks. The
+mixed-draft case then reached its final readiness assertion: a source read
+intentionally leaves the owner requiring capture-root requalification. The final
+test now asserts that state, invokes the same explicit resume used by the live
+coordinator, and requires readiness afterward. This corrected case passed in the
+third run. Both earlier failed results remain retained. Production diagnostics
+were unchanged between the second and third runs.
+
+Project membership/preflight, event-routing, privacy, transport, versioning,
+migration and changed-Markdown checks passed. Existing unchanged CI-tooling
+evidence was reused. Independent review found no diagnostic privacy or guard
+regression. The complete runtime suite, Release archive, physical-camera flow
+and affected phone were not rerun. No phone installation or data recovery is
+claimed; the native verification slot is released.

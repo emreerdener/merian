@@ -24,14 +24,16 @@ enum SharedMediaNativeAppOpeningOperations {
         } else {
             guard !initializationOnly else { throw SharedMediaStorageFailure.closed }
             // The owner selects this branch only for an existing profile.
-            let profile = try SharedMediaNativeAppEligibility.identity(container: container,
-                inventoryID: inventoryID, ownerID: ownerID)
+            let profile = try SharedMediaOpeningDiagnostics.observe(.nativeIdentity) {
+                try SharedMediaNativeAppEligibility.identity(container: container, inventoryID: inventoryID, ownerID: ownerID)
+            }
             grant = dispatch(profile)
             #if DEBUG
             grant.debug.inspectionTrace?.enter(.repository)
             #endif
-            candidate = try .openApp(container: container, parent: parent, inventoryID: inventoryID,
-                grant: grant, discovery: discovery)
+            candidate = try SharedMediaOpeningDiagnostics.observe(.nativeRepository) {
+                try .openApp(container: container, parent: parent, inventoryID: inventoryID, grant: grant, discovery: discovery)
+            }
             retain(candidate)
         }
         if candidate.captureRootNeedsRecovery {
@@ -41,7 +43,7 @@ enum SharedMediaNativeAppOpeningOperations {
         #if DEBUG
         grant.debug.inspectionTrace?.enter(.inspect)
         #endif
-        let snapshot = try await candidate.inspectApp(grant: grant)
+        let snapshot = try await SharedMediaOpeningDiagnostics.observeAsync(.nativeInspection) { try await candidate.inspectApp(grant: grant) }
         try grant.validate()
         return .dispatch(snapshot)
     }

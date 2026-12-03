@@ -68,7 +68,7 @@ enum SharedMediaCaptureDispatchQualification {
 @MainActor
 enum SharedMediaCaptureQueueIdentity {
     static func require(_ submission: SharedMediaCaptureSubmission, in context: ModelContext) throws {
-        guard !context.hasChanges, !context.container.mainContext.hasChanges else { throw SharedMediaStorageFailure.closed }
+        guard !context.hasChanges, SharedMediaOpeningDiagnostics.cleanContext(context.container.mainContext.hasChanges, failure: .closed) else { throw SharedMediaStorageFailure.closed }
         let lower = submission.scanID.uuidString.lowercased(), upper = submission.scanID.uuidString
         let plan = try submission.plan()
         let expectedBytes = try plan.uploads.reduce(Int64(0)) { try SharedMediaStoragePolicy.add($0, Int64($1.artifact.byteCount)) }
@@ -102,7 +102,7 @@ enum SharedMediaCaptureQueueIdentity {
     }
 
     static func requireAbsent(_ submission: SharedMediaCaptureSubmission, in context: ModelContext) throws {
-        guard !context.hasChanges, !context.container.mainContext.hasChanges else { throw SharedMediaStorageFailure.closed }
+        guard !context.hasChanges, SharedMediaOpeningDiagnostics.cleanContext(context.container.mainContext.hasChanges, failure: .closed) else { throw SharedMediaStorageFailure.closed }
         let lower = submission.scanID.uuidString.lowercased(), upper = submission.scanID.uuidString
         let job = submission.jobID, upperJob = OfflineQueueManager.scanIngestionJobId(scanId: upper)
         try absent(context, FetchDescriptor<OfflineQueuedScan>(predicate: #Predicate { $0.id == lower || $0.id == upper }))

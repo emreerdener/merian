@@ -8,6 +8,55 @@ import Testing
 struct CaptureInitialDraftRecoveryTests {
     typealias Store = SharedMediaCaptureArtifactWriterTests.Store
 
+    @Test(.timeLimit(.minutes(2))) func acceptedObservationAndInterruptedPhotoVideoJournalsSurviveColdOpen() async throws {
+        let store = try await Store(), owner = try await store.open()
+        func session() -> CaptureInitialDraftSession {
+            .init(identity: .init(ownerID: store.base.ownerID, scanID: UUID(), generation: UUID()), requireCurrent: {}, resolveOwner: { owner })
+        }
+        let accepted = session(), photo = session(), video = session()
+        let audio = try await accepted.retain(itemID: UUID(), bytes: store.bytes, role: .sourceAudio,
+            contentType: "audio/wav", context: .init(origin: .microphone, cameraVerticalCenter: nil))
+        let plan = try await accepted.prepare(items: [.audio(audio)])
+        _ = try await accepted.accept(context: SharedMediaCaptureSubmissionContextTests.context(plan))
+        let acceptedJournal = try #require(try await owner.readAppCaptureDraftJournal(scanID: plan.scanID, generation: plan.generation))
+        #expect(acceptedJournal.value.phase == .accepted)
+        let photoBytes = PhotoPreparationTestHarness.image()
+        let photoInput = try await photo.retain(itemID: UUID(), bytes: photoBytes, role: .sourceImage,
+            contentType: "image/jpeg", context: .init(origin: .imported, cameraVerticalCenter: nil),
+            review: .photo(.init(format: .stillImage, isPro: false, cropDisplaySize: nil,
+                quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0)))
+        try owner.configureCaptureArtifactWritingForTesting { if $0 == .afterReadySave { throw SharedMediaStorageFailure.unavailable } }
+        await #expect(throws: (any Error).self) {
+            _ = try await video.retain(itemID: UUID(), bytes: store.bytes, role: .sourceVideo,
+                contentType: "video/mp4", context: .init(origin: .camera, cameraVerticalCenter: 0.5),
+                review: .video(.init(duration: 2, isPro: true, composingCenter: 0.5,
+                    scale: 1, offsetX: 0, offsetY: 0, displaySize: nil, quarterTurns: 0)))
+        }
+        let journals = [acceptedJournal, try #require(photo.journal), try #require(video.journal)]
+        let videoInput = try #require(video.sources.first?.input)
+        try owner.configureCaptureArtifactWritingForTesting()
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+        let cold = try await store.open()
+        try await cold.resumeAppCaptureRoot()
+        for saved in journals {
+            #expect(try await cold.readAppCaptureDraftJournal(scanID: saved.value.scanID, generation: saved.value.generation) == saved)
+        }
+        #expect(try await cold.readAppCaptureSource(photoInput) == photoBytes)
+        let pendingVideo = try #require(try await cold.readAppCaptureDraftJournal(scanID: videoInput.scanID, generation: videoInput.submissionGeneration))
+        #expect(pendingVideo.value.sources.first?.state == .pending)
+        let restoredVideo = try await CaptureInitialDraftSession.reopen(pendingVideo, requireCurrent: {}, resolveOwner: { cold })
+        #expect(restoredVideo.journal?.value.revision == pendingVideo.value.revision + 1)
+        #expect(restoredVideo.journal?.value.sources.first?.state == .ready)
+        #expect(try await restoredVideo.read(videoInput) == store.bytes)
+        #expect(try ModelContext(store.container).fetchCount(FetchDescriptor<OfflineQueuedScan>()) == 1)
+        // Root workflows intentionally require fresh qualification before a
+        // subsequent feature admission can publish readiness again.
+        #expect(cold.requiresCaptureRecovery)
+        try await cold.resumeAppCaptureRoot()
+        #expect(cold.isReadyForCaptureDraft)
+        #expect(await cold.invalidateAndAwaitForAccountTransition())
+    }
+
     @Test(arguments: SharedMediaCaptureDraftJournalBoundary.allCases)
     func recoveryPromotionSurvivesLostAcknowledgement(_ fault: SharedMediaCaptureDraftJournalBoundary) async throws {
         let store = try await Store(), owner = try await store.open()

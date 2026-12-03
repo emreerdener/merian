@@ -82,7 +82,7 @@ enum SharedMediaNativeAppEligibility {
 
     static func storeIdentity(container: ModelContainer) throws -> String {
         guard container.configurations.count == 1, let configuration = container.configurations.first,
-              !configuration.isStoredInMemoryOnly, !container.mainContext.hasChanges else { throw SharedMediaStorageFailure.conflict }
+              !configuration.isStoredInMemoryOnly, SharedMediaOpeningDiagnostics.cleanContext(container.mainContext.hasChanges) else { throw SharedMediaStorageFailure.conflict }
         return try SharedMediaNativeEligibility.storeIdentity(at: configuration.url)
     }
 

@@ -19,7 +19,7 @@ enum SharedMediaNativeBootstrapDatabase {
     }
 
     static func requireUnassociated(_ container: ModelContainer) throws {
-        guard !container.mainContext.hasChanges else { throw SharedMediaStorageFailure.conflict }
+        guard SharedMediaOpeningDiagnostics.cleanContext(container.mainContext.hasChanges) else { throw SharedMediaStorageFailure.conflict }
         let context = ModelContext(container); context.autosaveEnabled = false
         for type in CurrentSchema.models where SharedMediaStorageLookup.ledgerTypes.contains(ObjectIdentifier(type))
             || SharedMediaStorageLookup.inboxTypes.contains(ObjectIdentifier(type)) {
@@ -31,7 +31,7 @@ enum SharedMediaNativeBootstrapDatabase {
     /// the existing bootstrap/open path under the transferred descriptor locks.
     static func discoveryProfile(_ container: ModelContainer, inventoryID: UUID, ownerID: UUID,
                                  storeIdentity: String) throws -> SharedMediaNativeAppProfile? {
-        guard !container.mainContext.hasChanges else { throw SharedMediaStorageFailure.conflict }
+        guard SharedMediaOpeningDiagnostics.cleanContext(container.mainContext.hasChanges) else { throw SharedMediaStorageFailure.conflict }
         let context = ModelContext(container); context.autosaveEnabled = false
         var query = FetchDescriptor<SharedMediaInventoryRecord>(); query.fetchLimit = 2
         let rows = try context.fetch(query)
@@ -45,7 +45,7 @@ enum SharedMediaNativeBootstrapDatabase {
 
     static func validate(_ container: ModelContainer, inventoryID: UUID, ownerID: UUID, storeIdentity: String,
                          existingProfile: SharedMediaNativeAppProfile?, expectedProfile: SharedMediaNativeAppProfile?) throws {
-        guard !container.mainContext.hasChanges else { throw SharedMediaStorageFailure.conflict }
+        guard SharedMediaOpeningDiagnostics.cleanContext(container.mainContext.hasChanges) else { throw SharedMediaStorageFailure.conflict }
         let context = ModelContext(container); context.autosaveEnabled = false
         if let existingProfile {
             let id = inventoryID

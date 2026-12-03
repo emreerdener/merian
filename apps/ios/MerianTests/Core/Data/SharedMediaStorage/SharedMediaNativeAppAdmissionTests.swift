@@ -202,6 +202,36 @@ struct SharedMediaNativeAppAdmissionTests {
         #expect(h.begins == h.finishes)
     }
 
+    @Test func dirtyMainContextRefusalDoesNotAlterSavedProfileAndCleanColdOpenSucceeds() async throws {
+        let h = try Fixture()
+        _ = try await h.open()
+        try #require(await h.shutdown())
+        let before = try ModelContext(h.container).fetch(FetchDescriptor<SharedMediaInventoryRecord>()).map(\.rootIdentity)
+        let next = AppDIContainer.preview
+        try next.nativeMediaLifecycle.configureNativeMediaForTesting(container: h.container, admission: h.admission)
+        let main = h.container.mainContext
+        main.autosaveEnabled = false
+        // Introduce unrelated unsaved work after discovery, before the opening
+        // task runs. No durable media row or root is damaged.
+        await #expect(throws: SharedMediaStorageFailure.conflict) {
+            _ = try await next.nativeMediaLifecycle.nativeMediaOwnerForTesting(account: h.account(), support: h.support,
+                install: { _ in }, configure: { _ in
+                    main.insert(OfflineJobRecord(id: "synthetic-unrelated-job", kind: .scanIngestion))
+                })
+        }
+        #expect(main.hasChanges)
+        #expect(try ModelContext(h.container).fetchCount(FetchDescriptor<OfflineJobRecord>()) == 0)
+        #expect(try ModelContext(h.container).fetch(FetchDescriptor<SharedMediaInventoryRecord>()).map(\.rootIdentity) == before)
+        main.rollback() // Only the synthetic fixture's deliberately unsaved write.
+        try #require(await next.nativeMediaLifecycle.nativeMediaLifetime?.shutdown() == true)
+        let clean = AppDIContainer.preview
+        try clean.nativeMediaLifecycle.configureNativeMediaForTesting(container: h.container, admission: h.admission)
+        let reopened = try await clean.nativeMediaLifecycle.nativeMediaOwnerForTesting(account: h.account(), support: h.support, install: { _ in })
+        #expect(reopened.isReadyForAppDispatch)
+        try #require(await clean.nativeMediaLifecycle.nativeMediaLifetime?.shutdown() == true)
+        #expect(try ModelContext(h.container).fetch(FetchDescriptor<SharedMediaInventoryRecord>()).map(\.rootIdentity) == before)
+    }
+
     @Test(.timeLimit(.minutes(1))) func failedSettlementRetainsOwnerAndFenceUntilExplicitSuccessfulShutdown() async throws {
         let h = try Fixture(), owner = try await h.open()
         let request = try await owner.prepareAppOriginal(packageID: UUID(), draftGeneration: UUID(), ordinal: 0, kind: .picker)

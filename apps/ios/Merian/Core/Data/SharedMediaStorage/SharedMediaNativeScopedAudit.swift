@@ -543,7 +543,7 @@ struct SharedMediaNativeScopedAudit {
         let context = ModelContext(container); context.autosaveEnabled = false; return context
     }
     private func header(_ context: ModelContext, projectionMemo: ProjectionMemo? = nil) throws -> SharedMediaInventoryRecord {
-        guard !container.mainContext.hasChanges else { throw SharedMediaStorageFailure.conflict }
+        guard SharedMediaOpeningDiagnostics.cleanContext(container.mainContext.hasChanges) else { throw SharedMediaStorageFailure.conflict }
         try ordinary?.requireCurrent(context)
         let row = try format.header(context: context, scope: scope)
         // Bounded pending slots at every boundary; all raw slots receive a

@@ -19,10 +19,15 @@ struct SharedMediaNativeInspectionMeasurement {
         #endif
     }
     func measure<T>(_ component: SharedMediaNativeInspectionComponent, _ body: () throws -> T) rethrows -> T {
-        #if DEBUG
-        if let trace { return try trace.measure(component, body) }
-        #endif
-        return try body()
+        do {
+            #if DEBUG
+            if let trace { return try trace.measure(component, body) }
+            #endif
+            return try body()
+        } catch {
+            SharedMediaOpeningDiagnostics.inspectionFailure(error, component: component)
+            throw error
+        }
     }
 }
 

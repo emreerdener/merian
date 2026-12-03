@@ -8,6 +8,7 @@ enum SharedMediaOpeningDiagnostics {
         case nativeOwnerOpen, retainedDraftRestore, initialPhotoStage
         case initialVideoStage, initialVideoPresentation, retainedDraftRetry
         case startupContainerUnavailable, startupAdmissionUnavailable, startupConfiguration, captureExecutionOpen
+        case nativeIdentity, nativeRepository, nativeInspection, captureRootResume, mainContextClean
     }
 
     enum CaptureStage: String {
@@ -89,5 +90,27 @@ enum SharedMediaOpeningDiagnostics {
             failure(error, at: stage)
             throw error
         }
+    }
+
+    @MainActor
+    static func observeAsync<Value>(_ stage: Stage, operation: () async throws -> Value) async rethrows -> Value {
+        do { return try await operation() } catch {
+            failure(error, at: stage)
+            throw error
+        }
+    }
+
+    static func inspectionFailure(_ error: Error, component: SharedMediaNativeInspectionComponent) {
+        let category = category(error)
+        MerianLog.data.error("media-inspection component=\(component.rawValue, privacy: .public) category=\(category, privacy: .public)")
+    }
+
+    /// Observe an existing guard in place, preserving short-circuit order and
+    /// its refusal category. Never save or roll back the caller's context.
+    static func cleanContext(_ hasChanges: Bool, failure: SharedMediaStorageFailure = .conflict) -> Bool {
+        if hasChanges {
+            Self.failure(failure, at: .mainContextClean)
+        }
+        return !hasChanges
     }
 }

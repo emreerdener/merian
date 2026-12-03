@@ -215,7 +215,7 @@ final class SharedMediaNativeOriginalOwner {
     /// Capture readiness never authorizes ordinary or native-photo mutations.
     func resumeAppCaptureRoot() async throws {
         try await withCaptureRootDispatch { [self] storage, grant in
-            let result = try await storage.resumeAppCaptureRoot(grant: grant)
+            let result = try await SharedMediaOpeningDiagnostics.observeAsync(.captureRootResume) { try await storage.resumeAppCaptureRoot(grant: grant) }
             try grant.validate()
             try publishCaptureQualification(result)
         }

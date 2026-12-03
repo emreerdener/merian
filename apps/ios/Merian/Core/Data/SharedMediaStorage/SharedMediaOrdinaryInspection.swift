@@ -114,7 +114,7 @@ final class SharedMediaOrdinaryInspection {
     func requireCurrent(_ context: ModelContext) throws {
         try Task.checkCancellation()
         guard active, ObjectIdentifier(context.container) == containerID, !context.hasChanges,
-              !context.container.mainContext.hasChanges else { throw SharedMediaStorageFailure.closed }
+              SharedMediaOpeningDiagnostics.cleanContext(context.container.mainContext.hasChanges, failure: .closed) else { throw SharedMediaStorageFailure.closed }
         if let capture { try capture.requireCurrent(context) } else {
             try SharedMediaStorageLookup.requireNoUnqualifiedCaptureArtifacts(context)
         }

@@ -33,6 +33,14 @@ These diagnostics do not wrap errors, retry operations, relax admission, clear
 retained media or send analytics. The restoration banner can precede journal
 discovery; it does not itself establish that a retained draft exists.
 
+Opening diagnostics additionally separate persisted identity, repository
+opening, ordinary inspection and capture-root resume. A `mainContextClean`
+refusal means the shared context has unsaved changes; it is not evidence of
+damaged media or an account change. Fixed `media-inspection` component names
+identify failed filesystem/profile checks. These observations rethrow the same
+error and never save, roll back or reset a caller's context. Nested failures can
+emit both the specific checkpoint and its enclosing opening stage.
+
 ## Media preparation and failure feedback — December 1, 2026
 
 Retaining an original before its preview is ready is a normal preparation state,
