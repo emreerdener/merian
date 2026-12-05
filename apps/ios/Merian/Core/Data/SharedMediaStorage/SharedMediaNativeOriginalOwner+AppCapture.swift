@@ -200,6 +200,10 @@ extension SharedMediaNativeOriginalOwner {
         try await captureRootWorkflow(waitForDraftSlot: true) { try await $0.selectAppCaptureDraftForRestore() }
     }
 
+    func listSavedAppCaptureDrafts() async throws -> [SharedMediaCaptureDraftJournalReceipt.Snapshot] {
+        try await captureRootWorkflow(waitForDraftSlot: true) { try await $0.listSavedAppCaptureDrafts() }
+    }
+
     func recoverReadyAppCaptureDraft(_ expected: SharedMediaCaptureDraftJournalReceipt.Snapshot) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
         try await withCapturePersistence(scanID: expected.value.scanID) { [self] in
             try await captureRootWorkflow(requalify: true, waitForDraftSlot: true) { operations in

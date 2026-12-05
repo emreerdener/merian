@@ -8,6 +8,62 @@ import XCTest
 @testable import Merian
 
 extension CaptureWorkspaceViewModelRefinementTests {
+    func testParkingAnInterruptedVideoKeepsItsOriginalOutsideTheActiveTray() async throws {
+        let viewModel = CaptureWorkspaceViewModel(diContainer: .preview,
+            preparedImageLoader: { _ in nil }, prewarmHeadersOnInit: false)
+        let identity = CaptureInitialDraftSession.Identity(ownerID: UUID(), scanID: UUID(), generation: UUID())
+        let itemID = UUID(), recordedAt = Date()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        let bytes = Data([1, 2, 3, 4])
+        try bytes.write(to: url)
+        let lease = CaptureScanTemporaryFileLease(fileURL: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let facts = SharedMediaCaptureSourceFacts(addedAt: recordedAt, context: EnvironmentContext(location: nil, captureDate: recordedAt))
+        viewModel.initialDraftTemporaryFiles[itemID] = [lease]
+        viewModel.initialDraftVideoAttempts[itemID] = .init(fileURL: url, facts: facts,
+            recipe: .init(duration: 1, isPro: false, composingCenter: 0.5, scale: 1, offsetX: 0,
+                offsetY: 0, displaySize: nil, quarterTurns: 0), companion: nil)
+
+        viewModel.parkInitialDraftRecovery(for: identity)
+
+        XCTAssertFalse(viewModel.hasInitialDraftLiability)
+        XCTAssertTrue(viewModel.stagedCapture.isEmpty)
+        let parked = try XCTUnwrap(viewModel.parkedInitialDrafts[identity.generation])
+        XCTAssertEqual(parked.identity, identity)
+        XCTAssertEqual(parked.videos[itemID]?.fileURL, url)
+        XCTAssertTrue(parked.videoFiles[itemID]?.first === lease)
+        let original = try await lease.readOriginal(maximumBytes: 128)
+        XCTAssertEqual(original, bytes)
+
+        viewModel.retireForeignParkedDrafts(currentAccount: identity.ownerID)
+        XCTAssertFalse(viewModel.retiringParkedDraftIDs.contains(identity.generation))
+        viewModel.retireForeignParkedDrafts(currentAccount: UUID())
+        XCTAssertTrue(viewModel.retiringParkedDraftIDs.contains(identity.generation))
+        try await waitUntil(timeoutNanoseconds: 3_000_000_000) { viewModel.parkedInitialDrafts[identity.generation] == nil }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testSavedObservationsCannotReplaceUnstagedText() {
+        let account = UUID()
+        let base = CaptureWorkspaceDependencies.live(diContainer: .preview)
+        let submission = CaptureSubmissionDependencies(context: base.submission.context,
+            admission: .init(isOnline: { false }, canStartLocally: { _ in false },
+                preview: { _ in .unavailable }, accountID: { account }, isLibraryAccessBlocked: { false }),
+            deferredContext: base.submission.deferredContext)
+        let dependencies = CaptureWorkspaceDependencies(scan: base.scan, submission: submission,
+            controls: base.controls, navigation: base.navigation, stagingToolbar: base.stagingToolbar,
+            prepareImage: { _ in nil }, prepareHistoricalAudio: { _ in nil },
+            externalImageImports: base.externalImageImports, downloadRefinementImage: { _ in nil },
+            prewarmConnections: {}, sharedExplorePostId: { _ in nil }, captureGoalAccountId: { $0?.uuidString },
+            requestNotificationAuthorization: { _ in }, feedback: base.feedback)
+        let model = CaptureWorkspaceViewModel(diContainer: .preview, dependencies: dependencies, prewarmHeadersOnInit: false)
+        model.initialDraftSession = .init(identity: .init(ownerID: account, scanID: UUID(), generation: UUID()),
+            requireCurrent: {}, resolveOwner: { throw SharedMediaStorageFailure.unavailable })
+        XCTAssertTrue(model.canOpenSavedObservations)
+        model.descriptionDraft = .init(freeText: "Unstaged observation note")
+        XCTAssertFalse(model.canOpenSavedObservations)
+    }
+
     func testStillCaptureKeepsProgressVisibleWhenPendingOriginalFillsLastSlot() {
         RevenueCatManager.shared.isSubscribed = false
         RevenueCatManager.shared.isProActive = false

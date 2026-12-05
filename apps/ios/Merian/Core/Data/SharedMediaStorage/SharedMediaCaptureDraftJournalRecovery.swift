@@ -69,30 +69,35 @@ enum SharedMediaCaptureDraftJournalRecovery {
         return try readPage(after: cursor, container: container, authority: authority, files: files, header: before)
     }
 
-    /// A cold editor selects a receipt under one audited root borrow. The
-    /// pages and final exact-key read run without suspending after the audit.
     static func selectForRestore(container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
                                  files: SharedMediaCaptureArtifactFiles) async throws -> Selection {
         let before = try authority.header(container)
+        let drafts = try await listForRestore(container: container, authority: authority, files: files)
+        guard drafts.count <= 1 else { return .ambiguous }
+        guard let selected = drafts.first else { return .empty }
+        guard try SharedMediaCaptureDraftJournalReceipt.matching(scanID: selected.value.scanID,
+            generation: selected.value.generation, context: ModelContext(container)) == selected,
+            try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
+        return .retained(selected)
+    }
+
+    /// List eligible receipts under one audited root borrow. Selection later
+    /// revalidates the chosen receipt before reopening any original.
+    static func listForRestore(container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
+                               files: SharedMediaCaptureArtifactFiles) async throws -> [SharedMediaCaptureDraftJournalReceipt.Snapshot] {
+        let before = try authority.header(container)
         _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
-        var cursor: String?, selected: SharedMediaCaptureDraftJournalReceipt.Snapshot?
+        var cursor: String?, drafts: [SharedMediaCaptureDraftJournalReceipt.Snapshot] = []
         for _ in 0..<64 {
             let page = try readPage(after: cursor, container: container, authority: authority, files: files, header: before)
-            for saved in page.drafts where saved.value.phase != .accepted {
-                guard selected == nil else { return .ambiguous }
-                selected = saved
-            }
+            drafts.append(contentsOf: page.drafts.filter { $0.value.phase != .accepted })
+            guard drafts.count <= PhotoPreparationPolicy.maximumPackages else { throw SharedMediaStorageFailure.capacity }
             if let next = page.nextCursor {
                 guard next != cursor else { throw SharedMediaStorageFailure.conflict }
                 cursor = next
                 continue
             }
-            guard let selected else { return .empty }
-            let value = selected.value
-            guard try SharedMediaCaptureDraftJournalReceipt.matching(scanID: value.scanID,
-                generation: value.generation, context: ModelContext(container)) == selected,
-                try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
-            return .retained(selected)
+            return drafts
         }
         throw SharedMediaStorageFailure.capacity
     }

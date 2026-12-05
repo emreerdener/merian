@@ -58,7 +58,17 @@ storage slot. Pending draft operations take their turn before new background
 work, while any admitted operation runs to completion. The wait holds no account
 lease and can be cancelled on lifecycle or account changes. Account, lifetime,
 and file checks run again when a draft operation enters. Capture shows progress
-while reopening a retained observation.
+while the user reopens a selected observation.
+
+Capture opens with an empty editor and the live camera. Opening Capture or
+returning to it does not discover or render another observation. The shutter
+uses a fresh draft identity without opening the native media store before
+capture. Retained originals remain available through **Saved observations**,
+where the user chooses the draft to reopen. Durable journals survive a cold
+reopen. Within the same process, retry bytes and temporary video files stay
+attached to their original draft until resumed. An account change retires
+temporary files that still belong to the previous account. The existing storage
+limits and account checks apply to new saves and recovery.
 
 ## Media preparation and failure feedback — December 1, 2026
 
@@ -88,10 +98,10 @@ only when its digest and recipe match the ready source. Review relies on that
 exact receipt. Root qualification runs when the next consumer needs it, and
 submission still derives evidence from the retained original.
 
-Ready replays still audit the entire root once. Cold restore audits the root
-before paging through journals in the same locked operation, then opens the
-exact saved receipt. Interrupted originals that still need promotion follow the
-existing recovery path, and ambiguous drafts remain held.
+Ready replays still audit the entire root once. The saved-observations list
+audits the root before paging through journals in the same locked operation.
+Reopening checks the exact chosen receipt. Interrupted originals that still need
+promotion follow the existing recovery path.
 
 Actual staging/restoration failures use the existing top toast. When the same
 retained initial media can be recovered, its Retry action prepares the existing

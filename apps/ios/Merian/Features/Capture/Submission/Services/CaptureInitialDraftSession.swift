@@ -42,27 +42,6 @@ final class CaptureInitialDraftSession {
         self.identity = identity; self.requireCurrent = requireCurrent; self.resolveOwner = resolveOwner
     }
 
-    static func app(ownerID: UUID, diContainer: AppDIContainer) async throws -> CaptureInitialDraftSession {
-        let container = diContainer.offlineQueueManager.modelContext?.container
-        let authGeneration = diContainer.supabaseManager.authSessionGeneration
-        let requireCurrent = {
-            guard let container, diContainer.offlineQueueManager.modelContext?.container === container,
-                  diContainer.supabaseManager.authSessionGeneration == authGeneration,
-                  diContainer.supabaseManager.currentUser?.id == ownerID,
-                  !diContainer.supabaseManager.isAuthTransitionInProgress,
-                  !diContainer.supabaseManager.libraryAccountRecoveryRequired,
-                  !diContainer.supabaseManager.librarySignOutRecoveryPending else { throw SharedMediaStorageFailure.closed }
-        }
-        let resolveOwner = {
-            try requireCurrent()
-            let owner = try await diContainer.nativeMediaLifecycle.nativeMediaOwnerForCaptureDraft()
-            try requireCurrent()
-            return owner
-        }
-        let owner = try await SharedMediaOpeningDiagnostics.observeAsync(.retainedDraftOwner, operation: resolveOwner)
-        return try await discover(owner: owner, ownerID: ownerID, requireCurrent: requireCurrent, resolveOwner: resolveOwner)
-    }
-
     static func discover(owner: SharedMediaNativeOriginalOwner, ownerID: UUID, requireCurrent: @escaping () throws -> Void,
                          resolveOwner: @escaping () async throws -> SharedMediaNativeOriginalOwner) async throws -> CaptureInitialDraftSession {
         let selection: SharedMediaCaptureDraftJournalRecovery.Selection

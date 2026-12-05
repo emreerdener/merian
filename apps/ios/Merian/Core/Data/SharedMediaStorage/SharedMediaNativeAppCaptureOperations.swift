@@ -467,6 +467,13 @@ final class SharedMediaNativeAppCaptureOperations {
         }
     }
 
+    func listSavedAppCaptureDrafts() async throws -> [SharedMediaCaptureDraftJournalReceipt.Snapshot] {
+        try await withFiles { scope, capture, authority in
+            try await SharedMediaCaptureDraftJournalRecovery.listForRestore(container: scope.container,
+                authority: authority, files: capture)
+        }
+    }
+
     func recoverReadyAppCaptureDraft(_ expected: SharedMediaCaptureDraftJournalReceipt.Snapshot) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
         try await withFiles { scope, capture, authority in
             try await SharedMediaCaptureDraftJournalRecovery.recoverReady(expected, container: scope.container,

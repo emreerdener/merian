@@ -9,7 +9,7 @@ final class CaptureWorkspaceViewModel {
 
     // MARK: - Types
     enum ActiveSheet: String, Identifiable, Sendable {
-        case insight, paywall, scans, profile, explore, achievement, notificationPrompt, whatsNew, reanalysis, nativeRecovery
+        case insight, paywall, scans, profile, explore, achievement, notificationPrompt, whatsNew, reanalysis, nativeRecovery, savedObservations
         var id: String { rawValue }
     }
 
@@ -101,7 +101,10 @@ final class CaptureWorkspaceViewModel {
     var isRestoringInitialDraft = false
     var initialDraftOwnerID: UUID?
     var initialDraftAuthGeneration: UInt64?
+    @ObservationIgnored var retiringInitialDraftIdentity: CaptureInitialDraftSession.Identity?
     var initialDraftNotesRecovery: CaptureInitialNotesRecovery?
+    @ObservationIgnored var parkedInitialDrafts: [UUID: CaptureParkedDraft] = [:]
+    @ObservationIgnored var retiringParkedDraftIDs: Set<UUID> = []
     @ObservationIgnored var initialDraftPendingSources: [CaptureInitialSourceAttempt] = []
     @ObservationIgnored var initialDraftTemporaryFiles: [UUID: [CaptureScanTemporaryFileLease]] = [:]
     var initialDraftPresentation: CaptureInitialDraftWorkHost.Retained<CaptureInitialDraftPresentation>?

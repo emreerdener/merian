@@ -8,6 +8,44 @@ import Testing
 struct CaptureInitialDraftRecoveryTests {
     typealias Store = SharedMediaCaptureArtifactWriterTests.Store
 
+    @Test func freshCameraEditorDoesNotOpenStorageOrAdoptRetainedDrafts() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let oldDrafts = [makeSession(store, owner: owner), makeSession(store, owner: owner)]
+        var oldReceipts: [SharedMediaCaptureDraftJournalReceipt.Snapshot] = []
+        for draft in oldDrafts {
+            _ = try await draft.retain(itemID: UUID(), bytes: store.bytes, role: .sourceAudio,
+                contentType: "audio/wav", context: .init(origin: .microphone, cameraVerticalCenter: nil))
+            oldReceipts.append(try #require(draft.journal))
+        }
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+        let cold = try await store.open()
+        var ownerReads = 0
+        let access = CaptureInitialDraftAccess(ownerID: store.base.ownerID, requireCurrent: {}) {
+            ownerReads += 1
+            return cold
+        }
+        let camera = try access.fresh()
+        #expect(ownerReads == 0)
+        #expect(camera.journal == nil && camera.sources.isEmpty)
+        #expect(oldDrafts.allSatisfy { $0.identity.scanID != camera.identity.scanID && $0.identity.generation != camera.identity.generation })
+        let still = cameraStill()
+        let staged = try await camera.retainSources([still.request], coalesceNewStill: true)
+        let savedPhoto = try #require(staged.first)
+
+        let entries = try await access.savedEntries()
+        #expect(entries.count == 3)
+        for previous in oldReceipts {
+            #expect(entries.first { $0.id == previous.value.generation }?.receipt == previous)
+        }
+        let selected = try #require(entries.first { $0.identity == oldDrafts[1].identity })
+        let resumed = try await access.resume(selected)
+        #expect(resumed.journal == oldReceipts[1])
+        let original = try #require(resumed.sources.first?.input)
+        #expect(try await resumed.read(original) == store.bytes)
+        #expect(try await camera.read(savedPhoto) == still.request.bytes)
+        #expect(await cold.invalidateAndAwaitForAccountTransition())
+    }
+
     @Test func cameraStillSavesOriginalAndProjectsUsableReview() async throws {
         let store = try await Store(), owner = try await store.open()
         let session = makeSession(store, owner: owner)

@@ -48,11 +48,7 @@ extension CaptureWorkspaceViewModel {
                         displaySize: nil, quarterTurns: 0)
                     initialDraftVideoAttempts[itemID] = .init(fileURL: recording.fileURL, facts: facts,
                         recipe: recipe, companion: nil)
-                    try resources.retain(sourceLease)
-                    try resources.preserveBeforeRetirement(itemID: itemID) { [self] in
-                        try await materializeInitialVideoAttempt(itemID: itemID, resources: resources)
-                        initialDraftVideoAttempts[itemID] = nil
-                    }
+                    try registerInitialVideoRecovery(itemID: itemID, resources: resources)
                     try requireInitialDraft(session, generation: draftGeneration)
                     guard scanOperationState.isCurrent(generation) else { throw CancellationError() }
                     isVideoRecording = false; isPreparingVideo = true
@@ -72,6 +68,14 @@ extension CaptureWorkspaceViewModel {
         }
         initialDraftMutationTask = task
         scanOperationState.installVideoRecordingTask(task, for: generation)
+    }
+
+    func registerInitialVideoRecovery(itemID: UUID, resources: CaptureInitialProducerResources) throws {
+        for lease in initialDraftTemporaryFiles[itemID, default: []] { try resources.retain(lease) }
+        try resources.preserveBeforeRetirement(itemID: itemID) { [self] in
+            try await materializeInitialVideoAttempt(itemID: itemID, resources: resources)
+            initialDraftVideoAttempts[itemID] = nil
+        }
     }
 
     /// Retry the same producer file, shutter facts and complete companion

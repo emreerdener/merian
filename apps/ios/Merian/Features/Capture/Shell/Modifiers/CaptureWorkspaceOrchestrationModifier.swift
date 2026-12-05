@@ -146,7 +146,6 @@ struct CaptureWorkspaceOrchestrationModifier: ViewModifier {
             }
             photoLibraryManager.startObservingAndFetch()
             startEnvironmentContextIfPossible()
-            viewModel.restoreInitialDraftIfPossible()
             viewModel.importPendingExternalImageIfPossible()
             activeCaptureGoalStore.activate(accountId: currentAccountId)
             if FeatureFlags.isEnabled(.fieldTrips) {
@@ -223,7 +222,6 @@ struct CaptureWorkspaceOrchestrationModifier: ViewModifier {
                     || rootPresentationAwaitingDismissal || viewModel.isRootPresentationDismissing
             )
             if newPhase == .active {
-                viewModel.restoreInitialDraftIfPossible()
                 viewModel.importPendingExternalImageIfPossible()
                 if FeatureFlags.isEnabled(.fieldTrips) {
                     Task {
@@ -281,27 +279,24 @@ struct CaptureWorkspaceOrchestrationModifier: ViewModifier {
         .onChange(of: supabaseManager.isAuthTransitionInProgress) { _, active in
             if !active {
                 Task { @MainActor in
-                    guard scenePhase == .active,
-                          await viewModel.diContainer.nativeMediaLifecycle.resumeNativeMediaScene(for: supabaseManager) else { return }
-                    viewModel.restoreInitialDraftIfPossible()
+                    guard scenePhase == .active else { return }
+                    _ = await viewModel.diContainer.nativeMediaLifecycle.resumeNativeMediaScene(for: supabaseManager)
                 }
             }
         }
         .onChange(of: supabaseManager.libraryAccountRecoveryRequired) { _, blocked in
             if !blocked {
                 Task { @MainActor in
-                    guard scenePhase == .active,
-                          await viewModel.diContainer.nativeMediaLifecycle.resumeNativeMediaScene(for: supabaseManager) else { return }
-                    viewModel.restoreInitialDraftIfPossible()
+                    guard scenePhase == .active else { return }
+                    _ = await viewModel.diContainer.nativeMediaLifecycle.resumeNativeMediaScene(for: supabaseManager)
                 }
             }
         }
         .onChange(of: supabaseManager.librarySignOutRecoveryPending) { _, blocked in
             if !blocked {
                 Task { @MainActor in
-                    guard scenePhase == .active,
-                          await viewModel.diContainer.nativeMediaLifecycle.resumeNativeMediaScene(for: supabaseManager) else { return }
-                    viewModel.restoreInitialDraftIfPossible()
+                    guard scenePhase == .active else { return }
+                    _ = await viewModel.diContainer.nativeMediaLifecycle.resumeNativeMediaScene(for: supabaseManager)
                 }
             }
         }

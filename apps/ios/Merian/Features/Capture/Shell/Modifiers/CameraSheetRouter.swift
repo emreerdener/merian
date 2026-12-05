@@ -72,6 +72,8 @@ struct CameraSheetRouter: ViewModifier {
                         if let model = viewModel.nativeRecoveryModel {
                             CaptureNativeRecoverySheet(model: model, close: viewModel.dismissNativeRecovery)
                         }
+                    case .savedObservations:
+                        CaptureSavedObservationsSheet(viewModel: viewModel)
                     case .reanalysis:
                         if let editor = viewModel.reanalysisEditor {
                             CaptureReanalysisSheet(editor: editor, close: { viewModel.dismissActivePresentation() })
@@ -153,7 +155,7 @@ extension CaptureWorkspaceViewModel.ActiveSheet {
         switch self {
         case .scans: "Scans"
         case .profile: "Profile"
-        case .insight, .reanalysis, .achievement, .nativeRecovery: "Library"
+        case .insight, .reanalysis, .achievement, .nativeRecovery, .savedObservations: "Library"
         case .explore, .paywall, .notificationPrompt, .whatsNew: nil
         }
     }
