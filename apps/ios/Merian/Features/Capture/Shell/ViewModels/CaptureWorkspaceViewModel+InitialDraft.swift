@@ -67,10 +67,11 @@ extension CaptureWorkspaceViewModel {
         initialDraftProducerResources = nil
     }
 
-    func refreshInitialDraftPresentation(_ session: CaptureInitialDraftSession, generation: UUID) async throws {
+    func refreshInitialDraftPresentation(_ session: CaptureInitialDraftSession, generation: UUID,
+                                         savedStill: CaptureInitialDraftPresentation.SavedStill? = nil) async throws {
         try requireInitialDraft(session, generation: generation)
         try await releaseInitialDraftPresentation()
-        let retained = try await diContainer.nativeMediaLifecycle.captureDraftPresentation(session: session)
+        let retained = try await diContainer.nativeMediaLifecycle.captureDraftPresentation(session: session, savedStill: savedStill)
         // Keep the cleanup handle before any subsequent validation can fail.
         initialDraftPresentation = retained
         try requireInitialDraft(session, generation: generation)
@@ -79,6 +80,7 @@ extension CaptureWorkspaceViewModel {
         draftOwnedFiles = [] // Only the retained presentation may retire its files.
         descriptionDraft = .init(freeText: presentation.capture.observationContexts.map { $0.context.freeText }.joined(separator: "\n\n"))
         isReviewActive = stagedCapture.physicalItemCount > 0
+        if isReviewActive, offlineToastMessage?.action?.id == .retry { offlineToastMessage = nil }
     }
 
     /// Persist the visible description with stable identity. Physical membership

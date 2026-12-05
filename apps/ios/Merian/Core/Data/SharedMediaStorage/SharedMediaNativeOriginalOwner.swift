@@ -27,6 +27,7 @@ final class SharedMediaNativeOriginalOwner {
     #endif
     private var storage: SharedMediaNativeStorageRepository?
     private var cancelActive: (() -> Void)?, awaitActive: (() async -> Void)?
+    private let draftAdmission = SharedMediaCaptureDraftAdmission()
     var isReadyForAppDispatch: Bool {
         guard openKind == .appDispatch, phase == .ready, let registration else { return false }
         return drain.isCurrent(registration)
@@ -213,8 +214,8 @@ final class SharedMediaNativeOriginalOwner {
 
     /// Publishes only the role proven by fresh whole-store qualification.
     /// Capture readiness never authorizes ordinary or native-photo mutations.
-    func resumeAppCaptureRoot() async throws {
-        try await withCaptureRootDispatch { [self] storage, grant in
+    func resumeAppCaptureRoot(waitForDraftSlot: Bool = false) async throws {
+        try await withCaptureRootDispatch(waitForDraftSlot: waitForDraftSlot) { [self] storage, grant in
             let result = try await SharedMediaOpeningDiagnostics.observeAsync(.captureRootResume) { try await storage.resumeAppCaptureRoot(grant: grant) }
             try grant.validate()
             try publishCaptureQualification(result)
@@ -231,10 +232,10 @@ final class SharedMediaNativeOriginalOwner {
     /// Supplies only fixed Capture endpoints; neither repository nor grant
     /// crosses this boundary. Requalification occurs after the file borrow ends.
     func captureRootWorkflow<T: Sendable>(
-        requalify: Bool = false,
+        requalify: Bool = false, waitForDraftSlot: Bool = false,
         _ body: @escaping @MainActor (SharedMediaNativeAppCaptureOperations) async throws -> T
     ) async throws -> T {
-        try await withCaptureRootDispatch { [self] storage, grant in
+        try await withCaptureRootDispatch(waitForDraftSlot: waitForDraftSlot) { [self] storage, grant in
             let result = try await storage.appCaptureWorkflow(grant: grant, body: body)
             if requalify { try publishCaptureQualification(await storage.resumeAppCaptureRoot(grant: grant)) }
             try grant.validate()
@@ -264,25 +265,25 @@ final class SharedMediaNativeOriginalOwner {
         guard isReadyForCaptureSettlement,
               pendingSettlement == nil, !releaseStageSettlement.hasPending,
               cancelActive == nil else { throw SharedMediaStorageFailure.closed }
-        return try await performOperation { [self] lease, identity in
-            guard let storage, let appProfile, let appParent else { throw SharedMediaStorageFailure.closed }
-            let grant = SharedMediaNativeAppDispatchGrant(owner: self, identity: identity, lease: lease,
-                profile: appProfile, parent: appParent, writerEpoch: writerEpoch)
-            let result = try await body(storage, grant)
-            try grant.validate()
-            return result
-        }
+        return try await performCaptureDispatch(body)
     }
-
     private func withCaptureRootDispatch<T: Sendable>(
+        waitForDraftSlot: Bool = false,
         _ body: @escaping @MainActor (SharedMediaNativeStorageRepository, SharedMediaNativeAppDispatchGrant) async throws -> T
     ) async throws -> T {
+        let ticket = waitForDraftSlot ? try await draftAdmission.waitUntilAvailable(
+            isBusy: { cancelActive != nil }, isCurrent: { phase != .suspended }) : nil
+        defer { if let ticket { draftAdmission.release(ticket) } }
         guard openKind == .appDispatch, phase == .ready || phase == .captureRootRecovery || phase == .captureReady || phase == .capturePending,
-              pendingSettlement == nil, !releaseStageSettlement.hasPending, cancelActive == nil else {
-            throw SharedMediaStorageFailure.closed
-        }
+              pendingSettlement == nil, !releaseStageSettlement.hasPending else { throw SharedMediaOpeningDiagnostics.captureRootClosed(activeOperation: false) }
+        guard cancelActive == nil, draftAdmission.permits(ticket) else { throw SharedMediaOpeningDiagnostics.captureRootClosed(activeOperation: true) }
         phase = .captureRootRecovery
-        return try await performOperation { [self] lease, identity in
+        return try await performCaptureDispatch(ticket: ticket, body)
+    }
+    private func performCaptureDispatch<T: Sendable>(
+        ticket: UUID? = nil, _ body: @escaping @MainActor (SharedMediaNativeStorageRepository, SharedMediaNativeAppDispatchGrant) async throws -> T
+    ) async throws -> T {
+        try await performOperation(draftTicket: ticket) { [self] lease, identity in
             guard let storage, let appProfile, let appParent else { throw SharedMediaStorageFailure.closed }
             let grant = SharedMediaNativeAppDispatchGrant(owner: self, identity: identity, lease: lease,
                 profile: appProfile, parent: appParent, writerEpoch: writerEpoch)
@@ -576,14 +577,14 @@ final class SharedMediaNativeOriginalOwner {
         }
     }
 
-    private func performOperation<T: Sendable>(_ body: @escaping @MainActor (AccountBoundWorkLease, UUID) async throws -> T) async throws -> T {
-        guard cancelActive == nil, let registration, drain.isCurrent(registration) else { throw PhotoPreparationFailure.busy }
+    private func performOperation<T: Sendable>(draftTicket: UUID? = nil, _ body: @escaping @MainActor (AccountBoundWorkLease, UUID) async throws -> T) async throws -> T {
+        guard cancelActive == nil, draftAdmission.permits(draftTicket), let registration, drain.isCurrent(registration) else { throw PhotoPreparationFailure.busy }
         let lease = try account.begin()
         do { try check(lease) } catch { account.finish(lease); throw error }
         let identity = UUID()
         activeDispatchID = identity
         let task = Task { @MainActor in
-            defer { activeDispatchID = nil; account.finish(lease); cancelActive = nil; awaitActive = nil }
+            defer { activeDispatchID = nil; account.finish(lease); cancelActive = nil; awaitActive = nil; draftAdmission.signalAvailability() }
             let result = try await body(lease, identity)
             try check(lease)
             return result
@@ -596,9 +597,8 @@ final class SharedMediaNativeOriginalOwner {
         try Task.checkCancellation()
         return result
     }
-
     func invalidateAndAwaitForAccountTransition() async -> Bool {
-        phase = .suspended; releaseStageSettlement.closeAdmission()
+        phase = .suspended; releaseStageSettlement.closeAdmission(); draftAdmission.signalAvailability()
         if let registration { drain.seal(registration) }
         cancelActive?()
         await awaitActive?()

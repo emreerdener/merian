@@ -1,9 +1,7 @@
 import Foundation
 import Observation
 
-/// Observation identity is independent of presentation generations and item
-/// order. Every source handle is retained before storage can save anything;
-/// uncertain writes keep that handle for exact retry or explicit discard.
+/// Retains original source identities before writing so uncertain saves can retry exactly.
 @Observable @MainActor
 final class CaptureInitialDraftSession {
     struct Identity: Equatable, Sendable {
@@ -61,44 +59,49 @@ final class CaptureInitialDraftSession {
             try requireCurrent()
             return owner
         }
-        let owner = try await resolveOwner()
-        var cursor: String?, retained: SharedMediaCaptureDraftJournalReceipt.Snapshot?
-        // Multiple unfinished editors require explicit selection; never create
-        // a fresh draft to hide an ambiguous or unenumerated saved composition.
-        for _ in 0..<64 {
-            let page: SharedMediaCaptureDraftJournalRecovery.Page
-            do { page = try await owner.captureDraftJournalPage(after: cursor) } catch SharedMediaStorageFailure.closed {
-                let handles = try await owner.capturePreparationAbortRecovery()
-                try requireCurrent(); try Task.checkCancellation()
-                guard handles.count == 1, let handle = handles.first else { throw SharedMediaStorageFailure.closed }
-                return abortOnly(handle, owner: owner, ownerID: ownerID, requireCurrent: requireCurrent, resolveOwner: resolveOwner)
-            }
-            try requireCurrent(); try Task.checkCancellation()
-            for saved in page.drafts where saved.value.phase != .accepted {
-                guard retained == nil else { throw SharedMediaStorageFailure.closed }
-                retained = saved
-            }
-            guard let next = page.nextCursor else {
-                if let retained {
-                    return try await reopen(retained, requireCurrent: requireCurrent, resolveOwner: resolveOwner)
-                }
-                return .init(identity: .init(ownerID: ownerID, scanID: UUID(), generation: UUID()),
-                    requireCurrent: requireCurrent, resolveOwner: resolveOwner)
-            }
-            guard next != cursor else { throw SharedMediaStorageFailure.conflict }
-            cursor = next
-        }
-        throw SharedMediaStorageFailure.capacity
+        let owner = try await SharedMediaOpeningDiagnostics.observeAsync(.retainedDraftOwner, operation: resolveOwner)
+        return try await discover(owner: owner, ownerID: ownerID, requireCurrent: requireCurrent, resolveOwner: resolveOwner)
     }
 
-    /// The discovered receipt is descriptive. Revalidate it through the current
-    /// root owner before restoring any review or execution identity.
+    static func discover(owner: SharedMediaNativeOriginalOwner, ownerID: UUID, requireCurrent: @escaping () throws -> Void,
+                         resolveOwner: @escaping () async throws -> SharedMediaNativeOriginalOwner) async throws -> CaptureInitialDraftSession {
+        let selection: SharedMediaCaptureDraftJournalRecovery.Selection
+        try requireCurrent()
+        do {
+            selection = try await owner.selectAppCaptureDraftForRestore()
+        } catch SharedMediaStorageFailure.closed {
+            SharedMediaOpeningDiagnostics.failure(SharedMediaStorageFailure.closed, at: .retainedDraftDiscovery)
+            let handles = try await owner.capturePreparationAbortRecovery()
+            try requireCurrent(); try Task.checkCancellation()
+            guard handles.count == 1, let handle = handles.first else { throw SharedMediaStorageFailure.closed }
+            return abortOnly(handle, owner: owner, ownerID: ownerID, requireCurrent: requireCurrent, resolveOwner: resolveOwner)
+        }
+        try requireCurrent(); try Task.checkCancellation()
+        switch selection {
+        case .empty:
+            let session = CaptureInitialDraftSession(identity: .init(ownerID: ownerID, scanID: UUID(), generation: UUID()),
+                requireCurrent: requireCurrent, resolveOwner: resolveOwner)
+            session.owner = owner
+            return session
+        case .ambiguous:
+            SharedMediaOpeningDiagnostics.failure(SharedMediaStorageFailure.closed, at: .retainedDraftSelection)
+            throw SharedMediaStorageFailure.closed
+        case .retained(let saved):
+            if saved.value.phase == .editing, saved.value.sources.contains(where: { $0.state == .pending }) {
+                return try await SharedMediaOpeningDiagnostics.observeAsync(.retainedDraftOpen) {
+                    try await reopen(saved, requireCurrent: requireCurrent, resolveOwner: resolveOwner)
+                }
+            }
+            return try restoredSession(saved, owner: owner, requireCurrent: requireCurrent, resolveOwner: resolveOwner)
+        }
+    }
+
     static func reopen(_ expected: SharedMediaCaptureDraftJournalReceipt.Snapshot,
                        requireCurrent: @escaping () throws -> Void,
                        resolveOwner: @escaping () async throws -> SharedMediaNativeOriginalOwner) async throws -> CaptureInitialDraftSession {
         try requireCurrent(); try Task.checkCancellation()
         let owner = try await resolveOwner()
-        var value = expected.value
+        let value = expected.value
         let current: SharedMediaCaptureDraftJournalReceipt.Snapshot?
         do {
             current = try await owner.readAppCaptureDraftJournal(scanID: value.scanID, generation: value.generation)
@@ -115,8 +118,14 @@ final class CaptureInitialDraftSession {
         if value.phase == .editing {
             recovered = try await owner.recoverReadyAppCaptureDraft(expected)
             try requireCurrent(); try Task.checkCancellation()
-            value = recovered.value
         } else { recovered = expected }
+        return try restoredSession(recovered, owner: owner, requireCurrent: requireCurrent, resolveOwner: resolveOwner)
+    }
+
+    private static func restoredSession(_ recovered: SharedMediaCaptureDraftJournalReceipt.Snapshot,
+                                        owner: SharedMediaNativeOriginalOwner, requireCurrent: @escaping () throws -> Void,
+                                        resolveOwner: @escaping () async throws -> SharedMediaNativeOriginalOwner) throws -> CaptureInitialDraftSession {
+        let value = recovered.value
         let session = CaptureInitialDraftSession(identity: .init(ownerID: value.profile.ownerID,
             scanID: value.scanID, generation: value.generation), requireCurrent: requireCurrent, resolveOwner: resolveOwner)
         session.owner = owner; session.journal = recovered
@@ -135,17 +144,7 @@ final class CaptureInitialDraftSession {
         return session
     }
 
-    struct Retention {
-        let itemID: UUID
-        let bytes: Data
-        let role: SharedMediaCaptureArtifactRequest.Role
-        let contentType: String
-        let context: SharedMediaCaptureDraftSourceContext
-        let review: Review?
-    }
-
-    /// The caller's item key precedes loading/preparation and survives retry.
-    /// A changed original cannot replace an uncertain saved source at that key.
+    /// The caller's item key binds the exact original across retries.
     func retain(itemID: UUID, bytes: Data, role: SharedMediaCaptureArtifactRequest.Role,
                 contentType: String, context: SharedMediaCaptureDraftSourceContext,
                 review: Review? = nil) async throws -> SharedMediaCaptureDraftSourceInput {
@@ -155,10 +154,8 @@ final class CaptureInitialDraftSession {
         return input
     }
 
-    /// A video's physical original and its companion are declared together
-    /// before either write. Interruption cannot turn an incomplete pair into a
-    /// ready silent video. Retrying preserves every allocated source identity.
-    func retainSources(_ requests: [Retention]) async throws -> [SharedMediaCaptureDraftSourceInput] {
+    /// A video's original and companion are declared together before either write.
+    func retainSources(_ requests: [Retention], coalesceNewStill: Bool = false) async throws -> [SharedMediaCaptureDraftSourceInput] {
         try requireEditable()
         guard !requests.isEmpty, requests.count <= 64 else { throw SharedMediaStorageFailure.capacity }
         isBusy = true; defer { isBusy = false }
@@ -216,12 +213,30 @@ final class CaptureInitialDraftSession {
             reviewItems = previousItems; nextOrdinal = previousOrdinal
             throw error
         }
-        let owner = try await admittedOwner()
+        let savesNewStill = coalesceNewStill && requests.count == 1 && sources.count == previousSources.count + 1
+            && requests.first?.role == .sourceImage && requests.first?.context.origin == .camera
+            && previousJournalSources == (journal?.value.sources ?? []) && previousItems == (journal?.value.items ?? [])
+        let owner = try await SharedMediaOpeningDiagnostics.observeAsync(.captureDraftOwnerAdmission) {
+            try await admittedOwner(allowCaptureRecovery: savesNewStill)
+        }
         try requireCurrent(); try Task.checkCancellation()
-        try await saveJournal(owner)
+        if savesNewStill, let request = requests.first, let index = indices.first, let member = journalSources.indices.last {
+            let input = sources[index].input
+            journal = try await owner.saveAppCaptureStill(input, bytes: request.bytes, replacing: journal,
+                sources: journalSources, items: reviewItems, didSavePending: { self.journal = $0 })
+            journalSources[member].state = .ready
+            sources[index].ready = true
+            try requireCurrent(); try Task.checkCancellation()
+            return [input]
+        }
+        // The writer will audit this pending journal before claiming any bytes.
+        // Publish the root's readiness after the ready journal is saved.
+        try await SharedMediaOpeningDiagnostics.observeAsync(.captureDraftJournalSave) { try await saveJournal(owner, publishRoot: false) }
         for (request, index) in zip(requests, indices) {
             let input = sources[index].input
-            let saved = try await owner.materializeAppCaptureSource(input, bytes: request.bytes)
+            let saved = try await SharedMediaOpeningDiagnostics.observeAsync(.captureDraftOriginalWrite) {
+                try await owner.materializeAppCaptureSource(input, bytes: request.bytes)
+            }
             guard saved.request.profile.ownerID == identity.ownerID,
                   try SharedMediaCaptureDraftSourceInput(retained: saved.request) == input,
                   saved.phase == .ready, saved.retirement == nil,
@@ -229,7 +244,7 @@ final class CaptureInitialDraftSession {
                 throw SharedMediaStorageFailure.conflict
             }
             journalSources[member].state = .ready
-            try await saveJournal(owner)
+            try await SharedMediaOpeningDiagnostics.observeAsync(.captureDraftJournalSave) { try await saveJournal(owner) }
             sources[index].ready = true
             try requireCurrent(); try Task.checkCancellation()
         }
@@ -247,14 +262,14 @@ final class CaptureInitialDraftSession {
         return bytes
     }
 
-    /// Hold the editing lock through every source read and disposable preview
-    /// write. A frozen observation must replay its durable outputs instead.
-    func editingPresentation(resources: CaptureDraftPresentationResources? = nil) async throws -> CaptureInitialDraftPresentation {
+    func editingPresentation(resources: CaptureDraftPresentationResources? = nil,
+                             savedStill: CaptureInitialDraftPresentation.SavedStill? = nil) async throws -> CaptureInitialDraftPresentation {
         try requireEditable()
         let resources = resources ?? CaptureDraftPresentationResources()
         guard let journal else { return .init(capture: StagedCapture(), resources: resources) }
         isBusy = true; defer { isBusy = false }
-        let presentation = try await CaptureInitialDraftPresentation.make(journal: journal.value, resources: resources) { [self] input in
+        let presentation = try await CaptureInitialDraftPresentation.make(journal: journal.value,
+            resources: resources, savedStill: savedStill) { [self] input in
             try await readForPreparation(input)
         }
         do {
@@ -266,11 +281,9 @@ final class CaptureInitialDraftSession {
         }
     }
 
-    /// Frozen review produces only disposable UI artifacts. Missing evidence
-    /// stays missing: no result is installed into prepared.derivatives and no
-    /// journal revision or submission identity is changed by this projection.
-    func reviewPresentation(resources: CaptureDraftPresentationResources) async throws -> CaptureInitialDraftPresentation {
-        if frozenPlan == nil { return try await editingPresentation(resources: resources) }
+    func reviewPresentation(resources: CaptureDraftPresentationResources,
+                            savedStill: CaptureInitialDraftPresentation.SavedStill? = nil) async throws -> CaptureInitialDraftPresentation {
+        if frozenPlan == nil { return try await editingPresentation(resources: resources, savedStill: savedStill) }
         try requireCurrent(); try Task.checkCancellation()
         guard !isBusy, abortRecovery == nil, let journal, let frozenPlan,
               (journal.value.frozenObservation ?? journal.value.preparation?.observation)?.bytes == (try frozenPlan.encoded()) else {
@@ -294,6 +307,7 @@ final class CaptureInitialDraftSession {
     func updateReview(items: [SharedMediaCaptureDraftJournal.Item]) async throws {
         try requireEditable()
         guard let journal else { throw SharedMediaStorageFailure.closed }
+        guard items != journal.value.items || items != reviewItems else { return }
         let previousMedia = reviewItems.filter { if case .description = $0 { return false }; return true }
         let nextMedia = items.filter { if case .description = $0 { return false }; return true }
         guard Set(previousMedia.map(\.id)) == Set(nextMedia.map(\.id)) else {
@@ -502,8 +516,9 @@ final class CaptureInitialDraftSession {
         return bytes
     }
 
-    private func admittedOwner() async throws -> SharedMediaNativeOriginalOwner {
+    private func admittedOwner(allowCaptureRecovery: Bool = false) async throws -> SharedMediaNativeOriginalOwner {
         try requireCurrent()
+        if allowCaptureRecovery, let owner, owner.requiresCaptureRecovery { return owner }
         let resolved = try await resolveOwner()
         try requireCurrent()
         if let owner {
@@ -512,11 +527,11 @@ final class CaptureInitialDraftSession {
         return resolved
     }
 
-    private func saveJournal(_ owner: SharedMediaNativeOriginalOwner) async throws {
+    private func saveJournal(_ owner: SharedMediaNativeOriginalOwner, publishRoot: Bool = true) async throws {
         if let journal, journal.value.sources == journalSources, journal.value.items == reviewItems { return }
         journal = try await owner.saveAppCaptureDraftJournal(scanID: identity.scanID, generation: identity.generation,
             replacing: journal, sources: journalSources, items: reviewItems,
-            phase: journal?.value.phase == .discarding ? .discarding : .editing)
+            phase: journal?.value.phase == .discarding ? .discarding : .editing, publishRoot: publishRoot)
         try requireCurrent()
     }
 
@@ -580,13 +595,5 @@ final class CaptureInitialDraftSession {
             requireCurrent: requireCurrent, resolveOwner: resolveOwner)
         session.owner = owner; session.abortRecovery = handle
         return session
-    }
-}
-
-private actor CaptureInitialSourceHasher {
-    func digest(_ bytes: Data) throws -> String {
-        try Task.checkCancellation()
-        guard !bytes.isEmpty, bytes.count <= 33_554_432 else { throw SharedMediaStorageFailure.capacity }
-        return SharedMediaAcquisitionEncoding.digest(bytes)
     }
 }

@@ -8,6 +8,82 @@ import Testing
 struct CaptureInitialDraftRecoveryTests {
     typealias Store = SharedMediaCaptureArtifactWriterTests.Store
 
+    @Test func cameraStillSavesOriginalAndProjectsUsableReview() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let session = makeSession(store, owner: owner)
+        let clock = ContinuousClock(), start = clock.now
+        let still = cameraStill()
+        async let pixels = CaptureInitialPhotoPresentation().prepareStill(still.request.bytes, recipe: still.recipe)
+        let saved = try await session.retainSources([still.request], coalesceNewStill: true)
+        let input = try #require(saved.first)
+        let receipt = try #require(session.journal)
+        let preview = try await CaptureInitialDraftPresentation.make(journal: receipt.value,
+            savedStill: .init(input: input, prepared: pixels)) { _ in throw SharedMediaStorageFailure.unavailable }
+        print("Synthetic single still save and Review: \(start.duration(to: clock.now))")
+        #expect(receipt.value.sources.first?.state == .ready)
+        try await session.updateReview(items: receipt.value.items)
+        #expect(owner.requiresCaptureRecovery && !owner.isReadyForCaptureDispatch)
+        let image = try #require(preview.capture.images.first)
+        #expect(image.original.id == still.request.itemID)
+        #expect(!image.compressedData.isEmpty && !image.displayData.isEmpty)
+        #expect(await preview.discard())
+        // PNG decoders ignore a suffix, but those bytes are a different original.
+        let different = try await CaptureInitialPhotoPresentation().prepareStill(still.request.bytes + Data([0]), recipe: still.recipe)
+        await #expect(throws: SharedMediaStorageFailure.unavailable) {
+            _ = try await CaptureInitialDraftPresentation.make(journal: receipt.value,
+                savedStill: .init(input: input, prepared: different)) { _ in throw SharedMediaStorageFailure.unavailable }
+        }
+        try await owner.resumeAppCaptureRoot(waitForDraftSlot: true)
+        #expect(owner.isReadyForCaptureDraft)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+        let cold = try await store.open()
+        try await cold.resumeAppCaptureRoot()
+        let restored = try await CaptureInitialDraftSession.discover(owner: cold, ownerID: store.base.ownerID,
+            requireCurrent: {}, resolveOwner: { cold })
+        #expect(restored.journal == receipt)
+        #expect(try await restored.read(input) == still.request.bytes)
+        #expect(try store.rows().count == 1)
+        #expect(await cold.invalidateAndAwaitForAccountTransition())
+    }
+
+    @Test func cameraStillRecoversSameOriginalAfterReadyLedgerAcknowledgementIsLost() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let session = makeSession(store, owner: owner)
+        let still = cameraStill()
+        try owner.configureCaptureArtifactWritingForTesting { point in
+            if point == .afterReadySave { throw SharedMediaStorageFailure.unavailable }
+        }
+        await #expect(throws: SharedMediaStorageFailure.unavailable) {
+            _ = try await session.retainSources([still.request], coalesceNewStill: true)
+        }
+        let pending = try #require(session.journal)
+        let input = try #require(pending.value.sources.first?.input)
+        #expect(pending.value.sources.first?.state == .pending)
+        #expect(session.sources.first?.ready == false)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+        let cold = try await store.open()
+        try await cold.resumeAppCaptureRoot()
+        let recovered = try await CaptureInitialDraftSession.discover(owner: cold, ownerID: store.base.ownerID,
+            requireCurrent: {}, resolveOwner: { cold })
+        #expect(recovered.sources.first?.input == input)
+        #expect(recovered.journal?.value.sources.first?.state == .ready)
+        #expect(try await recovered.read(input) == still.request.bytes)
+        #expect(try store.rows().count == 1)
+        #expect(await cold.invalidateAndAwaitForAccountTransition())
+    }
+
+    private func makeSession(_ store: Store, owner: SharedMediaNativeOriginalOwner) -> CaptureInitialDraftSession {
+        .init(identity: .init(ownerID: store.base.ownerID, scanID: UUID(), generation: UUID()),
+            requireCurrent: {}, resolveOwner: { owner })
+    }
+
+    private func cameraStill() -> (request: CaptureInitialDraftSession.Retention, recipe: SharedMediaNativePreparationRecipe) {
+        let recipe = SharedMediaNativePreparationRecipe(format: .cameraStill, isPro: false, cropDisplaySize: nil,
+            quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0, cameraVerticalCenter: 0.5)
+        return (.init(itemID: UUID(), bytes: PhotoPreparationTestHarness.image(), role: .sourceImage, contentType: "image/png",
+            context: .init(origin: .camera, cameraVerticalCenter: 0.5), review: .photo(recipe)), recipe)
+    }
+
     @Test(.timeLimit(.minutes(2))) func acceptedObservationAndInterruptedPhotoVideoJournalsSurviveColdOpen() async throws {
         let store = try await Store(), owner = try await store.open()
         func session() -> CaptureInitialDraftSession {
@@ -38,6 +114,7 @@ struct CaptureInitialDraftRecoveryTests {
         #expect(await owner.invalidateAndAwaitForAccountTransition())
         let cold = try await store.open()
         try await cold.resumeAppCaptureRoot()
+        #expect(try await cold.selectAppCaptureDraftForRestore() == .ambiguous)
         for saved in journals {
             #expect(try await cold.readAppCaptureDraftJournal(scanID: saved.value.scanID, generation: saved.value.generation) == saved)
         }
@@ -98,12 +175,107 @@ struct CaptureInitialDraftRecoveryTests {
         #expect(await owner.invalidateAndAwaitForAccountTransition())
         let cold = try await store.open()
         try await cold.resumeAppCaptureRoot()
-        let recovered = try await CaptureInitialDraftSession.reopen(pending, requireCurrent: {}, resolveOwner: { cold })
+        let recovered = try await CaptureInitialDraftSession.discover(owner: cold, ownerID: store.base.ownerID,
+            requireCurrent: {}, resolveOwner: { cold })
         #expect(recovered.sources.first?.input == input && recovered.sources.first?.ready == true)
         #expect(recovered.journal?.value.revision == pending.value.revision + 1)
         #expect(try await recovered.read(input) == store.bytes)
         #expect(try store.rows().count == 1)
         #expect(await cold.invalidateAndAwaitForAccountTransition())
+    }
+
+    @Test func timestampChangeDoesNotBlockColdCaptureOrRewriteTheRetainedReceipt() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let photo = PhotoPreparationTestHarness.image()
+        let draft = CaptureInitialDraftSession(identity: .init(ownerID: store.base.ownerID,
+            scanID: UUID(), generation: UUID()), requireCurrent: {}, resolveOwner: { owner })
+        let first = try await draft.retain(itemID: UUID(), bytes: photo, role: .sourceImage,
+            contentType: "image/jpeg", context: .init(origin: .imported, cameraVerticalCenter: nil),
+            review: .photo(.init(format: .stillImage, isPro: false, cropDisplaySize: nil,
+                quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0)))
+        let journal = try #require(draft.journal)
+        let row = try #require(try store.rows().first)
+        let receipt = try #require(row.stageReceiptData)
+        let final = store.directory.appendingPathComponent(first.id.uuidString.lowercased())
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)],
+            ofItemAtPath: final.path)
+        let cold = try await store.open()
+        try await cold.resumeAppCaptureRoot()
+        #expect(cold.isReadyForCaptureDraft)
+        let recovered = try await CaptureInitialDraftSession.discover(owner: cold, ownerID: store.base.ownerID,
+            requireCurrent: {}, resolveOwner: { cold })
+        #expect(recovered.journal == journal)
+        #expect(try await recovered.read(first) == photo)
+        let next = try await recovered.retain(itemID: UUID(), bytes: photo, role: .sourceImage,
+            contentType: "image/jpeg", context: .init(origin: .camera, cameraVerticalCenter: 0.5),
+            review: .photo(.init(format: .cameraStill, isPro: false, cropDisplaySize: nil,
+                quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0, cameraVerticalCenter: 0.5)))
+        #expect(next.id != first.id)
+        #expect(try await recovered.read(next) == photo)
+        #expect(try store.rows().first(where: { $0.id == first.id })?.stageReceiptData == receipt)
+        #expect(try Data(contentsOf: final) == photo)
+        #expect(await cold.invalidateAndAwaitForAccountTransition())
+    }
+
+    @Test func draftDiscoveryWaitsForAnActiveRootAndAnAbandonedWaitCannotOpenIt() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let draft = CaptureInitialDraftSession(identity: .init(ownerID: store.base.ownerID,
+            scanID: UUID(), generation: UUID()), requireCurrent: {}, resolveOwner: { owner })
+        let source = try await draft.retain(itemID: UUID(), bytes: store.bytes, role: .sourceAudio,
+            contentType: "audio/wav", context: .init(origin: .microphone, cameraVerticalCenter: nil))
+        let journal = try #require(draft.journal)
+        let entered = AsyncStream<Void>.makeStream(), release = AsyncStream<Void>.makeStream()
+        defer { release.continuation.finish() }
+        let active = Task {
+            defer { entered.continuation.finish() }
+            try await owner.captureRootWorkflow { _ in
+                entered.continuation.yield(())
+                _ = await release.stream.first { _ in true }
+            }
+        }
+        guard await entered.stream.first(where: { _ in true }) != nil else {
+            try await active.value
+            Issue.record("The other root operation never entered")
+            return
+        }
+        await #expect(throws: SharedMediaStorageFailure.closed) { try await owner.resumeAppCaptureRoot() }
+        let cancelled = Task { try await owner.captureDraftJournalPage() }
+        cancelled.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await cancelled.value }
+        let requested = AsyncStream<Void>.makeStream()
+        let waiting = Task {
+            requested.continuation.yield(())
+            requested.continuation.finish()
+            try await owner.resumeAppCaptureRoot(waitForDraftSlot: true)
+            return try await owner.captureDraftJournalPage()
+        }
+        _ = await requested.stream.first { _ in true }
+        // A valid startup audit can hold the root past the old five-second deadline.
+        try await Task.sleep(for: .seconds(6))
+        release.continuation.finish()
+        try await active.value
+        #expect(try await waiting.value.drafts == [journal])
+        #expect(try await draft.read(source) == store.bytes)
+        #expect(try store.rows().count == 1)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
+    @Test func waitingRestoreTakesPriorityAndCancellationReopensAdmission() async throws {
+        let admission = SharedMediaCaptureDraftAdmission()
+        let entered = AsyncStream<Void>.makeStream()
+        let waiter = Task {
+            try await admission.waitUntilAvailable(isBusy: {
+                entered.continuation.yield(())
+                return true
+            }, isCurrent: { true })
+        }
+        _ = await entered.stream.first { _ in true }
+        #expect(!admission.permits(nil))
+
+        waiter.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await waiter.value }
+        #expect(admission.permits(nil))
     }
 
     @Test func coldDiscoveryRestoresExactItemsAndLastRemovalClearsNotes() async throws {

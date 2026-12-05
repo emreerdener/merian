@@ -361,8 +361,10 @@ share that policy. Ordinary Free scans allow one physical photo/audio item plus
 one note; Pro allows two media items plus one note.
 
 The top media-mode selector stays visible at full capacity in both ordinary
-capture and reanalysis. Capacity hides physical capture controls, while Scan,
-Record, and Describe navigation remains available for shared-note editing.
+capture and reanalysis. Capacity hides physical capture controls, with the
+shutter progress indicator staying visible during an initial still capture that
+fills the final slot. Scan, Record, and Describe navigation remains available
+for shared-note editing when staging completes.
 
 `submitActiveStagedCapture` synchronizes shared text through Submission's
 `prepareActiveStagedSubmission(descriptionDraft:)`. Rejection retains text,

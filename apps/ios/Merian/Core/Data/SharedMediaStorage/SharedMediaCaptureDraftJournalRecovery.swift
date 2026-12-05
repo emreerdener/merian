@@ -10,6 +10,9 @@ enum SharedMediaCaptureDraftJournalRecovery {
         let drafts: [SharedMediaCaptureDraftJournalReceipt.Snapshot]
         let nextCursor: String?
     }
+    enum Selection: Equatable, Sendable {
+        case empty, retained(SharedMediaCaptureDraftJournalReceipt.Snapshot), ambiguous
+    }
     static let pageSize = 16
 
     /// A source can have committed its bytes just before the journal's ready
@@ -63,7 +66,41 @@ enum SharedMediaCaptureDraftJournalRecovery {
         }
         let before = try authority.header(container)
         _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
-        guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
+        return try readPage(after: cursor, container: container, authority: authority, files: files, header: before)
+    }
+
+    /// A cold editor selects a receipt under one audited root borrow. The
+    /// pages and final exact-key read run without suspending after the audit.
+    static func selectForRestore(container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
+                                 files: SharedMediaCaptureArtifactFiles) async throws -> Selection {
+        let before = try authority.header(container)
+        _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
+        var cursor: String?, selected: SharedMediaCaptureDraftJournalReceipt.Snapshot?
+        for _ in 0..<64 {
+            let page = try readPage(after: cursor, container: container, authority: authority, files: files, header: before)
+            for saved in page.drafts where saved.value.phase != .accepted {
+                guard selected == nil else { return .ambiguous }
+                selected = saved
+            }
+            if let next = page.nextCursor {
+                guard next != cursor else { throw SharedMediaStorageFailure.conflict }
+                cursor = next
+                continue
+            }
+            guard let selected else { return .empty }
+            let value = selected.value
+            guard try SharedMediaCaptureDraftJournalReceipt.matching(scanID: value.scanID,
+                generation: value.generation, context: ModelContext(container)) == selected,
+                try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
+            return .retained(selected)
+        }
+        throw SharedMediaStorageFailure.capacity
+    }
+
+    private static func readPage(after cursor: String?, container: ModelContainer,
+                                 authority: SharedMediaNativeAppOperationAuthority, files: SharedMediaCaptureArtifactFiles,
+                                 header: SharedMediaNativeAppEligibility.Header) throws -> Page {
+        guard try authority.header(container) == header else { throw SharedMediaStorageFailure.stale }
         let context = ModelContext(container); context.autosaveEnabled = false
         var query: FetchDescriptor<SharedMediaCaptureDraftJournalRecord>
         if let cursor {
@@ -83,7 +120,7 @@ enum SharedMediaCaptureDraftJournalRecovery {
             if saved.value.phase != .released { drafts.append(saved) }
         }
         try files.check()
-        guard try authority.header(container) == before, !context.hasChanges else { throw SharedMediaStorageFailure.stale }
+        guard try authority.header(container) == header, !context.hasChanges else { throw SharedMediaStorageFailure.stale }
         return .init(drafts: drafts, nextCursor: rows.count > pageSize ? rows[pageSize - 1].cursorKey : nil)
     }
 }

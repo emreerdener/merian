@@ -104,16 +104,20 @@ struct SharedMediaNativeScopedAudit {
                               betweenPages: @escaping () async throws -> Void,
                               configure: (inout Self) -> Void) async throws -> SharedMediaNativeScopedSnapshot {
         let expected = try header()
-        return try await SharedMediaCaptureArtifactInspection.withVerified(container: container, profile: profile,
+        return try await SharedMediaCaptureArtifactInspection.withVerifiedOrdinary(container: container, profile: profile,
             files: files, cleanupTarget: cleanupTarget, checkpoint: {
                 guard try header() == expected else { throw SharedMediaStorageFailure.stale }
-            }) { capture in
-                try await SharedMediaOrdinaryInspection.withVerifiedCapture(container: container, profile: profile,
-                    capture: capture, checkpoint: { guard try header() == expected else { throw SharedMediaStorageFailure.stale } }) { ordinary in
-                        try await runAppRead(container: container, profile: { profile }, header: header,
-                            readCheckpoint: readCheckpoint, betweenPages: betweenPages, configure: configure, ordinary: ordinary)
-                    }
+            }) { ordinary in
+                try await runAppRead(container: container, profile: { profile }, header: header,
+                    readCheckpoint: readCheckpoint, betweenPages: betweenPages, configure: configure, ordinary: ordinary)
             }
+    }
+
+    static func verifyCaptureAdmission(container: ModelContainer, profile: SharedMediaNativeAppProfile,
+                                       header: @escaping () throws -> SharedMediaNativeAppEligibility.Header,
+                                       ordinary: SharedMediaOrdinaryInspection) async throws {
+        _ = try await runAppRead(container: container, profile: { profile }, header: header,
+            betweenPages: { await Task.yield() }, configure: { _ in }, ordinary: ordinary)
     }
 
     private static func runAppRead(container: ModelContainer, profile: () throws -> SharedMediaNativeAppProfile,

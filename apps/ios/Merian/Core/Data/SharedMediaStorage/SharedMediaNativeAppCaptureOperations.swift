@@ -368,6 +368,41 @@ final class SharedMediaNativeAppCaptureOperations {
         }
     }
 
+    func saveAppCaptureStill(_ input: SharedMediaCaptureDraftSourceInput, bytes: Data,
+                             replacing expected: SharedMediaCaptureDraftJournalReceipt.Snapshot?,
+                             sources: [SharedMediaCaptureDraftJournal.Source], items: [SharedMediaCaptureDraftJournal.Item],
+                             didSavePending: @escaping @MainActor (SharedMediaCaptureDraftJournalReceipt.Snapshot) -> Void) async throws
+        -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
+        try await withFiles { scope, capture, authority in
+            let revision = try expected.map { try SharedMediaStoragePolicy.add($0.value.revision, 1) } ?? 0
+            func journal(revision: Int64, sources: [SharedMediaCaptureDraftJournal.Source]) -> SharedMediaCaptureDraftJournal {
+                .init(format: .v1, profile: authority.profile, rootBindingSHA256: capture.rootBindingSHA256,
+                    scanID: input.scanID, generation: input.submissionGeneration, revision: revision, phase: .editing,
+                    sources: sources, items: items, frozenObservation: nil, frozenContext: nil,
+                    abortedPreparations: expected?.value.abortedPreparations)
+            }
+            var readySources = sources
+            guard let member = readySources.indices.last else { throw SharedMediaStorageFailure.conflict }
+            readySources[member].state = .ready
+            let pending = journal(revision: revision, sources: sources)
+            let ready = journal(revision: try SharedMediaStoragePolicy.add(revision, 1), sources: readySources)
+            #if DEBUG
+            capture.afterWriteChunk = scope.debug?.captureArtifactWritePause
+            #endif
+            return try await SharedMediaCaptureArtifactWriter.saveNewStill(input, bytes: bytes, pending: pending, ready: ready,
+                replacing: expected, container: scope.container, authority: authority, files: capture,
+                availableBytes: scope.availableBytes, journalBoundary: { point in
+                    #if DEBUG
+                    try scope.debug?.captureDraftJournalFault?(point)
+                    #endif
+                }, artifactBoundary: { point in
+                    #if DEBUG
+                    try scope.debug?.captureArtifactWriteFault?(point)
+                    #endif
+                }, didSavePending: didSavePending)
+        }
+    }
+
     func discardAppCaptureDraftItem(itemID: UUID, expected: SharedMediaCaptureDraftJournalReceipt.Snapshot) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
         try await withFiles { scope, capture, authority in
             let read = ModelContext(scope.container); read.autosaveEnabled = false
@@ -421,6 +456,13 @@ final class SharedMediaNativeAppCaptureOperations {
     func captureDraftJournalPage(after cursor: String?) async throws -> SharedMediaCaptureDraftJournalRecovery.Page {
         try await withFiles { scope, capture, authority in
             try await SharedMediaCaptureDraftJournalRecovery.page(after: cursor, container: scope.container,
+                authority: authority, files: capture)
+        }
+    }
+
+    func selectAppCaptureDraftForRestore() async throws -> SharedMediaCaptureDraftJournalRecovery.Selection {
+        try await withFiles { scope, capture, authority in
+            try await SharedMediaCaptureDraftJournalRecovery.selectForRestore(container: scope.container,
                 authority: authority, files: capture)
         }
     }

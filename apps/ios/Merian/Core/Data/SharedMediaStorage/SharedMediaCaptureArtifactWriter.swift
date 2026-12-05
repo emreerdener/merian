@@ -12,6 +12,80 @@ enum SharedMediaCaptureArtifactWriteBoundary: CaseIterable {
 @MainActor
 enum SharedMediaCaptureArtifactWriter {
     typealias Boundary = (SharedMediaCaptureArtifactWriteBoundary) throws -> Void
+    typealias JournalBoundary = (SharedMediaCaptureDraftJournalBoundary) throws -> Void
+
+    /// Valid only inside the same exclusively borrowed storage operation.
+    /// A successor can reuse the audit after accounting for its exact changes.
+    @MainActor struct StillWriteBudget {
+        fileprivate let value: SharedMediaStoragePolicy.Totals
+        fileprivate let header: SharedMediaNativeAppEligibility.Header
+        fileprivate let files: SharedMediaCaptureArtifactFiles
+
+        func totals(for header: SharedMediaNativeAppEligibility.Header,
+                    files: SharedMediaCaptureArtifactFiles) throws -> SharedMediaStoragePolicy.Totals {
+            try files.check()
+            guard self.files === files, self.header == header else { throw SharedMediaStorageFailure.stale }
+            return value
+        }
+    }
+
+    static func saveNewStill(_ input: SharedMediaCaptureDraftSourceInput, bytes: Data,
+                             pending: SharedMediaCaptureDraftJournal, ready: SharedMediaCaptureDraftJournal,
+                             replacing expected: SharedMediaCaptureDraftJournalReceipt.Snapshot?,
+                             container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
+                             files: SharedMediaCaptureArtifactFiles, availableBytes: () throws -> Int64,
+                             journalBoundary: JournalBoundary, artifactBoundary: Boundary,
+                             didSavePending: (SharedMediaCaptureDraftJournalReceipt.Snapshot) -> Void) async throws
+        -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
+        guard input.role == .sourceImage, input.context.origin == .camera,
+              pending.scanID == input.scanID, pending.generation == input.submissionGeneration,
+              let member = pending.sources.last, member.input == input, member.state == .pending,
+              Array(pending.sources.dropLast()) == (expected?.value.sources ?? []),
+              pending.sources.dropLast().allSatisfy({ $0.state == .ready || $0.state.isTerminal }),
+              pending.items.dropLast().elementsEqual(expected?.value.items ?? []),
+              case let .photo(itemID, sourceID, _) = pending.items.last,
+              itemID == member.itemID, sourceID == input.id, pending.items == ready.items,
+              ready.sources.dropLast().elementsEqual(pending.sources.dropLast()),
+              ready.sources.last == .init(itemID: member.itemID, input: input, state: .ready) else {
+            throw SharedMediaStorageFailure.conflict
+        }
+        let header = try authority.header(container)
+        var totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority,
+            files: files, verifyAdmissionGraph: true)
+        let checked = StillWriteBudget(value: totals, header: header, files: files)
+        let pendingHeader = try SharedMediaNativeAppMetadataFacts.successor(header)
+        let request = try SharedMediaCaptureArtifactRequest(source: input, profile: authority.profile,
+            writerEpoch: authority.writerEpoch, rootBindingSHA256: files.rootBindingSHA256,
+            inventoryRevision: pendingHeader.inventory.revision, allocationID: UUID(), referenceID: UUID(), leaseID: UUID())
+        try await CaptureArtifactContentValidator().validate(bytes, request: request)
+        if expected == nil { try SharedMediaCaptureDraftJournalStore.includeNewJournal(scanID: input.scanID, totals: &totals) }
+        let liability = try SharedMediaCaptureBudget.unboundPackageBytes(request)
+        var reservation = totals
+        try reservation.include(.init(packageID: input.scanID, pool: .durable, materialized: 0, reserved: liability))
+        try reservation.checkAvailable(availableBytes())
+        let saved = try await SharedMediaCaptureDraftJournalStore.saveEditing(pending, replacing: expected,
+            container: container, authority: authority, files: files, availableBytes: availableBytes,
+            boundary: journalBoundary, checkedBudget: checked)
+        didSavePending(saved)
+        try Task.checkCancellation()
+        guard try authority.header(container) == pendingHeader else { throw SharedMediaStorageFailure.stale }
+        try reservation.checkAvailable(availableBytes())
+        try reserve(request, container: container, authority: authority, boundary: artifactBoundary)
+        let reserved = try read(request, container: container, files: files)
+        let original = try await writeReserved(reserved, bytes: bytes, container: container, authority: authority,
+            files: files, boundary: artifactBoundary)
+        var readyHeader = pendingHeader
+        for _ in 0..<3 { readyHeader = try SharedMediaNativeAppMetadataFacts.successor(readyHeader) }
+        guard original.phase == .ready, original.stage?.inventoryRevision == readyHeader.inventory.revision else {
+            throw SharedMediaStorageFailure.stale
+        }
+        try totals.include(.init(packageID: input.scanID, pool: .durable, materialized: request.byteCount,
+            reserved: liability - request.byteCount))
+        try Task.checkCancellation()
+        return try await SharedMediaCaptureDraftJournalStore.saveEditing(ready, replacing: saved,
+            container: container, authority: authority, files: files, availableBytes: availableBytes,
+            boundary: journalBoundary, checkedBudget: .init(value: totals, header: readyHeader, files: files))
+    }
 
     static func materializeSource(_ input: SharedMediaCaptureDraftSourceInput, bytes: Data,
                                   container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
@@ -82,21 +156,24 @@ enum SharedMediaCaptureArtifactWriter {
         }
         try await CaptureArtifactContentValidator().validate(bytes, request: request)
         let before = try authority.header(container)
-        _ = try await audit(container, authority: authority, files: files)
-        guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
         var value: SharedMediaCaptureArtifactLedger.Snapshot
-        let context = ModelContext(container); context.autosaveEnabled = false
         let id = request.id
         var query = FetchDescriptor<SharedMediaOrdinaryArtifactRecord>(predicate: #Predicate { $0.id == id })
         query.fetchLimit = 2
-        if let existing = try context.fetch(query).first {
-            guard try SharedMediaCaptureArtifactLedger.receipt(existing).request == request else { throw SharedMediaStorageFailure.conflict }
+        if try ModelContext(container).fetchCount(query) > 0 {
             value = try read(request, container: container, files: files)
+            _ = try await audit(container, authority: authority, files: files)
+            guard try authority.header(container) == before,
+                  try read(request, container: container, files: files) == value else { throw SharedMediaStorageFailure.stale }
+            if value.phase == .ready { return value }
         } else {
             guard request.writerEpoch == authority.writerEpoch, request.inventoryRevision == before.inventory.revision else {
                 throw SharedMediaStorageFailure.stale
             }
-            var totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
+            var totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority,
+                files: files, verifyAdmissionGraph: true)
+            guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
+            let context = ModelContext(container); context.autosaveEnabled = false
             let savedParent: SharedMediaCaptureSubmissionReceipt.Snapshot?
             if request.format == .v1 {
                 guard let planSHA256 = request.planSHA256 else { throw SharedMediaStorageFailure.conflict }
@@ -122,23 +199,28 @@ enum SharedMediaCaptureArtifactWriter {
             try reserve(request, container: container, authority: authority, boundary: boundary)
             value = try read(request, container: container, files: files)
         }
-        // A saved ready receipt may be replayed only after the complete physical
-        // audit above; no new inode or reservation is created on this path.
-        if value.phase != .ready {
-            value = try await files.materialize(value, bytes: bytes, container: container,
-                authority: authority, boundary: boundary) { identity in
-                    try transition(request, partial: identity, final: nil, container: container,
-                        authority: authority, files: files, boundary: boundary)
-                } complete: { partial, final in
-                    try transition(request, partial: partial, final: final, container: container,
-                        authority: authority, files: files, boundary: boundary)
-                }
-        }
+        value = try await writeReserved(value, bytes: bytes, container: container, authority: authority,
+            files: files, boundary: boundary)
         _ = try await audit(container, authority: authority, files: files)
         guard try read(request, container: container, files: files) == value, value.phase == .ready else {
             throw SharedMediaStorageFailure.stale
         }
         return value
+    }
+
+    private static func writeReserved(_ value: SharedMediaCaptureArtifactLedger.Snapshot, bytes: Data,
+                                      container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
+                                      files: SharedMediaCaptureArtifactFiles, boundary: Boundary) async throws
+        -> SharedMediaCaptureArtifactLedger.Snapshot {
+        let request = value.request
+        return try await files.materialize(value, bytes: bytes, container: container,
+            authority: authority, boundary: boundary) { identity in
+                try transition(request, partial: identity, final: nil, container: container,
+                    authority: authority, files: files, boundary: boundary)
+            } complete: { partial, final in
+                try transition(request, partial: partial, final: final, container: container,
+                    authority: authority, files: files, boundary: boundary)
+            }
     }
 
     /// A parent already reserves its missing members. Validate membership before

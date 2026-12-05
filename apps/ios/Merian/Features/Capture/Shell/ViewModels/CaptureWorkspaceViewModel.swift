@@ -98,6 +98,7 @@ final class CaptureWorkspaceViewModel {
     var initialDraftMutationTask: Task<Void, Never>?
     var initialDraftLifecycleTask: Task<Void, Never>?
     var initialDraftLifecycleID: UUID?
+    var isRestoringInitialDraft = false
     var initialDraftOwnerID: UUID?
     var initialDraftAuthGeneration: UInt64?
     var initialDraftNotesRecovery: CaptureInitialNotesRecovery?

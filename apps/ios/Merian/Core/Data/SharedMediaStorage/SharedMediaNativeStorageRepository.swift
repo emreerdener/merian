@@ -289,7 +289,7 @@ final class SharedMediaNativeStorageRepository {
             let authority = SharedMediaNativeAppOperationAuthority(container: self.container,
                 profile: grant.profile, writerEpoch: grant.writerEpoch) {
                 guard active else { throw SharedMediaStorageFailure.closed }
-                try grant.validate(); try self.requireAppIdentity(profile: grant.profile, epoch: grant.writerEpoch)
+                try grant.validate(); try self.requireAppIdentity(profile: grant.profile, epoch: grant.writerEpoch, insideCaptureBorrow: true)
                 return try self.appHeader()
             }
             var hooks = SharedMediaNativeAppCaptureOperations.Hooks()
@@ -336,7 +336,7 @@ final class SharedMediaNativeStorageRepository {
         let result = try await SharedMediaNativeScopedAudit.runAppCapture(container: self.container, profile: grant.profile,
             files: captureFiles, header: {
                 try grant.validate()
-                try self.requireAppIdentity(profile: grant.profile, epoch: grant.writerEpoch)
+                try self.requireAppIdentity(profile: grant.profile, epoch: grant.writerEpoch, insideCaptureBorrow: true)
                 return try self.appHeader()
             }, readCheckpoint: {
                 try grant.validate()
@@ -355,13 +355,13 @@ final class SharedMediaNativeStorageRepository {
         try check()
         return (result, pending)
     }
-    private func requireAppIdentity(profile: SharedMediaNativeAppProfile, epoch: UUID, databaseReadOnly: Bool = false) throws {
+    private func requireAppIdentity(profile: SharedMediaNativeAppProfile, epoch: UUID, databaseReadOnly: Bool = false, insideCaptureBorrow: Bool = false) throws {
         guard openKind == .appDispatch, expectedOwnerID == profile.ownerID,
               originalWriterEpoch == epoch, let roots = scopedRoots,
               SharedMediaOpeningDiagnostics.cleanContext(container.mainContext.hasChanges, failure: .closed) else { throw SharedMediaStorageFailure.closed }
         if databaseReadOnly { try files.checkAuditReadIdentity(); return }
         try measuredInspection(.roots) { try SharedMediaNativeScopedEligibility.requireRoots(authority: roots.authority, photo: roots.photo, inbox: roots.inbox) }
-        try measuredInspection(.storeBinding) { try files.bindStore(binding, initializing: false) }; try measuredInspection(.photoIdentity) { try photos.checkIdentity() }; try measuredInspection(.inboxIdentity) { try inbox.check() }
+        try measuredInspection(.storeBinding) { try files.revalidateStoreBinding(binding, insideCaptureBorrow: insideCaptureBorrow) }; try measuredInspection(.photoIdentity) { try photos.checkIdentity() }; try measuredInspection(.inboxIdentity) { try inbox.check() }
         try measuredInspection(.profileMatch) { try files.bootstrapProfile().requireMatch(profile, generation: generation, authority: files.identity, sources: sources) }
     }
     private func appHeader() throws -> SharedMediaNativeAppEligibility.Header { try measuredInspection(.databaseHeader) { try SharedMediaNativeRepositoryFacts.app(container, scope: scopedIdentity) } }

@@ -18,12 +18,14 @@ extension CaptureWorkspaceViewModel {
 
     /// Emit only from a failed operation, never from retained-source presence.
     func initialMediaFailureToast(_ message: String) -> ToastPayload {
-        .error(message, action: hasUnpresentedInitialMedia ? .retry : nil)
+        let canOfferRetry = hasUnpresentedInitialMedia && hasDraftInputsForRecovery
+        return .error(message, action: canOfferRetry ? .retry : nil)
     }
 
     /// Recover the existing original and its preview; this action never submits.
     func retryInitialDraftPresentation() {
         guard hasUnpresentedInitialMedia, canRecoverInitialDraft, let session = initialDraftSession else { return }
+        if offlineToastMessage?.action?.id == .retry { offlineToastMessage = nil }
         let generation = draftSession.generation, lifecycleID = UUID()
         initialDraftLifecycleID = lifecycleID
         initialDraftLifecycleTask = Task { @MainActor [self] in
@@ -65,10 +67,14 @@ extension CaptureWorkspaceViewModel {
     /// recovery action. Missing cold sources without retained retry bytes stay
     /// held; they cannot be silently omitted from the observation.
     var canRecoverInitialDraft: Bool {
-        guard let session = initialDraftSession, session.frozenPlan == nil, !session.needsPreparationAbort,
-              canDiscardInitialDraft, !draftSession.hasUnresolvedWork,
+        guard canDiscardInitialDraft, !draftSession.hasUnresolvedWork,
               !isCapturing, !isVideoRecording, !isPreparingVideo,
               imageToCrop == nil, discardConfirmationGeneration == nil else { return false }
+        return hasDraftInputsForRecovery
+    }
+
+    private var hasDraftInputsForRecovery: Bool {
+        guard let session = initialDraftSession, session.frozenPlan == nil, !session.needsPreparationAbort else { return false }
         let retryItems = Set(initialDraftPendingSources.map(\.itemID)).union(initialDraftVideoAttempts.keys)
         guard session.sources.allSatisfy({ $0.ready || retryItems.contains($0.itemID) }) else { return false }
         return !retryItems.isEmpty || (!session.sources.isEmpty && stagedCapture.physicalItemCount == 0)
@@ -101,9 +107,11 @@ extension CaptureWorkspaceViewModel {
         let generation = draftSession.generation
         let lifecycleID = UUID()
         initialDraftLifecycleID = lifecycleID
+        isRestoringInitialDraft = true
         initialDraftLifecycleTask = Task { @MainActor [self] in
             defer {
                 if initialDraftLifecycleID == lifecycleID {
+                    isRestoringInitialDraft = false
                     initialDraftLifecycleTask = nil; initialDraftLifecycleID = nil
                     // An inbox delivery may have deferred while cold restore
                     // owned the draft. Retry after that ownership is released.
@@ -147,14 +155,20 @@ extension CaptureWorkspaceViewModel {
                     initialDraftSession = nil
                     return
                 }
-                if session.journal != nil { try await refreshInitialDraftPresentation(session, generation: generation) }
+                if session.journal != nil {
+                    try await SharedMediaOpeningDiagnostics.observeAsync(.retainedDraftReview) {
+                        try await refreshInitialDraftPresentation(session, generation: generation)
+                    }
+                }
                 if let notes = initialDraftNotesRecovery, notes.identity == session.identity {
                     fieldNotesPromptProgress = notes.progress
                     fieldNotesPromptGeneration = generation
                     initialDraftNotesRecovery = nil
                 }
                 revokeAutomaticSubmission()
+                SharedMediaOpeningDiagnostics.captureCheckpointPassed(.retainedDraftRestore)
             } catch {
+                guard !Task.isCancelled else { return }
                 SharedMediaOpeningDiagnostics.failure(error, at: .retainedDraftRestore)
                 guard isDraftAccountCurrent, draftSession.generation == generation else { return }
                 offlineToastMessage = initialMediaFailureToast("Your retained observation couldn’t be restored yet. Its media is kept.")
@@ -181,6 +195,7 @@ extension CaptureWorkspaceViewModel {
     func invalidateInitialDraftForAccountChange() {
         let previousLifecycle = initialDraftLifecycleTask
         previousLifecycle?.cancel()
+        isRestoringInitialDraft = false
         let previousAccount = initialDraftSession?.identity.ownerID ?? initialDraftOwnerID
         let sameAccount = previousAccount != nil && previousAccount == dependencies.submission.admission.accountID()
         if !sameAccount {

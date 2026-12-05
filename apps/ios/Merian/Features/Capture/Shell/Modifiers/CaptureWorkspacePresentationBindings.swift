@@ -19,8 +19,8 @@ enum CaptureWorkspacePresentationBindings {
         for viewModel: CaptureWorkspaceViewModel
     ) -> Binding<ToastPayload?> {
         Binding(
-            get: { viewModel.offlineToastMessage },
-            set: { viewModel.offlineToastMessage = $0 }
+            get: { viewModel.offlineToastMessage?.action?.id == .retry ? nil : viewModel.offlineToastMessage },
+            set: { if viewModel.offlineToastMessage?.action?.id != .retry { viewModel.offlineToastMessage = $0 } }
         )
     }
 

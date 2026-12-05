@@ -108,6 +108,27 @@ struct SharedMediaCaptureAcceptedReleaseTests {
         #expect(await cold.invalidateAndAwaitForAccountTransition())
     }
 
+    @Test func timestampChangeRetainsAcceptedOriginalsBeforeAnyReleaseIntent() async throws {
+        let fixture = try await fixture(), plan = fixture.plan
+        try await fixture.enroll()
+        let accepted = try fixture.snapshot()
+        let first = try #require(accepted.artifacts.first)
+        let url = fixture.store.directory.appendingPathComponent(first.request.finalName)
+        let original = try Data(contentsOf: url)
+        #expect(await fixture.owner.invalidateAndAwaitForAccountTransition())
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)],
+            ofItemAtPath: url.path)
+        let cold = try await fixture.store.open()
+        try await cold.resumeAppCaptureRoot()
+        #expect(cold.isReadyForCaptureDraft)
+        await #expect(throws: SharedMediaStorageFailure.conflict) {
+            _ = try await cold.releaseAppCaptureSubmission(scanID: plan.scanID, generation: plan.generation)
+        }
+        #expect(try fixture.snapshot() == accepted)
+        #expect(try Data(contentsOf: url) == original)
+        #expect(await cold.invalidateAndAwaitForAccountTransition())
+    }
+
     @Test func completedContinuationUsesHistoryOwnerAndResumesCleanupWithoutEnrollment() async throws {
         let fixture = try await fixture(), plan = fixture.plan
         let history = ObservationHistoryEnrollmentOwner()

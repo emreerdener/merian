@@ -8,6 +8,49 @@ import XCTest
 @testable import Merian
 
 extension CaptureWorkspaceViewModelRefinementTests {
+    func testStillCaptureKeepsProgressVisibleWhenPendingOriginalFillsLastSlot() {
+        RevenueCatManager.shared.isSubscribed = false
+        RevenueCatManager.shared.isProActive = false
+        let viewModel = CaptureWorkspaceViewModel(diContainer: .preview,
+            preparedImageLoader: { _ in nil }, prewarmHeadersOnInit: false)
+        viewModel.isCapturing = true
+        viewModel.initialDraftMutationTask = Task {}
+        viewModel.initialDraftPendingSources.append(.init(itemID: UUID(), bytes: makePNGData(), role: .sourceImage,
+            contentType: "image/png", context: .init(origin: .camera, cameraVerticalCenter: 0.5), review: nil))
+
+        XCTAssertFalse(viewModel.canUseCaptureControls(in: .visual))
+        XCTAssertTrue(viewModel.shouldShowCaptureControls(in: .visual))
+        XCTAssertFalse(viewModel.shouldShowCaptureControls(in: .audio))
+        XCTAssertTrue(viewModel.areCaptureActionsBlocked)
+        XCTAssertFalse(viewModel.shouldPresentActiveScanToolbar)
+
+        viewModel.isCapturing = false
+        viewModel.initialDraftMutationTask = nil
+        XCTAssertFalse(viewModel.shouldShowCaptureControls(in: .visual))
+    }
+
+    func testInterruptedOriginalKeepsRetryAvailableWithoutPresentingAnEmptyToolbar() {
+        let viewModel = CaptureWorkspaceViewModel(diContainer: .preview,
+            preparedImageLoader: { _ in nil }, prewarmHeadersOnInit: false)
+        let session = CaptureInitialDraftSession(identity: .init(ownerID: UUID(), scanID: UUID(), generation: UUID()),
+            requireCurrent: {}, resolveOwner: { throw SharedMediaStorageFailure.unavailable })
+        viewModel.initialDraftSession = session
+        let ordinaryError = viewModel.initialMediaFailureToast("Couldn’t take a photo")
+        viewModel.offlineToastMessage = ordinaryError
+        let timedToast = CaptureWorkspacePresentationBindings.offlineToast(for: viewModel)
+        XCTAssertEqual(timedToast.wrappedValue, ordinaryError)
+        viewModel.initialDraftPendingSources.append(.init(itemID: UUID(), bytes: makePNGData(), role: .sourceImage,
+            contentType: "image/png", context: .init(origin: .camera, cameraVerticalCenter: 0.5), review: nil))
+        let recovery = viewModel.initialMediaFailureToast("Couldn’t finish staging")
+        XCTAssertEqual(recovery.action, .retry)
+        viewModel.offlineToastMessage = recovery
+        XCTAssertNil(timedToast.wrappedValue)
+        timedToast.wrappedValue = nil
+        XCTAssertEqual(viewModel.offlineToastMessage, recovery)
+        XCTAssertTrue(viewModel.isDraftMutationLocked)
+        XCTAssertFalse(viewModel.shouldPresentActiveScanToolbar)
+    }
+
     func testUnvisitedImportedPhotoGetsSquareArtifactsAndUncroppedEditorSource() async throws {
         let source = UIGraphicsImageRenderer(size: CGSize(width: 180, height: 80)).pngData { context in
             UIColor.green.setFill()

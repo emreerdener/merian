@@ -41,20 +41,66 @@ identify failed filesystem/profile checks. These observations rethrow the same
 error and never save, roll back or reset a caller's context. Nested failures can
 emit both the specific checkpoint and its enclosing opening stage.
 
+Capture reopening can read a ready original when its file timestamps have
+changed. The device, inode and length must match its saved receipt, and a read
+through the locked capture directory must prove the original SHA-256 and a
+stable current file identity. The proof lasts for that audit or read. Release,
+discard and erasure still require the saved exact file identity, and the saved
+receipt and original bytes stay intact. The local `captureReadyFile` diagnostic
+records only the outcome category.
+
+Still-photo failures also report their checkpoint between draft admission,
+shutter, original retention, and review. Capture-root admission reports when an
+operation is already active. Both logs use fixed names and error categories.
+
+Capture draft discovery, staging, and review queue for the next exclusive
+storage slot. Pending draft operations take their turn before new background
+work, while any admitted operation runs to completion. The wait holds no account
+lease and can be cancelled on lifecycle or account changes. Account, lifetime,
+and file checks run again when a draft operation enters. Capture shows progress
+while reopening a retained observation.
+
 ## Media preparation and failure feedback — December 1, 2026
 
 Retaining an original before its preview is ready is a normal preparation state,
 not proof of failure. Initial media without a presentation does not create a
 recovery toolbar or empty add-media slots. Once preparation succeeds, the normal
 review toolbar presents the media. Existing staged content and frozen-request
-controls keep their established behavior.
+controls keep their established behavior. If the pending photo reserves the last
+slot, the shutter continues showing preparation progress with capture actions
+disabled until review opens or staging reports a failure.
+
+Initial photo staging records local elapsed timings for draft load, shutter,
+location, original retention, Camera Roll saving, draft notes, and review
+preparation. Timing records omit media and account details.
+
+Opening or recovering the native Capture root synchronizes its control files.
+While that root stays locked, ledger verification checks the published control
+bytes and file identities without synchronizing the same controls at each read.
+Original writes retain their file, directory, and journal durability checks.
+
+A new original runs the full admission graph and capacity calculation within one
+verified storage scope. A new camera still saves the pending journal, original,
+and ready journal under one native storage lock. The save carries the original
+and metadata charges through the exact ledger and journal revisions. The app
+prepares the new photo's disposable Review preview during the save and uses it
+only when its digest and recipe match the ready source. Review relies on that
+exact receipt. Root qualification runs when the next consumer needs it, and
+submission still derives evidence from the retained original.
+
+Ready replays still audit the entire root once. Cold restore audits the root
+before paging through journals in the same locked operation, then opens the
+exact saved receipt. Interrupted originals that still need promotion follow the
+existing recovery path, and ambiguous drafts remain held.
 
 Actual staging/restoration failures use the existing top toast. When the same
 retained initial media can be recovered, its Retry action prepares the existing
 sources for review without submitting or recapturing. The action is bound to the
 current toast, session, generation and account and becomes unavailable during
-work. Failure feedback is emitted by failed operations, never inferred from
-retained-source presence. Originals and companion membership stay intact.
+work. An actionable recovery toast stays visible until Retry starts or the
+retained original opens in review. Failure feedback is emitted by failed
+operations, never inferred from retained-source presence. Originals and
+companion membership stay intact.
 
 Video staging, presentation and explicit recovery failures emit fixed local
 `media-opening` stage/category diagnostics without media paths or account data.

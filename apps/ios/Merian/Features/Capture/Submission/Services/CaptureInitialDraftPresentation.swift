@@ -6,6 +6,10 @@ import UIKit
 @MainActor
 struct CaptureInitialDraftPresentation {
     enum Mode: Equatable { case editing, frozenReadOnly }
+    struct SavedStill: Sendable {
+        let input: SharedMediaCaptureDraftSourceInput
+        let prepared: CaptureInitialPhotoPresentation.PreparedStill
+    }
     let capture: StagedCapture
     let resources: CaptureDraftPresentationResources
     var ownedPaths: Set<String> { resources.paths }
@@ -15,6 +19,7 @@ struct CaptureInitialDraftPresentation {
     static func make(journal: SharedMediaCaptureDraftJournal,
                      mode: Mode = .editing,
                      resources: CaptureDraftPresentationResources? = nil,
+                     savedStill: SavedStill? = nil,
                      prepareVideo: @escaping @Sendable (CaptureScanVideoPreparationRequest) async throws -> PreparedCaptureScanVideo = {
                          var dependencies = CaptureScanVideoMediaPreparer.Dependencies.live
                          dependencies.audio = { _ in nil }
@@ -47,8 +52,14 @@ struct CaptureInitialDraftPresentation {
                 switch item {
                 case let .photo(id, sourceID, recipe):
                     let input = try source(sourceID)
-                    let bytes = try await read(input)
-                    let preview = try await CaptureInitialPhotoPresentation().make(bytes, recipe: recipe)
+                    let preview: CaptureInitialPhotoPresentation.Preview
+                    if mode == .editing, let savedStill, savedStill.input == input,
+                       savedStill.prepared.sourceSHA256 == input.sha256, savedStill.prepared.recipe == recipe {
+                        preview = savedStill.prepared.preview
+                    } else {
+                        let bytes = try await read(input)
+                        preview = try await CaptureInitialPhotoPresentation().make(bytes, recipe: recipe)
+                    }
                     var original = IdentifiableImage(image: UIImage(cgImage: preview.original.image),
                         environmentContext: input.context.facts?.environmentContext,
                         isFromGallery: input.context.origin == .imported,
@@ -115,11 +126,22 @@ struct CaptureInitialDraftPresentation {
     }
 }
 
-private actor CaptureInitialPhotoPresentation {
+actor CaptureInitialPhotoPresentation {
     struct Preview: Sendable {
         let original: SendableCGImage
         let thumbnail: SendableCGImage
         let output: OriginalPhotoRenderer.Output
+    }
+
+    struct PreparedStill: Sendable {
+        fileprivate let sourceSHA256: String
+        fileprivate let recipe: SharedMediaNativePreparationRecipe
+        fileprivate let preview: Preview
+    }
+
+    func prepareStill(_ bytes: Data, recipe: SharedMediaNativePreparationRecipe) async throws -> PreparedStill {
+        let preview = try await make(bytes, recipe: recipe)
+        return .init(sourceSHA256: SharedMediaAcquisitionEncoding.digest(bytes), recipe: recipe, preview: preview)
     }
 
     func make(_ bytes: Data, recipe: SharedMediaNativePreparationRecipe) async throws -> Preview {

@@ -28,10 +28,11 @@ struct SharedMediaCaptureArtifactWriterTests {
                 planSHA256: String(repeating: "b", count: 64), itemIndex: 0, role: .sourceAudio,
                 frameIndex: nil, contentType: "audio/wav", byteCount: Int64(byteCount), sha256: SharedMediaAcquisitionEncoding.digest(bytes))
         }
-        func open() async throws -> SharedMediaNativeOriginalOwner {
+        func open(trace: SharedMediaNativeDebugHooks.InspectionTrace? = nil) async throws -> SharedMediaNativeOriginalOwner {
             let discovery = try SharedMediaNativeBootstrapDiscovery.qualification(container: container,
                 startup: startup, parent: base.parent, ownerID: base.ownerID)
             let owner = try base.dispatchOwner()
+            if let trace { try owner.configureAppOpeningForTesting(trace: trace) }
             _ = try await owner.openApp(container: container, discovery: discovery)
             return owner
         }
@@ -39,6 +40,30 @@ struct SharedMediaCaptureArtifactWriterTests {
             let context = ModelContext(container); context.autosaveEnabled = false
             return try context.fetch(FetchDescriptor<SharedMediaOrdinaryArtifactRecord>())
         }
+    }
+
+    @Test func heldWriterRevalidatesWithoutResyncingPublishedControls() async throws {
+        let store = try await Store()
+        let trace = SharedMediaNativeDebugHooks.InspectionTrace { _ in }
+        let owner = try await store.open(trace: trace)
+        func controlSyncs() -> Int64 {
+            trace.componentSummaries.filter { $0.component == .controlParentSync || $0.component == .controlFileSync }
+                .reduce(0) { $0 + $1.calls }
+        }
+        let afterOpen = controlSyncs()
+        #expect(afterOpen > 0)
+        var beforeReservation: Int64?, afterWrite: Int64?
+        try owner.configureCaptureArtifactWritingForTesting { point in
+            if point == .beforeReservationSave { beforeReservation = controlSyncs() }
+            if point == .afterReadySave { afterWrite = controlSyncs() }
+        }
+
+        let artifact = try await owner.materializeAppCaptureArtifact(store.input, bytes: store.bytes)
+        #expect(artifact.phase == .ready)
+        #expect(try #require(beforeReservation) > afterOpen)
+        #expect(try #require(afterWrite) == beforeReservation)
+        #expect(try Data(contentsOf: store.directory.appendingPathComponent(artifact.request.finalName)) == store.bytes)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
     }
 
     @Test func writesExactBytesAndReplaysAfterColdOpenWithoutNewOwnership() async throws {
@@ -98,6 +123,28 @@ struct SharedMediaCaptureArtifactWriterTests {
             frameIndex: nil, contentType: "audio/wav", byteCount: 96, sha256: store.input.sha256)
         await #expect(throws: (any Error).self) { _ = try await owner.materializeAppCaptureArtifact(changed, bytes: store.bytes) }
         #expect(try await owner.materializeAppCaptureArtifact(store.input, bytes: store.bytes) == value)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
+    @Test func driftBlocksFreshAdmissionAndReadyReplayWithoutCreatingAnArtifact() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let saved = try await owner.materializeAppCaptureArtifact(store.input, bytes: store.bytes)
+        let original = store.directory.appendingPathComponent(saved.request.finalName)
+        let changed = Data(repeating: 99, count: store.bytes.count)
+        try changed.write(to: original)
+
+        let next = CaptureDraftSourceBindingTests().source(store)
+        await #expect(throws: (any Error).self) {
+            _ = try await owner.materializeAppCaptureSource(next, bytes: store.bytes)
+        }
+        await #expect(throws: (any Error).self) {
+            _ = try await owner.materializeAppCaptureArtifact(store.input, bytes: store.bytes)
+        }
+        let rows = try store.rows()
+        #expect(rows.count == 1)
+        let row = try #require(rows.first)
+        #expect(try SharedMediaCaptureArtifactLedger.receipt(row) == saved)
+        #expect(try Data(contentsOf: original) == changed)
         #expect(await owner.invalidateAndAwaitForAccountTransition())
     }
 
