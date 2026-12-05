@@ -39,9 +39,17 @@ struct CaptureWorkspacePresentationModifier: ViewModifier {
             .ignoresSafeArea(.keyboard, edges: viewModel.isFieldNotesOccupied ? [] : .bottom)
             .merianSystemFeedback(
                 toast: offlineToastMessageBinding,
-                toastAction: CaptureWorkspacePresentationBindings.retainedMediaToastAction(for: viewModel),
                 toastAlignment: .top
             )
+            .overlay(alignment: .top) {
+                if let toast = viewModel.offlineToastMessage, toast.action?.id == .retry {
+                    let action = CaptureWorkspacePresentationBindings.retainedMediaToastAction(for: viewModel).wrappedValue
+                    ToastPayloadBanner(payload: toast, onDismiss: nil, onAction: action)
+                        .id(toast.id)
+                        .padding(.top, 16)
+                        .allowsHitTesting(action != nil)
+                }
+            }
             .environment(\.composingCenter, viewModel.composingZoneVerticalCenter)
             .modifier(ExternalImageImportRetryModifier(
                 viewModel: viewModel,

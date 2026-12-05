@@ -160,6 +160,23 @@ final class SharedMediaStorageFileOwner {
     /// clear this marker on errors: unresolved initialization must fail closed.
     func bindStore(_ binding: Data, initializing: Bool) throws {
         try check()
+        try requireStoreBinding(binding, initializing: initializing)
+        try check()
+    }
+
+    func revalidateStoreBinding(_ binding: Data, insideCaptureBorrow: Bool) throws {
+        guard insideCaptureBorrow else { return try bindStore(binding, initializing: false) }
+        guard let nativeBootstrap else { throw SharedMediaStorageFailure.closed }
+        func checkpoint() throws {
+            try nativeBootstrap.revalidateBorrowedCaptureControls()
+            try checkFileIdentity()
+        }
+        try checkpoint()
+        try requireStoreBinding(binding, initializing: false)
+        try checkpoint()
+    }
+
+    private func requireStoreBinding(_ binding: Data, initializing: Bool) throws {
         guard binding.count <= 512 else { throw SharedMediaStorageFailure.invalid }
         let name = "com.merian.shared-media-store-v1"
         let size = fgetxattr(descriptor, name, nil, 0, 0, 0)
@@ -173,7 +190,6 @@ final class SharedMediaStorageFileOwner {
             let result = binding.withUnsafeBytes { fsetxattr(descriptor, name, $0.baseAddress, binding.count, 0, XATTR_CREATE) }
             guard result == 0, fsync(descriptor) == 0 else { throw SharedMediaStorageFailure.unavailable }
         }
-        try check()
     }
 
     func availableBytes() throws -> Int64 {

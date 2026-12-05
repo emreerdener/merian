@@ -9,6 +9,33 @@ extension CaptureWorkspaceViewModel {
             && dependencies.photoOriginalPreparation == nil && !usesNativePhotoComposition)
     }
 
+    var canOpenSavedObservations: Bool {
+        usesInitialDraftComposition && stagedCapture.isEmpty && descriptionDraft.isEmpty && !hasInitialDraftLiability
+            && !areCaptureActionsBlocked && !isCapturing && !isVideoRecording && !isPreparingVideo
+            && dependencies.submission.admission.accountID() != nil
+            && !dependencies.submission.admission.isLibraryAccessBlocked()
+    }
+
+    func loadSavedInitialDrafts() async throws -> [CaptureInitialDraftAccess.Entry] {
+        guard activeSheet == .savedObservations, let account = dependencies.submission.admission.accountID() else {
+            throw SharedMediaStorageFailure.closed
+        }
+        let access = CaptureInitialDraftAccess(ownerID: account, diContainer: diContainer)
+        var entries = try await access.savedEntries()
+        guard activeSheet == .savedObservations else { throw CancellationError() }
+        let savedIDs = Set(entries.map(\.id))
+        for (id, parked) in parkedInitialDrafts where parked.identity.ownerID == account &&
+            !savedIDs.contains(id) && !retiringParkedDraftIDs.contains(id) {
+            let dates = parked.sources.compactMap { $0.context.facts?.addedAt } + parked.videos.values.map { $0.facts.addedAt }
+            entries.append(.init(identity: parked.identity, date: dates.max()))
+        }
+        return entries.sorted { lhs, rhs in
+            let firstDate = lhs.date ?? .distantPast, secondDate = rhs.date ?? .distantPast
+            if firstDate != secondDate { return firstDate > secondDate }
+            return lhs.id.uuidString < rhs.id.uuidString
+        }
+    }
+
     func requireInitialDraft(_ session: CaptureInitialDraftSession, generation: UUID) throws {
         guard !Task.isCancelled, initialDraftSession === session,
               draftSession.generation == generation, isDraftAccountCurrent,
@@ -18,29 +45,49 @@ extension CaptureWorkspaceViewModel {
         }
     }
 
-    /// Called inside the registered producer work, before loading source bytes.
-    /// Reopening can discover a saved draft; it must never silently merge that
-    /// draft with a legacy staging buffer or another account's presentation.
-    func resolveInitialDraft() async throws -> CaptureInitialDraftSession {
+    /// The shutter opens a fresh editor. Reopening always takes a user-selected entry.
+    func resolveInitialDraft(restoring entry: CaptureInitialDraftAccess.Entry? = nil) async throws -> CaptureInitialDraftSession {
         guard usesInitialDraftComposition, let account = dependencies.submission.admission.accountID(),
               isDraftAccountCurrent, !dependencies.submission.admission.isLibraryAccessBlocked() else {
             throw SharedMediaStorageFailure.closed
         }
-        if let initialDraftSession {
+        if entry == nil, let initialDraftSession {
             try requireInitialDraft(initialDraftSession, generation: draftSession.generation)
             return initialDraftSession
         }
-        guard stagedCapture.physicalItemCount == 0 else { throw SharedMediaStorageFailure.conflict }
+        guard stagedCapture.physicalItemCount == 0,
+              entry == nil || (stagedCapture.isEmpty && descriptionDraft.isEmpty) else { throw SharedMediaStorageFailure.conflict }
         let generation = draftSession.generation
         let authGeneration = diContainer.supabaseManager.authSessionGeneration
+        let access = CaptureInitialDraftAccess(ownerID: account, diContainer: diContainer)
+        let session: CaptureInitialDraftSession
+        if let entry {
+            let parked = parkedInitialDrafts[entry.id]
+            guard !hasInitialDraftLiability, !retiringParkedDraftIDs.contains(entry.id), entry.receipt != nil || parked != nil,
+                  parked.map({ $0.identity == entry.identity }) ?? true else {
+                throw SharedMediaStorageFailure.stale
+            }
+            session = try await access.resume(entry)
+        } else {
+            session = try access.fresh()
+        }
         if initialDraftProducerResources == nil {
             initialDraftProducerResources = try await diContainer.nativeMediaLifecycle.captureDraftProducerResources(ownerID: account)
         }
-        let session = try await CaptureInitialDraftSession.app(ownerID: account, diContainer: diContainer)
         guard draftSession.generation == generation, isDraftAccountCurrent,
               diContainer.supabaseManager.authSessionGeneration == authGeneration,
               dependencies.submission.admission.accountID() == account else { throw SharedMediaStorageFailure.closed }
         initialDraftSession = session
+        if let entry, let parked = parkedInitialDrafts.removeValue(forKey: entry.id) {
+            initialDraftPendingSources = parked.sources
+            initialDraftNotesRecovery = parked.notes
+            initialDraftVideoAttempts = parked.videos
+            initialDraftTemporaryFiles.merge(parked.videoFiles) { _, saved in saved }
+            if !parked.videos.isEmpty {
+                guard let resources = try initialDraftProducerResources?.currentValue() else { throw SharedMediaStorageFailure.closed }
+                for itemID in parked.videos.keys { try registerInitialVideoRecovery(itemID: itemID, resources: resources) }
+            }
+        }
         if stagedCapture.isEmpty, let journal = session.journal {
             stagedCapture.observationContexts = journal.value.items.compactMap {
                 guard case let .description(id, text) = $0 else { return nil }
@@ -67,10 +114,11 @@ extension CaptureWorkspaceViewModel {
         initialDraftProducerResources = nil
     }
 
-    func refreshInitialDraftPresentation(_ session: CaptureInitialDraftSession, generation: UUID) async throws {
+    func refreshInitialDraftPresentation(_ session: CaptureInitialDraftSession, generation: UUID,
+                                         savedStill: CaptureInitialDraftPresentation.SavedStill? = nil) async throws {
         try requireInitialDraft(session, generation: generation)
         try await releaseInitialDraftPresentation()
-        let retained = try await diContainer.nativeMediaLifecycle.captureDraftPresentation(session: session)
+        let retained = try await diContainer.nativeMediaLifecycle.captureDraftPresentation(session: session, savedStill: savedStill)
         // Keep the cleanup handle before any subsequent validation can fail.
         initialDraftPresentation = retained
         try requireInitialDraft(session, generation: generation)
@@ -79,6 +127,7 @@ extension CaptureWorkspaceViewModel {
         draftOwnedFiles = [] // Only the retained presentation may retire its files.
         descriptionDraft = .init(freeText: presentation.capture.observationContexts.map { $0.context.freeText }.joined(separator: "\n\n"))
         isReviewActive = stagedCapture.physicalItemCount > 0
+        if isReviewActive, offlineToastMessage?.action?.id == .retry { offlineToastMessage = nil }
     }
 
     /// Persist the visible description with stable identity. Physical membership

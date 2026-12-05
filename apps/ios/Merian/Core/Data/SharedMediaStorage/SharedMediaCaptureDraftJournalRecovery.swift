@@ -10,6 +10,9 @@ enum SharedMediaCaptureDraftJournalRecovery {
         let drafts: [SharedMediaCaptureDraftJournalReceipt.Snapshot]
         let nextCursor: String?
     }
+    enum Selection: Equatable, Sendable {
+        case empty, retained(SharedMediaCaptureDraftJournalReceipt.Snapshot), ambiguous
+    }
     static let pageSize = 16
 
     /// A source can have committed its bytes just before the journal's ready
@@ -63,7 +66,46 @@ enum SharedMediaCaptureDraftJournalRecovery {
         }
         let before = try authority.header(container)
         _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
-        guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
+        return try readPage(after: cursor, container: container, authority: authority, files: files, header: before)
+    }
+
+    static func selectForRestore(container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
+                                 files: SharedMediaCaptureArtifactFiles) async throws -> Selection {
+        let before = try authority.header(container)
+        let drafts = try await listForRestore(container: container, authority: authority, files: files)
+        guard drafts.count <= 1 else { return .ambiguous }
+        guard let selected = drafts.first else { return .empty }
+        guard try SharedMediaCaptureDraftJournalReceipt.matching(scanID: selected.value.scanID,
+            generation: selected.value.generation, context: ModelContext(container)) == selected,
+            try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
+        return .retained(selected)
+    }
+
+    /// List eligible receipts under one audited root borrow. Selection later
+    /// revalidates the chosen receipt before reopening any original.
+    static func listForRestore(container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
+                               files: SharedMediaCaptureArtifactFiles) async throws -> [SharedMediaCaptureDraftJournalReceipt.Snapshot] {
+        let before = try authority.header(container)
+        _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
+        var cursor: String?, drafts: [SharedMediaCaptureDraftJournalReceipt.Snapshot] = []
+        for _ in 0..<64 {
+            let page = try readPage(after: cursor, container: container, authority: authority, files: files, header: before)
+            drafts.append(contentsOf: page.drafts.filter { $0.value.phase != .accepted })
+            guard drafts.count <= PhotoPreparationPolicy.maximumPackages else { throw SharedMediaStorageFailure.capacity }
+            if let next = page.nextCursor {
+                guard next != cursor else { throw SharedMediaStorageFailure.conflict }
+                cursor = next
+                continue
+            }
+            return drafts
+        }
+        throw SharedMediaStorageFailure.capacity
+    }
+
+    private static func readPage(after cursor: String?, container: ModelContainer,
+                                 authority: SharedMediaNativeAppOperationAuthority, files: SharedMediaCaptureArtifactFiles,
+                                 header: SharedMediaNativeAppEligibility.Header) throws -> Page {
+        guard try authority.header(container) == header else { throw SharedMediaStorageFailure.stale }
         let context = ModelContext(container); context.autosaveEnabled = false
         var query: FetchDescriptor<SharedMediaCaptureDraftJournalRecord>
         if let cursor {
@@ -83,7 +125,7 @@ enum SharedMediaCaptureDraftJournalRecovery {
             if saved.value.phase != .released { drafts.append(saved) }
         }
         try files.check()
-        guard try authority.header(container) == before, !context.hasChanges else { throw SharedMediaStorageFailure.stale }
+        guard try authority.header(container) == header, !context.hasChanges else { throw SharedMediaStorageFailure.stale }
         return .init(drafts: drafts, nextCursor: rows.count > pageSize ? rows[pageSize - 1].cursorKey : nil)
     }
 }

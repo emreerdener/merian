@@ -7,6 +7,12 @@ extension CaptureWorkspaceViewModel {
         mediaReviewPresentationID != nil || imageToCrop != nil
     }
 
+    func shouldShowCaptureControls(in mode: CaptureMode) -> Bool {
+        canUseCaptureControls(in: mode)
+            || (mode == .visual && initialDraftMutationTask != nil && isCapturing
+                && !isVideoRecording && !isPreparingVideo)
+    }
+
     var isAutomaticSubmissionArmed: Bool {
         !usesNativePhotoComposition && diContainer.appSettings.autoSubmitScans && draftSession.automaticAttempt != nil
             && !dependencies.submission.admission.isLibraryAccessBlocked()

@@ -6,12 +6,18 @@ enum SharedMediaOpeningDiagnostics {
     enum Stage: String {
         case draftWorkAdmission, draftProducerAdmission, storeFence, nativeDiscovery
         case nativeOwnerOpen, retainedDraftRestore, initialPhotoStage
+        case retainedDraftOwner, retainedDraftDiscovery, retainedDraftSelection, retainedDraftOpen, retainedDraftReview
         case initialVideoStage, initialVideoPresentation, retainedDraftRetry
+        case photoDraftWork, photoDraftLoad, photoDraftCurrent, photoDraftFrozen, photoDraftSourcesPending, photoDraftFull
+        case photoShutter, photoOriginalRetention, photoDraftNotes, photoReview
+        case captureDraftOwnerAdmission, captureDraftJournalSave, captureDraftOriginalWrite
         case startupContainerUnavailable, startupAdmissionUnavailable, startupConfiguration, captureExecutionOpen
         case nativeIdentity, nativeRepository, nativeInspection, captureRootResume, mainContextClean
     }
 
     enum CaptureStage: String {
+        case initialPhotoDraftLoad, initialPhotoShutter, initialPhotoLocation
+        case initialPhotoRetention, initialPhotoCameraRoll, initialPhotoNotes, initialPhotoReview
         case sourceRecovery, evidencePreparation, acceptance, presentationRelease
         case fundingDrain, executionDrain, historyDrain, executionPage, executionClaim, executionDispatch, executionRecovery
     }
@@ -26,19 +32,38 @@ enum SharedMediaOpeningDiagnostics {
     static func captureOperation<Value>(_ stage: CaptureStage, operation: () async throws -> Value) async rethrows -> Value {
         let start = ProcessInfo.processInfo.systemUptime
         captureEvent(stage, .started)
+        echoPhotoTiming(stage, .started)
         do {
             let value = try await operation()
             let milliseconds = Int((ProcessInfo.processInfo.systemUptime - start) * 1_000)
             MerianLog.data.info("capture-handoff stage=\(stage.rawValue, privacy: .public) event=finished elapsed_ms=\(milliseconds, privacy: .public)")
+            echoPhotoTiming(stage, .finished, milliseconds: milliseconds)
             return value
         } catch {
             let milliseconds = Int((ProcessInfo.processInfo.systemUptime - start) * 1_000), reason = category(error)
             MerianLog.data.error("capture-handoff stage=\(stage.rawValue, privacy: .public) event=failed elapsed_ms=\(milliseconds, privacy: .public) category=\(reason, privacy: .public)")
+            echoPhotoTiming(stage, .failed, milliseconds: milliseconds, failureCategory: reason)
             throw error
         }
     }
 
+    private static func echoPhotoTiming(
+        _ stage: CaptureStage,
+        _ event: CaptureEvent,
+        milliseconds: Int? = nil,
+        failureCategory: String? = nil
+    ) {
+        guard echoCaptureCheckpoints, stage.rawValue.hasPrefix("initialPhoto") else { return }
+        var line = "CAPTURE_TIMING stage=\(stage.rawValue) event=\(event.rawValue)"
+        if let milliseconds { line += " elapsed_ms=\(milliseconds)" }
+        if let failureCategory { line += " category=\(failureCategory)" }
+        print(line)
+    }
+
     enum FileOperation: String { case directoryOpen }
+    enum CaptureReadyFileOutcome: String { case missingFinal, lengthChanged, identityChanged, contentChanged, bytesVerifiedAfterTimestampChange }
+
+    private static let echoCaptureCheckpoints = ProcessInfo.processInfo.environment["MERIAN_LOCAL_CAPTURE_CHECKPOINTS"] == "1"
 
     static func category(_ error: Error) -> String {
         if error is CancellationError { return "cancelled" }
@@ -77,10 +102,27 @@ enum SharedMediaOpeningDiagnostics {
     static func failure(_ error: Error, at stage: Stage) {
         let category = category(error)
         MerianLog.data.error("media-opening stage=\(stage.rawValue, privacy: .public) category=\(category, privacy: .public)")
+        if echoCaptureCheckpoints { print("CAPTURE_CHECK stage=\(stage.rawValue) category=\(category)") }
+    }
+
+    static func captureCheckpointPassed(_ stage: Stage) {
+        if echoCaptureCheckpoints { print("CAPTURE_CHECK stage=\(stage.rawValue) outcome=passed") }
+    }
+
+    static func captureRootClosed(activeOperation: Bool) -> SharedMediaStorageFailure {
+        let stage = activeOperation ? "captureRootActiveOperation" : "captureRootIneligible"
+        MerianLog.data.error("media-opening stage=\(stage, privacy: .public) category=storageClosed")
+        if echoCaptureCheckpoints { print("CAPTURE_CHECK stage=\(stage) category=storageClosed") }
+        return .closed
     }
 
     static func filesystemFailure(_ operation: FileOperation, code: Int32) {
         MerianLog.data.error("media-filesystem operation=\(operation.rawValue, privacy: .public) errno=\(code, privacy: .public)")
+    }
+
+    static func captureReadyFile(_ outcome: CaptureReadyFileOutcome) {
+        MerianLog.data.info("media-filesystem operation=captureReadyFile outcome=\(outcome.rawValue, privacy: .public)")
+        if echoCaptureCheckpoints { print("CAPTURE_CHECK captureReadyFile=\(outcome.rawValue)") }
     }
 
     /// Observe a refusal without wrapping the error or changing retry semantics.
@@ -94,7 +136,11 @@ enum SharedMediaOpeningDiagnostics {
 
     @MainActor
     static func observeAsync<Value>(_ stage: Stage, operation: () async throws -> Value) async rethrows -> Value {
-        do { return try await operation() } catch {
+        do {
+            let value = try await operation()
+            if stage == .captureRootResume { captureCheckpointPassed(stage) }
+            return value
+        } catch {
             failure(error, at: stage)
             throw error
         }

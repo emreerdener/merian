@@ -119,6 +119,7 @@ final class SharedMediaNativeBootstrapFiles {
     private var baseNames: Set<String> { SharedMediaNativeBootstrapCodec.allowedNames(parentReceipt: expectedParentReceipt) }
     private var captureSnapshot: SharedMediaCaptureControlSnapshot?
     private var captureSnapshotValid = true, captureQualified = false
+    private var captureBorrowActive = false
     var captureRootNeedsRecovery: Bool { captureSnapshot != nil && !captureQualified }
     private var expectedNames: Set<String> { baseNames.union(captureSnapshot?.names ?? []) }
     private var expectedIdentities: [String] = []
@@ -134,15 +135,15 @@ final class SharedMediaNativeBootstrapFiles {
         let fd = handle.fd
         parentHandle = handle; parentIdentity = try Self.identity(fd)
         try authority.validateDatabase()
-        expectedParentReceipt = try Self.read(fd, SharedMediaNativeBootstrapCodec.parentReceiptName)
+        expectedParentReceipt = try SharedMediaNativeControlFile.read(fd, SharedMediaNativeBootstrapCodec.parentReceiptName)
         try SharedMediaNativeBootstrapCodec.validateParent(expectedParentReceipt, store: authority.storeIdentity,
             storeParent: storeParentIdentity, parent: parentIdentity)
         let initialNames = try Self.names(fd, maximum: baseNames.count + SharedMediaCaptureRootJournal.names.count)
         let allowed = authority.existingOnly ? baseNames.union(SharedMediaCaptureRootJournal.names) : baseNames
         guard initialNames.isSubset(of: allowed) else { throw SharedMediaStorageFailure.conflict }
-        let savedIntent = try Self.read(fd, SharedMediaNativeBootstrapCodec.intentName)
-        let savedFinal = try Self.read(fd, SharedMediaNativeBootstrapCodec.finalName)
-        let savedProgress = try SharedMediaNativeBootstrapCodec.progressNames.map { try Self.read(fd, $0) }
+        let savedIntent = try SharedMediaNativeControlFile.read(fd, SharedMediaNativeBootstrapCodec.intentName)
+        let savedFinal = try SharedMediaNativeControlFile.read(fd, SharedMediaNativeBootstrapCodec.finalName)
+        let savedProgress = try SharedMediaNativeBootstrapCodec.progressNames.map { try SharedMediaNativeControlFile.read(fd, $0) }
         if authority.existingOnly { guard savedIntent != nil, savedFinal != nil else { throw SharedMediaStorageFailure.conflict } }
         guard savedIntent != nil || savedFinal == nil else { throw SharedMediaStorageFailure.conflict }
         if savedIntent == nil {
@@ -180,7 +181,7 @@ final class SharedMediaNativeBootstrapFiles {
         if savedFinal == nil {
             try authority.requireUnassociatedDatabase()
             try requireSpace(materializedBytes: PhotoPreparationPolicy.add([Int64(savedIntent?.count ?? 0), Int64(expectedParentReceipt?.count ?? 0)] + savedProgress.map { Int64($0?.count ?? 0) }))
-            if savedIntent == nil { try Self.write(fd, SharedMediaNativeBootstrapCodec.intentName, expectedIntent) }
+            if savedIntent == nil { try SharedMediaNativeControlFile.write(fd, SharedMediaNativeBootstrapCodec.intentName, expectedIntent) }
             try authority.boundary(.afterIntent)
         }
         let final: SharedMediaNativeBootstrapCodec.Final?
@@ -220,19 +221,19 @@ final class SharedMediaNativeBootstrapFiles {
                     guard fsync(root) == 0, fsync(base) == 0 else { throw SharedMediaStorageFailure.unavailable }
                     let record = SharedMediaNativeBootstrapCodec.Progress(version: intent.version, intentDigest: intentDigest,
                         name: name, identity: identity, parentIdentity: parentID)
-                    try Self.write(fd, SharedMediaNativeBootstrapCodec.progressNames[index], SharedMediaNativeBootstrapCodec.encode(record))
+                    try SharedMediaNativeControlFile.write(fd, SharedMediaNativeBootstrapCodec.progressNames[index], SharedMediaNativeBootstrapCodec.encode(record))
                 }
                 try authority.boundary([.afterAuthorityRoot, .afterPhotoRoot, .afterPhotoNamespace, .afterInboxRoot, .afterInboxNamespace][index])
             }
             let record = try SharedMediaNativeBootstrapCodec.encode(SharedMediaNativeBootstrapCodec.Progress(version: intent.version,
                 intentDigest: intentDigest, name: name, identity: identity, parentIdentity: parentID))
-            guard try Self.read(fd, SharedMediaNativeBootstrapCodec.progressNames[index]) == record else { throw SharedMediaStorageFailure.conflict }
+            guard try SharedMediaNativeControlFile.read(fd, SharedMediaNativeBootstrapCodec.progressNames[index]) == record else { throw SharedMediaStorageFailure.conflict }
             expectedProgress.append(record)
             expectedIdentities.append(identity)
         }
         let result = final ?? .init(version: intent.version, intentDigest: intentDigest, identities: expectedIdentities, progressDigests: expectedProgress.map(SharedMediaNativeBootstrapCodec.digest))
         expectedFinal = try SharedMediaNativeBootstrapCodec.encode(result)
-        if final == nil { try Self.write(fd, SharedMediaNativeBootstrapCodec.finalName, expectedFinal); try authority.boundary(.afterFinal) }
+        if final == nil { try SharedMediaNativeControlFile.write(fd, SharedMediaNativeBootstrapCodec.finalName, expectedFinal); try authority.boundary(.afterFinal) }
         let physical = try SharedMediaNativeAppProfile.rootBinding(format: bindingFormat, authority: expectedIdentities[0], sources: [
             SharedMediaPhotoLedger.namespace: parent.appendingPathComponent("photo", isDirectory: true),
             SharedMediaInboxFiles.namespace: parent.appendingPathComponent("inbox", isDirectory: true)])
@@ -267,16 +268,31 @@ final class SharedMediaNativeBootstrapFiles {
         guard let result = roots.removeValue(forKey: name) else { throw SharedMediaStorageFailure.closed }; return result
     }
     var inspectionMeasurement: SharedMediaNativeInspectionMeasurement { .init(authority: authority) }
-    func check() throws {
+    func check() throws { try check(synchronizeControls: true) }
+
+    /// A Capture borrow has synchronized its controls before handing out the
+    /// locked root. Recheck the exact bytes and identities without flushing
+    /// each unchanged record for every ledger checkpoint inside that borrow.
+    func revalidateBorrowedCaptureControls() throws {
+        guard captureBorrowActive, captureSnapshot != nil, !captureQualified else { throw SharedMediaStorageFailure.closed }
+        try check(synchronizeControls: false)
+    }
+
+    private func check(synchronizeControls: Bool) throws {
         guard captureSnapshotValid else { throw SharedMediaStorageFailure.conflict }
         if let profile {
             guard try SharedMediaCaptureControlSnapshot.read(parentFD: parentFD, parentIdentity: parentIdentity,
-                baseNames: baseNames, profile: profile) == captureSnapshot else { throw SharedMediaStorageFailure.conflict }
+                baseNames: baseNames, profile: profile, synchronizeControls: synchronizeControls) == captureSnapshot else {
+                throw SharedMediaStorageFailure.conflict
+            }
             if captureQualified { try qualifyEmptyCaptureRoot(profile: profile) }
         }
         let measurement = inspectionMeasurement
         func readControl(_ name: String) throws -> Data? {
-            try measurement.measure(.controlReadAndSync) { try Self.read(parentFD, name, synchronizeParent: false, measurement: measurement) }
+            if !synchronizeControls { return try SharedMediaNativeControlFile.readPublishedControl(parentFD, name) }
+            return try measurement.measure(.controlReadAndSync) {
+                try SharedMediaNativeControlFile.read(parentFD, name, synchronizeParent: false, measurement: measurement)
+            }
         }
         guard try measurement.measure(.bootstrapEnumeration, { try Self.names(parentFD, maximum: expectedNames.count) }) == expectedNames,
               try readControl(SharedMediaNativeBootstrapCodec.parentReceiptName) == expectedParentReceipt,
@@ -294,8 +310,10 @@ final class SharedMediaNativeBootstrapFiles {
         }
         // All accepted control bytes have been read and their files flushed.
         // One directory flush commits their entries before this check returns.
-        try measurement.measure(.controlParentSync) {
-            guard fsync(parentFD) == 0 else { throw SharedMediaStorageFailure.unavailable }
+        if synchronizeControls {
+            try measurement.measure(.controlParentSync) {
+                guard fsync(parentFD) == 0 else { throw SharedMediaStorageFailure.unavailable }
+            }
         }
     }
     /// Explicit operation only. The caller supplies a fresh dispatch authority;
@@ -349,6 +367,8 @@ final class SharedMediaNativeBootstrapFiles {
             let files = try SharedMediaCaptureArtifactFiles(controls: controls,
                 rootURL: parent.appendingPathComponent(SharedMediaCaptureRootJournal.rootName, isDirectory: true))
             try check()
+            captureBorrowActive = true
+            defer { captureBorrowActive = false }
             let result = try await body(files)
             try files.check()
             try authority.validateDatabase(profile: profile)
@@ -438,45 +458,6 @@ final class SharedMediaNativeBootstrapFiles {
             if name != "." && name != ".." { result.insert(name); guard result.count <= maximum else { throw SharedMediaStorageFailure.conflict } }
         }
         return result
-    }
-    fileprivate static func read(_ parent: Int32, _ name: String, synchronizeParent: Bool = true,
-                                 maximumBytes: Int64 = PhotoPreparationPolicy.metadata,
-                                 measurement: SharedMediaNativeInspectionMeasurement? = nil) throws -> Data? {
-        let measurement = measurement ?? SharedMediaNativeInspectionMeasurement()
-        let fd = openat(parent, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        if fd < 0 { guard errno == ENOENT else { throw SharedMediaStorageFailure.conflict }; return nil }
-        defer { Darwin.close(fd) }
-        var before = stat(), after = stat(), named = stat()
-        guard fstat(fd, &before) == 0, before.st_mode & S_IFMT == S_IFREG, before.st_nlink == 1,
-              maximumBytes > 0, maximumBytes <= PhotoPreparationPolicy.metadata,
-              before.st_size > 0, before.st_size <= maximumBytes else { throw SharedMediaStorageFailure.conflict }
-        var bytes = [UInt8](repeating: 0, count: Int(before.st_size)); var offset = 0
-        while offset < bytes.count {
-            let count = bytes.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress!.advanced(by: offset), $0.count - offset) }
-            if count < 0 && errno == EINTR { continue }; guard count > 0 else { throw SharedMediaStorageFailure.unavailable }; offset += count
-        }
-        guard fstat(fd, &after) == 0, fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0,
-              named.st_mode & S_IFMT == S_IFREG, named.st_nlink == 1,
-              before.st_dev == named.st_dev, before.st_ino == named.st_ino,
-              before.st_size == after.st_size, before.st_size == named.st_size,
-              before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec, before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec,
-              before.st_ctimespec.tv_sec == after.st_ctimespec.tv_sec, before.st_ctimespec.tv_nsec == after.st_ctimespec.tv_nsec else { throw SharedMediaStorageFailure.conflict }
-        try measurement.measure(.controlFileSync) {
-            guard fsync(fd) == 0 else { throw SharedMediaStorageFailure.unavailable }
-        }
-        if synchronizeParent { guard fsync(parent) == 0 else { throw SharedMediaStorageFailure.unavailable } }
-        return Data(bytes)
-    }
-    fileprivate static func write(_ parent: Int32, _ name: String, _ bytes: Data) throws {
-        guard bytes.count <= PhotoPreparationPolicy.metadata else { throw SharedMediaStorageFailure.invalid }
-        let fd = openat(parent, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw SharedMediaStorageFailure.conflict }; defer { Darwin.close(fd) }
-        var offset = 0
-        while offset < bytes.count {
-            let count = bytes.withUnsafeBytes { Darwin.write(fd, $0.baseAddress!.advanced(by: offset), $0.count - offset) }
-            if count < 0 && errno == EINTR { continue }; guard count > 0 else { throw SharedMediaStorageFailure.unavailable }; offset += count
-        }
-        guard fsync(fd) == 0, fsync(parent) == 0 else { throw SharedMediaStorageFailure.unavailable }
     }
     fileprivate static func checkMarker(_ fd: Int32, marker: String, bytes: Data, allowMissing: Bool) throws {
         let size = fgetxattr(fd, marker, nil, 0, 0, 0)
@@ -579,7 +560,7 @@ final class SharedMediaNativeBootstrapDiscovery {
         let identity = try SharedMediaNativeBootstrapFiles.identity(handle.fd)
         let names = try SharedMediaNativeBootstrapFiles.names(handle.fd,
             maximum: SharedMediaNativeBootstrapCodec.controlNames.count + 1 + SharedMediaCaptureRootJournal.names.count)
-        let parentReceipt = try SharedMediaNativeBootstrapFiles.read(handle.fd, SharedMediaNativeBootstrapCodec.parentReceiptName)
+        let parentReceipt = try SharedMediaNativeControlFile.read(handle.fd, SharedMediaNativeBootstrapCodec.parentReceiptName)
         guard creationAnchor == nil || parentReceipt != nil else { throw SharedMediaStorageFailure.conflict }
         try SharedMediaNativeBootstrapCodec.validateParent(parentReceipt, store: storeIdentity,
             storeParent: fence.binding().parent, parent: identity)
@@ -702,13 +683,13 @@ final class SharedMediaNativeBootstrapDiscovery {
             guard fsync(fd) == 0, fsync(base) == 0 else { throw SharedMediaStorageFailure.unavailable }
             let receipt = SharedMediaNativeBootstrapCodec.ParentCreation(version: 1, store: storeIdentity,
                 storeParent: storeParent, parent: identity)
-            try SharedMediaNativeBootstrapFiles.write(fd, SharedMediaNativeBootstrapCodec.parentReceiptName,
+            try SharedMediaNativeControlFile.write(fd, SharedMediaNativeBootstrapCodec.parentReceiptName,
                 SharedMediaNativeBootstrapCodec.encode(receipt))
             try hooks.reach(.afterReceipt)
         }
         let values = try parent.resourceValues(forKeys: [.isDirectoryKey, .isExcludedFromBackupKey])
         guard values.isDirectory == true, values.isExcludedFromBackup == true,
-              let receipt = try SharedMediaNativeBootstrapFiles.read(fd, SharedMediaNativeBootstrapCodec.parentReceiptName) else { throw SharedMediaStorageFailure.conflict }
+              let receipt = try SharedMediaNativeControlFile.read(fd, SharedMediaNativeBootstrapCodec.parentReceiptName) else { throw SharedMediaStorageFailure.conflict }
         try SharedMediaNativeBootstrapCodec.validateParent(receipt, store: storeIdentity, storeParent: storeParent, parent: identity)
         guard fsync(fd) == 0, fsync(base) == 0 else { throw SharedMediaStorageFailure.unavailable }
         try hooks.reach(.beforeHandoff)
@@ -724,13 +705,13 @@ final class SharedMediaNativeBootstrapDiscovery {
     }
     private static func readControls(_ fd: Int32) throws -> [Data?] {
         try ([SharedMediaNativeBootstrapCodec.intentName, SharedMediaNativeBootstrapCodec.finalName]
-            + SharedMediaNativeBootstrapCodec.progressNames + [SharedMediaNativeBootstrapCodec.parentReceiptName]).map { try SharedMediaNativeBootstrapFiles.read(fd, $0) }
+            + SharedMediaNativeBootstrapCodec.progressNames + [SharedMediaNativeBootstrapCodec.parentReceiptName]).map { try SharedMediaNativeControlFile.read(fd, $0) }
     }
     private static func readCaptureControls(_ fd: Int32) throws -> [Data?] {
         let names = [SharedMediaCaptureRootJournal.intentName, SharedMediaCaptureRootJournal.rootReceiptName,
             SharedMediaCaptureRootJournal.childReceiptName, SharedMediaCaptureRootJournal.finalName]
         return try names.map {
-            try SharedMediaNativeBootstrapFiles.read(fd, $0, maximumBytes: Int64(SharedMediaCaptureRootJournal.maximumRecordBytes))
+            try SharedMediaNativeControlFile.read(fd, $0, maximumBytes: Int64(SharedMediaCaptureRootJournal.maximumRecordBytes))
         }
     }
 }
@@ -816,7 +797,7 @@ final class SharedMediaNativeErasureParent {
         let storeParent = try fence.binding().parent
         let handle = try Files.lockParent(parent), controlParent = try Files.identity(handle.fd)
         // Live cleanup never adopts an unreceipted control parent, even empty.
-        guard let receipt = try Files.read(handle.fd, SharedMediaNativeBootstrapCodec.parentReceiptName) else {
+        guard let receipt = try SharedMediaNativeControlFile.read(handle.fd, SharedMediaNativeBootstrapCodec.parentReceiptName) else {
             throw SharedMediaStorageFailure.conflict
         }
         try SharedMediaNativeBootstrapCodec.validateParent(receipt, store: storeIdentity,
@@ -839,7 +820,7 @@ final class SharedMediaNativeErasureParent {
               try fence.binding().parent == storeParentIdentity,
               try Files.identity(handle.fd) == controlParentIdentity,
               try SharedMediaStorageFileOwner.directoryIdentity(parent) == controlParentIdentity,
-              try Files.read(handle.fd, SharedMediaNativeBootstrapCodec.parentReceiptName) == parentReceipt else {
+              try SharedMediaNativeControlFile.read(handle.fd, SharedMediaNativeBootstrapCodec.parentReceiptName) == parentReceipt else {
             throw SharedMediaStorageFailure.stale
         }
         let allowed = SharedMediaNativeBootstrapCodec.allowedNames(parentReceipt: parentReceipt)
@@ -994,7 +975,7 @@ final class SharedMediaNativeErasureSources {
         var records: [String: Data] = [:], roots: [String: SharedMediaNativeBootstrapDescriptor] = [:]
         var entries: [Entry] = []
         func record(_ name: String) throws -> Data {
-            guard let bytes = try Files.read(descriptor, name) else { throw SharedMediaStorageFailure.conflict }
+            guard let bytes = try SharedMediaNativeControlFile.read(descriptor, name) else { throw SharedMediaStorageFailure.conflict }
             records[name] = bytes
             entries.append(.init(namespace: .control, token: name, kind: .file,
                 identity: try Self.fileIdentity(descriptor, name)))
@@ -1090,7 +1071,7 @@ final class SharedMediaNativeErasureSources {
         guard try Files.names(descriptor, maximum: expectedNames.count) == expectedNames else { throw SharedMediaStorageFailure.conflict }
         for entry in entries {
             if entry.namespace == .control {
-                guard try Files.read(descriptor, entry.token) == records[entry.token],
+                guard try SharedMediaNativeControlFile.read(descriptor, entry.token) == records[entry.token],
                       try Self.fileIdentity(descriptor, entry.token) == entry.identity else { throw SharedMediaStorageFailure.stale }
             } else {
                 let key = entry.namespace.rawValue + (entry.token == "." ? "" : "/" + entry.token)
@@ -1232,7 +1213,7 @@ final class SharedMediaNativeCaptureRootFiles {
                      profile: SharedMediaNativeAppProfile, createOrResume: Bool) throws {
         try authority.validateDatabase(profile: profile)
         guard try authority.isCommitted() else { throw SharedMediaStorageFailure.closed }
-        let receipt = try Files.read(parentDescriptor, SharedMediaNativeBootstrapCodec.parentReceiptName)
+        let receipt = try SharedMediaNativeControlFile.read(parentDescriptor, SharedMediaNativeBootstrapCodec.parentReceiptName)
         try self.init(parent: authority.parent, parentDescriptor: parentDescriptor, profile: profile,
             baseNames: SharedMediaNativeBootstrapCodec.allowedNames(parentReceipt: receipt),
             createOrResume: createOrResume, validate: { try authority.validateDatabase(profile: profile) },
@@ -1265,10 +1246,10 @@ final class SharedMediaNativeCaptureRootFiles {
             #endif
         }
         try requireParent()
-        let savedIntent = try Files.read(duplicate, Journal.intentName, maximumBytes: Int64(Journal.maximumRecordBytes))
-        let savedRoot = try Files.read(duplicate, Journal.rootReceiptName, maximumBytes: Int64(Journal.maximumRecordBytes))
-        let savedChild = try Files.read(duplicate, Journal.childReceiptName, maximumBytes: Int64(Journal.maximumRecordBytes))
-        let savedFinal = try Files.read(duplicate, Journal.finalName, maximumBytes: Int64(Journal.maximumRecordBytes))
+        let savedIntent = try SharedMediaNativeControlFile.read(duplicate, Journal.intentName, maximumBytes: Int64(Journal.maximumRecordBytes))
+        let savedRoot = try SharedMediaNativeControlFile.read(duplicate, Journal.rootReceiptName, maximumBytes: Int64(Journal.maximumRecordBytes))
+        let savedChild = try SharedMediaNativeControlFile.read(duplicate, Journal.childReceiptName, maximumBytes: Int64(Journal.maximumRecordBytes))
+        let savedFinal = try SharedMediaNativeControlFile.read(duplicate, Journal.finalName, maximumBytes: Int64(Journal.maximumRecordBytes))
         guard createOrResume || savedFinal != nil else { throw SharedMediaStorageFailure.closed }
         let intent: Journal.Intent
         if let savedIntent {
@@ -1291,7 +1272,7 @@ final class SharedMediaNativeCaptureRootFiles {
                 throw PhotoPreparationFailure.storageLimit
             }
         }
-        if savedIntent == nil { try Files.write(duplicate, Journal.intentName, Journal.encode(intent)) }
+        if savedIntent == nil { try SharedMediaNativeControlFile.write(duplicate, Journal.intentName, Journal.encode(intent)) }
         try boundary(.afterIntent)
         func openDirectory(base: Int32, name: String, url: URL, receipt: Data?, kind: Journal.DirectoryKind,
                            receiptName: String, directoryBoundary: SharedMediaCaptureRootBoundary,
@@ -1315,7 +1296,7 @@ final class SharedMediaNativeCaptureRootFiles {
                 guard fsync(handle.fd) == 0, fsync(base) == 0 else { throw SharedMediaStorageFailure.unavailable }
                 record = try .init(intent: intent, kind: kind, parentIdentity: parentIdentity, identity: identity)
                 try requireParent()
-                try Files.write(duplicate, receiptName, Journal.encode(record))
+                try SharedMediaNativeControlFile.write(duplicate, receiptName, Journal.encode(record))
             }
             try boundary(receiptBoundary)
             let values = try url.resourceValues(forKeys: [.isExcludedFromBackupKey])
@@ -1339,7 +1320,7 @@ final class SharedMediaNativeCaptureRootFiles {
             guard savedFinal == finalBytes else { throw SharedMediaStorageFailure.conflict }
         } else {
             guard try Files.names(child.fd).isEmpty else { throw SharedMediaStorageFailure.conflict }
-            try Files.write(duplicate, Journal.finalName, finalBytes)
+            try SharedMediaNativeControlFile.write(duplicate, Journal.finalName, finalBytes)
         }
         try boundary(.afterFinal)
         let markerBytes = try final.binding(intent: intent, root: rootRecord, namespace: childRecord)
@@ -1360,15 +1341,23 @@ final class SharedMediaNativeCaptureRootFiles {
         try check()
     }
 
-    func check() throws {
+    func check() throws { try check(synchronizeControls: true) }
+
+    func revalidatePublishedControls() throws { try check(synchronizeControls: false) }
+
+    private func check(synchronizeControls: Bool) throws {
         try validate()
         guard try Files.identity(parentHandle.fd) == parentIdentity,
               try SharedMediaStorageFileOwner.directoryIdentity(parent) == parentIdentity,
               try Files.names(parentHandle.fd, maximum: baseNames.count + Journal.names.count) == baseNames.union(Journal.names) else {
             throw SharedMediaStorageFailure.conflict
         }
+        let maximumBytes = Int64(Journal.maximumRecordBytes)
         for (name, bytes) in records {
-            guard try Files.read(parentHandle.fd, name, maximumBytes: Int64(Journal.maximumRecordBytes)) == bytes else { throw SharedMediaStorageFailure.conflict }
+            let current = try synchronizeControls
+                ? SharedMediaNativeControlFile.read(parentHandle.fd, name, maximumBytes: maximumBytes)
+                : SharedMediaNativeControlFile.readPublishedControl(parentHandle.fd, name, maximumBytes: maximumBytes)
+            guard current == bytes else { throw SharedMediaStorageFailure.conflict }
         }
         let rootURL = parent.appendingPathComponent(Journal.rootName, isDirectory: true)
         let fd = openat(parentHandle.fd, Journal.rootName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
@@ -1417,15 +1406,18 @@ private struct SharedMediaCaptureControlSnapshot: Equatable {
     let prefix: SharedMediaCaptureRootJournal.Prefix
 
     static func read(parentFD: Int32, parentIdentity: String, baseNames: Set<String>,
-                     profile: SharedMediaNativeAppProfile) throws -> Self? {
+                     profile: SharedMediaNativeAppProfile, synchronizeControls: Bool = true) throws -> Self? {
         typealias Journal = SharedMediaCaptureRootJournal
         typealias Files = SharedMediaNativeBootstrapFiles
         let names = try Files.names(parentFD, maximum: baseNames.count + Journal.names.count)
         guard names.isSubset(of: baseNames.union(Journal.names)) else { throw SharedMediaStorageFailure.conflict }
         let extensionNames = names.intersection(Journal.names)
         guard !extensionNames.isEmpty else { return nil }
-        let records = try [Journal.intentName, Journal.rootReceiptName, Journal.childReceiptName, Journal.finalName]
-            .map { try Files.read(parentFD, $0, maximumBytes: Int64(Journal.maximumRecordBytes)) }
+        let maximumBytes = Int64(Journal.maximumRecordBytes)
+        let records = try [Journal.intentName, Journal.rootReceiptName, Journal.childReceiptName, Journal.finalName].map { name in
+            if synchronizeControls { return try SharedMediaNativeControlFile.read(parentFD, name, maximumBytes: maximumBytes) }
+            return try SharedMediaNativeControlFile.readPublishedControl(parentFD, name, maximumBytes: maximumBytes)
+        }
         guard let intent = records[0] else { throw SharedMediaStorageFailure.conflict }
         let prefix = try Journal.Prefix(profile: profile, parentIdentity: parentIdentity,
             intent: intent, root: records[1], namespace: records[2], final: records[3])

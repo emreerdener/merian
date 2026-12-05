@@ -9,6 +9,16 @@ struct CaptureInitialNotesRecovery {
     let progress: DescribePromptViewModel.Progress?
 }
 
+/// Per-observation retry bytes saved when the active Capture editor retires.
+/// A fresh Capture operation never consumes another observation's buffer.
+struct CaptureParkedDraft {
+    let identity: CaptureInitialDraftSession.Identity
+    let sources: [CaptureInitialSourceAttempt]
+    let notes: CaptureInitialNotesRecovery?
+    let videos: [UUID: CaptureInitialVideoAttempt]
+    let videoFiles: [UUID: [CaptureScanTemporaryFileLease]]
+}
+
 /// A closed session stays occupied until its matching outer dismissal finishes.
 @MainActor
 @Observable

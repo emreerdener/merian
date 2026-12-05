@@ -117,7 +117,7 @@ struct SharedMediaCaptureArtifactFilesTests {
         #expect(throws: (any Error).self) { try SharedMediaStorageLookup.requireNoUnqualifiedCaptureArtifacts(store.ledger.context) }
     }
 
-    @Test(arguments: ["missing", "orphan", "both", "symlink", "hardlink", "directory", "replacement", "hash"])
+    @Test(arguments: ["missing", "orphan", "both", "symlink", "hardlink", "directory", "replacement", "changedBytes", "hash"])
     func rejectsPhysicalDriftWithoutAdoptingOrDeletingIt(_ mutation: String) async throws {
         let store = try Store(), saved = try store.finish()
         switch mutation {
@@ -132,6 +132,7 @@ struct SharedMediaCaptureArtifactFilesTests {
                 try FileManager.default.createDirectory(at: store.final, withIntermediateDirectories: false)
             } else { try store.bytes.write(to: store.final) }
         case "hardlink": try FileManager.default.linkItem(at: store.final, to: store.parent.appendingPathComponent("linked"))
+        case "changedBytes": try Data(repeating: 8, count: 48).write(to: store.final)
         case "hash":
             try Data(repeating: 8, count: 48).write(to: store.final)
             // Even a coherently restated descriptor cannot hide wrong bytes.
@@ -141,6 +142,29 @@ struct SharedMediaCaptureArtifactFilesTests {
         let names = try FileManager.default.contentsOfDirectory(atPath: store.namespace.path)
         await #expect(throws: (any Error).self) { _ = try await store.audit() }
         #expect(try FileManager.default.contentsOfDirectory(atPath: store.namespace.path) == names)
+    }
+
+    @Test func timestampChangeRequiresByteProofAndGrantsNoDiscardAuthority() async throws {
+        let store = try Store()
+        _ = try store.finish()
+        let receipt = try SharedMediaCaptureArtifactLedger.receipt(store.ledger.row)
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: store.final.path)
+        let currentIdentity = try store.identity(store.final)
+        #expect(currentIdentity != receipt.stage?.finalIdentity)
+        let verified = try await store.audit()
+        #expect(verified.byteVerifiedReadyFiles[store.request.id]?.exact == currentIdentity)
+        #expect(try SharedMediaCaptureArtifactLedger.receipt(store.ledger.row) == receipt)
+        #expect(throws: SharedMediaStorageFailure.conflict) { _ = try store.files.inspect(receipt) }
+        await #expect(throws: SharedMediaStorageFailure.conflict) {
+            _ = try await store.files.verify(context: store.ledger.context, profile: store.request.profile, requireExactReadyIdentity: true)
+        }
+        defer { store.files.afterByteAudit = nil }
+        store.files.afterByteAudit = {
+            try FileManager.default.setAttributes([.modificationDate: date.addingTimeInterval(1)], ofItemAtPath: store.final.path)
+        }
+        await #expect(throws: SharedMediaStorageFailure.stale) { _ = try await store.audit() }
+        #expect(try Data(contentsOf: store.final) == store.bytes)
     }
 
     @Test func rootReplacementAndAccountFenceExpireInspection() async throws {

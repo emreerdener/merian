@@ -33,6 +33,7 @@ enum SharedMediaCaptureAcceptedReleaseWriter {
                 guard try SharedMediaCaptureSubmissionReceipt.read(parent(saved.submission, context: context), in: context) == saved else {
                     throw SharedMediaStorageFailure.stale
                 }
+                for artifact in saved.artifacts { _ = try files.inspect(artifact) }
                 let proof = try SharedMediaCaptureReleaseQualification.read(saved, context: context)
                 let intent = try SharedMediaCaptureAcceptedRelease(proof: proof, saved: saved,
                     inventoryRevision: SharedMediaStoragePolicy.add(before.inventory.revision, 1))

@@ -29,6 +29,17 @@ final class SharedMediaCaptureArtifactInspection {
             initialErasure: false, checkpoint: checkpoint, body: body)
     }
 
+    static func withVerifiedOrdinary<T>(container: ModelContainer, profile: SharedMediaNativeAppProfile,
+                                        files: SharedMediaCaptureArtifactFiles, cleanupTarget: UUID? = nil,
+                                        checkpoint: @escaping () throws -> Void,
+                                        body: (SharedMediaOrdinaryInspection) async throws -> T) async throws -> T {
+        try await withVerified(container: container, profile: profile, files: files,
+            cleanupTarget: cleanupTarget, checkpoint: checkpoint) { capture in
+                try await SharedMediaOrdinaryInspection.withVerifiedCapture(container: container, profile: profile,
+                    capture: capture, checkpoint: checkpoint, body: body)
+            }
+    }
+
     /// Only the aggregate erasure audit may describe a ledger-bound empty
     /// partial without a saved writer receipt. The inspection cannot escape
     /// this fixed-result factory or grant normal admission or file mutation.
@@ -49,7 +60,8 @@ final class SharedMediaCaptureArtifactInspection {
                                      checkpoint: @escaping () throws -> Void,
                                      body: (SharedMediaCaptureArtifactInspection) async throws -> T) async throws -> T {
         let context = ModelContext(container); context.autosaveEnabled = false
-        let inventory = try await files.verify(context: context, profile: profile, checkpoint: checkpoint)
+        let inventory = try await files.verify(context: context, profile: profile,
+            requireExactReadyIdentity: initialErasure, checkpoint: checkpoint)
         if inventory.ambiguousEmptyPartials != 0, !initialErasure {
             guard inventory.ambiguousEmptyPartials == 1, let cleanupTarget else { throw SharedMediaStorageFailure.closed }
             let target = try SharedMediaCaptureArtifactLedger.read(id: cleanupTarget, profile: profile,
@@ -68,7 +80,8 @@ final class SharedMediaCaptureArtifactInspection {
         let result = try await body(scope)
         let fresh = ModelContext(container); fresh.autosaveEnabled = false
         try scope.requireCurrent(fresh)
-        guard try await files.verify(context: fresh, profile: profile, checkpoint: checkpoint) == inventory else {
+        guard try await files.verify(context: fresh, profile: profile,
+            requireExactReadyIdentity: initialErasure, checkpoint: checkpoint) == inventory else {
             throw SharedMediaStorageFailure.stale
         }
         try scope.requireCurrent(fresh)
@@ -97,7 +110,8 @@ final class SharedMediaCaptureArtifactInspection {
         guard rows.count == 1, let row = rows.first else { throw SharedMediaStorageFailure.conflict }
         let value = try SharedMediaCaptureArtifactLedger.auditRead(id: row.id, profile: profile,
             rootBindingSHA256: files.rootBindingSHA256, context: context)
-        guard try !files.inspect(value).ambiguous || value.request.id == cleanupTarget || initialErasure else { throw SharedMediaStorageFailure.closed }
+        let observed = try files.inspect(value, byteVerifiedReadyFile: inventory.byteVerifiedReadyFiles[value.request.id])
+        guard !observed.ambiguous || value.request.id == cleanupTarget || initialErasure else { throw SharedMediaStorageFailure.closed }
         try requireCurrent(context)
     }
 

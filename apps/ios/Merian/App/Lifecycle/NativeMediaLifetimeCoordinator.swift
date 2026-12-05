@@ -40,12 +40,12 @@ final class NativeMediaLifetimeCoordinator {
     }
 
     /// Retains preparation/review files; UI replacement must release the lease first.
-    func captureDraftPresentation(session: CaptureInitialDraftSession) async throws
+    func captureDraftPresentation(session: CaptureInitialDraftSession, savedStill: CaptureInitialDraftPresentation.SavedStill? = nil) async throws
         -> CaptureInitialDraftWorkHost.Retained<CaptureInitialDraftPresentation> {
         let (host, current) = try captureDraftWorkAdmission(ownerID: session.identity.ownerID)
         let resources = CaptureDraftPresentationResources()
         return try await host.runRetained(requireCurrent: current,
-            operation: { try await session.reviewPresentation(resources: resources) },
+            operation: { try await session.reviewPresentation(resources: resources, savedStill: savedStill) },
             cleanup: { await resources.discard() })
     }
 
@@ -485,7 +485,7 @@ final class NativeMediaLifetimeCoordinator {
             if owner.requiresCaptureRecovery {
                 let task = Task { @MainActor [self] in
                     defer { nativeMediaOpening = nil }
-                    try await owner.resumeAppCaptureRoot()
+                    try await owner.resumeAppCaptureRoot(waitForDraftSlot: true)
                     guard nativeMediaLifetime === lifetime, nativeMediaOwner === owner else { throw SharedMediaStorageFailure.closed }
                     return owner
                 }

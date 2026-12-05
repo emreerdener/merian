@@ -163,26 +163,50 @@ extension SharedMediaNativeOriginalOwner {
     func saveAppCaptureDraftJournal(scanID: UUID, generation: UUID,
                                     replacing expected: SharedMediaCaptureDraftJournalReceipt.Snapshot?,
                                     sources: [SharedMediaCaptureDraftJournal.Source], items: [SharedMediaCaptureDraftJournal.Item],
-                                    phase: SharedMediaCaptureDraftJournal.Phase = .editing) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
+                                    phase: SharedMediaCaptureDraftJournal.Phase = .editing,
+                                    publishRoot: Bool = true) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
         try await withCapturePersistence(scanID: scanID) { [self] in
-            try await captureRootWorkflow(requalify: true) { operations in
+            try await captureRootWorkflow(requalify: publishRoot, waitForDraftSlot: true) { operations in
                 let saved = try await operations.saveAppCaptureDraftJournal(scanID: scanID, generation: generation,
                     replacing: expected, sources: sources, items: items, phase: phase)
                 return saved
             }
         }
     }
+    func saveAppCaptureStill(_ input: SharedMediaCaptureDraftSourceInput, bytes: Data,
+                             replacing expected: SharedMediaCaptureDraftJournalReceipt.Snapshot?,
+                             sources: [SharedMediaCaptureDraftJournal.Source], items: [SharedMediaCaptureDraftJournal.Item],
+                             didSavePending: @escaping @MainActor (SharedMediaCaptureDraftJournalReceipt.Snapshot) -> Void) async throws
+        -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
+        try await withCapturePersistence(scanID: input.scanID) { [self] in
+            // The exact ready receipt is sufficient for Review. Leave the
+            // root in recovery until a consumer needs dispatch qualification.
+            try await captureRootWorkflow(waitForDraftSlot: true) {
+                try await $0.saveAppCaptureStill(input, bytes: bytes, replacing: expected, sources: sources,
+                    items: items, didSavePending: didSavePending)
+            }
+        }
+    }
+
     func readAppCaptureDraftJournal(scanID: UUID, generation: UUID) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot? {
-        try await captureRootWorkflow { try await $0.readAppCaptureDraftJournal(scanID: scanID, generation: generation) }
+        try await captureRootWorkflow(waitForDraftSlot: true) { try await $0.readAppCaptureDraftJournal(scanID: scanID, generation: generation) }
     }
 
     func captureDraftJournalPage(after cursor: String? = nil) async throws -> SharedMediaCaptureDraftJournalRecovery.Page {
-        try await captureRootWorkflow { try await $0.captureDraftJournalPage(after: cursor) }
+        try await captureRootWorkflow(waitForDraftSlot: true) { try await $0.captureDraftJournalPage(after: cursor) }
+    }
+
+    func selectAppCaptureDraftForRestore() async throws -> SharedMediaCaptureDraftJournalRecovery.Selection {
+        try await captureRootWorkflow(waitForDraftSlot: true) { try await $0.selectAppCaptureDraftForRestore() }
+    }
+
+    func listSavedAppCaptureDrafts() async throws -> [SharedMediaCaptureDraftJournalReceipt.Snapshot] {
+        try await captureRootWorkflow(waitForDraftSlot: true) { try await $0.listSavedAppCaptureDrafts() }
     }
 
     func recoverReadyAppCaptureDraft(_ expected: SharedMediaCaptureDraftJournalReceipt.Snapshot) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
         try await withCapturePersistence(scanID: expected.value.scanID) { [self] in
-            try await captureRootWorkflow(requalify: true) { operations in
+            try await captureRootWorkflow(requalify: true, waitForDraftSlot: true) { operations in
                 let saved = try await operations.recoverReadyAppCaptureDraft(expected)
                 return saved
             }
@@ -201,7 +225,7 @@ extension SharedMediaNativeOriginalOwner {
     }
 
     func capturePreparationAbortRecovery() async throws -> [SharedMediaCaptureAbortRecovery.Handle] {
-        try await captureRootWorkflow { try await $0.capturePreparationAbortRecovery() }
+        try await captureRootWorkflow(waitForDraftSlot: true) { try await $0.capturePreparationAbortRecovery() }
     }
 
     func abortAppCapturePreparation(_ handle: SharedMediaCaptureAbortRecovery.Handle) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
@@ -224,7 +248,7 @@ extension SharedMediaNativeOriginalOwner {
 
     func materializeAppCaptureSource(_ input: SharedMediaCaptureDraftSourceInput, bytes: Data) async throws -> SharedMediaCaptureArtifactLedger.Snapshot {
         try await withCapturePersistence(scanID: input.scanID) { [self] in
-            try await captureRootWorkflow { try await $0.materializeAppCaptureSource(input, bytes: bytes) }
+            try await captureRootWorkflow(waitForDraftSlot: true) { try await $0.materializeAppCaptureSource(input, bytes: bytes) }
         }
     }
     func discardAppCaptureSource(_ input: SharedMediaCaptureDraftSourceInput) async throws {
@@ -236,7 +260,7 @@ extension SharedMediaNativeOriginalOwner {
         }
     }
     func readAppCaptureSource(_ expected: SharedMediaCaptureDraftSourceInput) async throws -> Data {
-        try await captureRootWorkflow { try await $0.readAppCaptureSource(expected) }
+        try await captureRootWorkflow(waitForDraftSlot: true) { try await $0.readAppCaptureSource(expected) }
     }
     func captureDraftSourcePage(after cursor: String? = nil) async throws -> SharedMediaCaptureDraftSourceRecovery.Page {
         try await captureRootWorkflow { try await $0.captureDraftSourcePage(after: cursor) }
@@ -256,4 +280,48 @@ extension SharedMediaNativeOriginalOwner {
         }
     }
 
+}
+
+/// Foreground draft operations take the next slot after the current borrower.
+/// Waiting never holds an account lease and never interrupts an admitted writer.
+@MainActor
+final class SharedMediaCaptureDraftAdmission {
+    private var queue: [UUID] = []
+    private var waiting: [UUID: CheckedContinuation<Void, Never>] = [:]
+
+    func permits(_ ticket: UUID?) -> Bool { queue.first == ticket }
+
+    func waitUntilAvailable(isBusy: () -> Bool, isCurrent: () -> Bool) async throws -> UUID {
+        let ticket = UUID()
+        queue.append(ticket)
+        do {
+            while true {
+                try Task.checkCancellation()
+                guard isCurrent() else { throw SharedMediaStorageFailure.closed }
+                if permits(ticket), !isBusy() { return ticket }
+                await withTaskCancellationHandler {
+                    await withCheckedContinuation { continuation in
+                        if Task.isCancelled { continuation.resume() } else { waiting[ticket] = continuation }
+                    }
+                } onCancel: {
+                    Task { @MainActor in self.release(ticket) }
+                }
+            }
+        } catch {
+            release(ticket)
+            throw error
+        }
+    }
+
+    func release(_ ticket: UUID) {
+        queue.removeAll { $0 == ticket }
+        waiting.removeValue(forKey: ticket)?.resume()
+        signalAvailability()
+    }
+
+    func signalAvailability() {
+        let continuations = waiting.values
+        waiting.removeAll()
+        for continuation in continuations { continuation.resume() }
+    }
 }

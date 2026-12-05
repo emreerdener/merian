@@ -14,9 +14,10 @@ enum SharedMediaCaptureDraftJournalStore {
     static func saveEditing(_ next: Journal, replacing expected: Receipt.Snapshot?, container: ModelContainer,
                             authority: SharedMediaNativeAppOperationAuthority, files: SharedMediaCaptureArtifactFiles,
                             availableBytes: () throws -> Int64,
-                            boundary: (SharedMediaCaptureDraftJournalBoundary) throws -> Void = { _ in }) async throws -> Receipt.Snapshot {
+                            boundary: (SharedMediaCaptureDraftJournalBoundary) throws -> Void = { _ in },
+                            checkedBudget: SharedMediaCaptureArtifactWriter.StillWriteBudget? = nil) async throws -> Receipt.Snapshot {
         try await persist(next, replacing: expected, container: container, authority: authority, files: files,
-            availableBytes: availableBytes, boundary: boundary, discharge: false)
+            availableBytes: availableBytes, boundary: boundary, discharge: false, checkedBudget: checkedBudget)
     }
 
     static func beginPreparationAbort(_ expected: Receipt.Snapshot, container: ModelContainer,
@@ -101,13 +102,19 @@ enum SharedMediaCaptureDraftJournalStore {
                                 authority: SharedMediaNativeAppOperationAuthority, files: SharedMediaCaptureArtifactFiles,
                                 availableBytes: () throws -> Int64,
                                 boundary: (SharedMediaCaptureDraftJournalBoundary) throws -> Void,
-                                discharge: Bool, cleanupTarget: UUID? = nil) async throws -> Receipt.Snapshot {
+                                discharge: Bool, cleanupTarget: UUID? = nil,
+                                checkedBudget: SharedMediaCaptureArtifactWriter.StillWriteBudget? = nil) async throws -> Receipt.Snapshot {
         let bytes = try next.encoded(), digest = SharedMediaAcquisitionEncoding.digest(bytes)
         guard next.profile == authority.profile, next.rootBindingSHA256 == files.rootBindingSHA256 else {
             throw SharedMediaStorageFailure.conflict
         }
         let before = try authority.header(container)
-        var totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files, cleanupTarget: cleanupTarget)
+        var totals: SharedMediaStoragePolicy.Totals
+        if let checkedBudget {
+            totals = try checkedBudget.totals(for: before, files: files)
+        } else {
+            totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files, cleanupTarget: cleanupTarget)
+        }
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
         let context = ModelContext(container); context.autosaveEnabled = false
         let current = try Receipt.matching(scanID: next.scanID, generation: next.generation, context: context)
@@ -123,9 +130,7 @@ enum SharedMediaCaptureDraftJournalStore {
             })
             artifacts.fetchLimit = 1
             guard try context.fetch(artifacts).isEmpty else { throw SharedMediaStorageFailure.conflict }
-            let reserved = Int64(Journal.maximumBytes + 64)
-            try totals.includePhotoPackage(id: next.scanID, bytes: reserved)
-            try totals.includePhotoPhysical(materialized: 0, reserved: reserved)
+            try includeNewJournal(scanID: next.scanID, totals: &totals)
         }
         try totals.checkAvailable(availableBytes())
         let inventoryID = authority.profile.inventoryID
@@ -172,6 +177,12 @@ enum SharedMediaCaptureDraftJournalStore {
             // Read-only recovery cannot perform a second save after uncertainty.
             do { try boundary(.beforeReadback); return try readback() } catch { throw failure }
         }
+    }
+
+    static func includeNewJournal(scanID: UUID, totals: inout SharedMediaStoragePolicy.Totals) throws {
+        let reserved = Int64(Journal.maximumBytes + 64)
+        try totals.includePhotoPackage(id: scanID, bytes: reserved)
+        try totals.includePhotoPhysical(materialized: 0, reserved: reserved)
     }
 
     private static func requireTransition(from previous: Journal?, to next: Journal) throws {

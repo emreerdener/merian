@@ -33,3 +33,22 @@ actor CaptureInitialSourceReader {
         return bytes
     }
 }
+
+extension CaptureInitialDraftSession {
+    struct Retention {
+        let itemID: UUID
+        let bytes: Data
+        let role: SharedMediaCaptureArtifactRequest.Role
+        let contentType: String
+        let context: SharedMediaCaptureDraftSourceContext
+        let review: Review?
+    }
+}
+
+actor CaptureInitialSourceHasher {
+    func digest(_ bytes: Data) throws -> String {
+        try Task.checkCancellation()
+        guard !bytes.isEmpty, bytes.count <= PhotoPreparationPolicy.original else { throw SharedMediaStorageFailure.capacity }
+        return SharedMediaAcquisitionEncoding.digest(bytes)
+    }
+}

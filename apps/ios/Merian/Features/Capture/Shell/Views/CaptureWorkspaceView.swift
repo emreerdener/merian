@@ -131,16 +131,19 @@ struct CaptureWorkspaceView: View {
                 .opacity(viewModel.isFieldNotesOccupied || !shouldHideBottomChrome ? 1 : 0)
                 .allowsHitTesting(viewModel.isFieldNotesOccupied || !shouldHideBottomChrome)
             }
-            if viewModel.isOpeningHistoryWorkspace {
+            if viewModel.isOpeningHistoryWorkspace || viewModel.isRestoringInitialDraft {
                 VStack(spacing: 16) {
-                    ProgressView("Preparing reanalysis…")
-                    Button("Cancel", action: viewModel.cancelHistoryWorkspaceOpening)
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("capture.reanalysis.cancelOpening")
+                    ProgressView(viewModel.isOpeningHistoryWorkspace ? "Preparing reanalysis…" : "Restoring observation…")
+                    if viewModel.isOpeningHistoryWorkspace {
+                        Button("Cancel", action: viewModel.cancelHistoryWorkspaceOpening)
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("capture.reanalysis.cancelOpening")
+                    }
                 }
                 .padding(24)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
-                .accessibilityIdentifier("capture.reanalysis.opening")
+                .allowsHitTesting(viewModel.isOpeningHistoryWorkspace)
+                .accessibilityIdentifier(viewModel.isOpeningHistoryWorkspace ? "capture.reanalysis.opening" : "capture.draft.restoring")
             }
         }
             .onChange(of: viewModel.draftSession.generation) { _, _ in
@@ -326,6 +329,7 @@ struct CaptureWorkspaceView: View {
                             )
                             .disabled(viewModel.areCaptureActionsBlocked)
                             .frame(maxWidth: .infinity)
+                            .overlay(alignment: .trailing) { CaptureSavedObservationsButton(viewModel: viewModel) }
                             .overlay(alignment: .leading) {
                                 if viewModel.shouldPresentActiveScanToolbar {
                                     CaptureStagingCancelButton { viewModel.requestDraftDiscard() }
@@ -386,7 +390,7 @@ struct CaptureWorkspaceView: View {
 
                 // MARK: Fixed Overlay — Capture Controls (bottom, independent of toolbar)
                 // Preserve the standard offset unless staging needs additional clearance.
-                if viewModel.canUseCaptureControls(in: captureMode) {
+                if viewModel.shouldShowCaptureControls(in: captureMode) {
                     CaptureControlBar(
                         viewModel: viewModel,
                         captureMode: captureMode,

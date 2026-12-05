@@ -18,12 +18,14 @@ extension CaptureWorkspaceViewModel {
 
     /// Emit only from a failed operation, never from retained-source presence.
     func initialMediaFailureToast(_ message: String) -> ToastPayload {
-        .error(message, action: hasUnpresentedInitialMedia ? .retry : nil)
+        let canOfferRetry = hasUnpresentedInitialMedia && hasDraftInputsForRecovery
+        return .error(message, action: canOfferRetry ? .retry : nil)
     }
 
     /// Recover the existing original and its preview; this action never submits.
     func retryInitialDraftPresentation() {
         guard hasUnpresentedInitialMedia, canRecoverInitialDraft, let session = initialDraftSession else { return }
+        if offlineToastMessage?.action?.id == .retry { offlineToastMessage = nil }
         let generation = draftSession.generation, lifecycleID = UUID()
         initialDraftLifecycleID = lifecycleID
         initialDraftLifecycleTask = Task { @MainActor [self] in
@@ -65,10 +67,14 @@ extension CaptureWorkspaceViewModel {
     /// recovery action. Missing cold sources without retained retry bytes stay
     /// held; they cannot be silently omitted from the observation.
     var canRecoverInitialDraft: Bool {
-        guard let session = initialDraftSession, session.frozenPlan == nil, !session.needsPreparationAbort,
-              canDiscardInitialDraft, !draftSession.hasUnresolvedWork,
+        guard canDiscardInitialDraft, !draftSession.hasUnresolvedWork,
               !isCapturing, !isVideoRecording, !isPreparingVideo,
               imageToCrop == nil, discardConfirmationGeneration == nil else { return false }
+        return hasDraftInputsForRecovery
+    }
+
+    private var hasDraftInputsForRecovery: Bool {
+        guard let session = initialDraftSession, session.frozenPlan == nil, !session.needsPreparationAbort else { return false }
         let retryItems = Set(initialDraftPendingSources.map(\.itemID)).union(initialDraftVideoAttempts.keys)
         guard session.sources.allSatisfy({ $0.ready || retryItems.contains($0.itemID) }) else { return false }
         return !retryItems.isEmpty || (!session.sources.isEmpty && stagedCapture.physicalItemCount == 0)
@@ -87,23 +93,24 @@ extension CaptureWorkspaceViewModel {
         for itemID in Array(initialDraftTemporaryFiles.keys) { try await retireInitialTemporaryFiles(itemID: itemID) }
     }
 
-    /// A cold editor opens before the next shutter can create another draft.
-    /// A frozen projection is disposable display only; it never fills missing
-    /// frozen derivatives or changes an accepted observation's membership.
-    func restoreInitialDraftIfPossible() {
-        guard diContainer.nativeMediaLifecycle.sceneLifecycle.isReady,
-              usesInitialDraftComposition, initialDraftSession == nil, !isInitialDraftWorkActive,
-              stagedCapture.isEmpty, !draftSession.hasUnresolvedWork,
+    /// Reopening saved media starts only after the user selects an exact draft.
+    func resumeSavedInitialDraft(_ entry: CaptureInitialDraftAccess.Entry) {
+        guard activeSheet == .savedObservations, canOpenSavedObservations,
+              !draftSession.hasUnresolvedWork,
               let account = dependencies.submission.admission.accountID(),
+              account == entry.identity.ownerID,
               !dependencies.submission.admission.isLibraryAccessBlocked(),
               !diContainer.supabaseManager.isAuthTransitionInProgress,
               bindDraftToCurrentAccount() else { return }
+        dismissActivePresentation()
         let generation = draftSession.generation
         let lifecycleID = UUID()
         initialDraftLifecycleID = lifecycleID
+        isRestoringInitialDraft = true
         initialDraftLifecycleTask = Task { @MainActor [self] in
             defer {
                 if initialDraftLifecycleID == lifecycleID {
+                    isRestoringInitialDraft = false
                     initialDraftLifecycleTask = nil; initialDraftLifecycleID = nil
                     // An inbox delivery may have deferred while cold restore
                     // owned the draft. Retry after that ownership is released.
@@ -114,7 +121,7 @@ extension CaptureWorkspaceViewModel {
             }
             do {
                 let session = try await diContainer.nativeMediaLifecycle.runCaptureDraftWork(ownerID: account) { [self] in
-                    let session = try await resolveInitialDraft()
+                    let session = try await resolveInitialDraft(restoring: entry)
                     try requireInitialDraft(session, generation: generation)
                     // Shutdown may have rescued a complete producer into the
                     // retry buffer before its first journal write. Reacquire
@@ -147,14 +154,20 @@ extension CaptureWorkspaceViewModel {
                     initialDraftSession = nil
                     return
                 }
-                if session.journal != nil { try await refreshInitialDraftPresentation(session, generation: generation) }
+                if session.journal != nil {
+                    try await SharedMediaOpeningDiagnostics.observeAsync(.retainedDraftReview) {
+                        try await refreshInitialDraftPresentation(session, generation: generation)
+                    }
+                }
                 if let notes = initialDraftNotesRecovery, notes.identity == session.identity {
                     fieldNotesPromptProgress = notes.progress
                     fieldNotesPromptGeneration = generation
                     initialDraftNotesRecovery = nil
                 }
                 revokeAutomaticSubmission()
+                SharedMediaOpeningDiagnostics.captureCheckpointPassed(.retainedDraftRestore)
             } catch {
+                guard !Task.isCancelled else { return }
                 SharedMediaOpeningDiagnostics.failure(error, at: .retainedDraftRestore)
                 guard isDraftAccountCurrent, draftSession.generation == generation else { return }
                 offlineToastMessage = initialMediaFailureToast("Your retained observation couldn’t be restored yet. Its media is kept.")
@@ -170,8 +183,6 @@ extension CaptureWorkspaceViewModel {
         }
         if initialDraftSession != nil || initialDraftPresentation != nil || initialDraftProducerResources != nil || hasInitialDraftLiability {
             invalidateInitialDraftForAccountChange()
-        } else {
-            restoreInitialDraftIfPossible()
         }
     }
 
@@ -181,7 +192,10 @@ extension CaptureWorkspaceViewModel {
     func invalidateInitialDraftForAccountChange() {
         let previousLifecycle = initialDraftLifecycleTask
         previousLifecycle?.cancel()
-        let previousAccount = initialDraftSession?.identity.ownerID ?? initialDraftOwnerID
+        isRestoringInitialDraft = false
+        let previousIdentity = initialDraftSession?.identity ?? retiringInitialDraftIdentity
+        retiringInitialDraftIdentity = previousIdentity
+        let previousAccount = previousIdentity?.ownerID ?? initialDraftOwnerID
         let sameAccount = previousAccount != nil && previousAccount == dependencies.submission.admission.accountID()
         if !sameAccount {
             initialDraftNotesRecovery = nil
@@ -208,17 +222,47 @@ extension CaptureWorkspaceViewModel {
             do {
                 try await releaseInitialDraftPresentation()
                 try await releaseInitialProducerResources()
-                if !sameAccount {
-                    initialDraftPendingSources.removeAll()
-                    initialDraftVideoAttempts.removeAll()
-                    for itemID in Array(initialDraftTemporaryFiles.keys) { try await retireInitialTemporaryFiles(itemID: itemID) }
+                let canKeep = previousAccount != nil && previousAccount == dependencies.submission.admission.accountID()
+                if canKeep, !initialDraftPendingSources.isEmpty || !initialDraftVideoAttempts.isEmpty || initialDraftNotesRecovery != nil {
+                    guard let previousIdentity else { throw SharedMediaStorageFailure.closed }
+                    parkInitialDraftRecovery(for: previousIdentity)
                 }
+                for itemID in Array(initialDraftTemporaryFiles.keys) { try await retireInitialTemporaryFiles(itemID: itemID) }
+                initialDraftPendingSources.removeAll()
+                initialDraftVideoAttempts.removeAll()
+                initialDraftNotesRecovery = nil
+                retiringInitialDraftIdentity = nil
                 initialDraftAuthGeneration = nil
-                if !sameAccount { initialDraftOwnerID = nil }
+                if !canKeep { initialDraftOwnerID = nil }
                 initialDraftLifecycleTask = nil; initialDraftLifecycleID = nil
-                restoreInitialDraftIfPossible()
             } catch {
                 offlineToastMessage = .error("Local media cleanup is still pending. Your retained originals are kept.")
+            }
+        }
+    }
+
+    func parkInitialDraftRecovery(for identity: CaptureInitialDraftSession.Identity) {
+        var videoFiles: [UUID: [CaptureScanTemporaryFileLease]] = [:]
+        for itemID in initialDraftVideoAttempts.keys {
+            videoFiles[itemID] = initialDraftTemporaryFiles.removeValue(forKey: itemID)
+        }
+        parkedInitialDrafts[identity.generation] = .init(identity: identity,
+            sources: initialDraftPendingSources, notes: initialDraftNotesRecovery,
+            videos: initialDraftVideoAttempts, videoFiles: videoFiles)
+        initialDraftPendingSources.removeAll()
+        initialDraftVideoAttempts.removeAll()
+        initialDraftNotesRecovery = nil
+    }
+
+    func retireForeignParkedDrafts(currentAccount: UUID?) {
+        for (id, parked) in parkedInitialDrafts where parked.identity.ownerID != currentAccount {
+            guard retiringParkedDraftIDs.insert(id).inserted else { continue }
+            let leases = parked.videoFiles.values.flatMap { $0 }
+            Task { @MainActor [self] in
+                // The file owner keeps failed cleanup registered for retry.
+                for lease in leases { await lease.discardReportingFailure() }
+                parkedInitialDrafts[id] = nil
+                retiringParkedDraftIDs.remove(id)
             }
         }
     }

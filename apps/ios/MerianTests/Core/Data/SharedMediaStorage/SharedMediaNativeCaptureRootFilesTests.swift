@@ -103,11 +103,14 @@ struct SharedMediaNativeCaptureRootFilesTests {
         let original = try Data(contentsOf: file)
         try Data([1]).write(to: file)
         #expect(throws: (any Error).self) { try owner.check() }
+        #expect(throws: (any Error).self) { try owner.revalidatePublishedControls() }
         try original.write(to: file)
+        try owner.revalidatePublishedControls()
         let root = store.parent.appendingPathComponent(Journal.rootName)
         let moved = store.parent.appendingPathComponent("moved")
         try FileManager.default.moveItem(at: root, to: moved)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        #expect(throws: (any Error).self) { try owner.revalidatePublishedControls() }
         #expect(throws: (any Error).self) { _ = try owner.take() }
     }
 
