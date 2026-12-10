@@ -442,9 +442,9 @@ final class NativeMediaLifetimeCoordinator {
         return owner
     }
 
-    func nativeMediaOwnerForCaptureDraft() async throws -> SharedMediaNativeOriginalOwner {
+    func nativeMediaOwnerForCaptureDraft(forSavedObservation: Bool = false) async throws -> SharedMediaNativeOriginalOwner {
         let owner = try await admittedNativeMediaOwner()
-        guard owner.isReadyForCaptureDraft else { throw SharedMediaStorageFailure.closed }
+        guard owner.permitsCaptureDraftAccess(forSavedObservation: forSavedObservation) else { throw SharedMediaStorageFailure.closed }
         return owner
     }
 
@@ -485,7 +485,7 @@ final class NativeMediaLifetimeCoordinator {
             if owner.requiresCaptureRecovery {
                 let task = Task { @MainActor [self] in
                     defer { nativeMediaOpening = nil }
-                    try await owner.resumeAppCaptureRoot(waitForDraftSlot: true)
+                    try await owner.qualifyCaptureRootForAdmission(waitForDraftSlot: true)
                     guard nativeMediaLifetime === lifetime, nativeMediaOwner === owner else { throw SharedMediaStorageFailure.closed }
                     return owner
                 }
@@ -510,10 +510,10 @@ final class NativeMediaLifetimeCoordinator {
                     let opened = try await owner.openApp(container: startup.container, discovery: discovery)
                     // Feature admission is explicit. Passive startup discovery
                     // never repairs the journal or publishes a pending owner.
-                    if case .captureRootRecovery = opened { try await owner.resumeAppCaptureRoot() }
+                    if case .captureRootRecovery = opened { try await owner.qualifyCaptureRootForAdmission() }
                     guard nativeMediaLifetime === lifetime, nativeMediaOwner === owner,
                           nativeMediaStartup?.container === startup.container,
-                          owner.isReadyForCaptureDraft else {
+                          owner.permitsCaptureDraftAccess(forSavedObservation: true) else {
                         throw PhotoPreparationFailure.accountChanged
                     }
                     return owner
@@ -578,15 +578,16 @@ final class NativeMediaLifetimeCoordinator {
     }
     func nativeMediaOwnerForTesting(account: PhotoOriginalPreparationOwner.AccountAccess, support: URL,
                                     install: (SharedMediaNativeOriginalDrain) throws -> Void,
-                                    captureResume: Bool = false,
+                                    captureResume: Bool = false, savedObservation: Bool = false,
                                     configure: (SharedMediaNativeOriginalOwner) throws -> Void = { _ in }) async throws -> SharedMediaNativeOriginalOwner {
         guard TestExecutionCoordinator.isRunningTests else { throw SharedMediaStorageFailure.closed }
         let task = try admitNativeMedia(account: account, install: install,
             discover: { try $0.qualificationDiscover(account: account, support: support) }, configure: configure)
         let owner = try await task.value
         try Task.checkCancellation()
-        guard owner === nativeMediaOwner,
-              captureResume ? owner.isReadyForCaptureDispatch : owner.isReadyForAppDispatch else { throw SharedMediaStorageFailure.closed }
+        guard owner === nativeMediaOwner else { throw SharedMediaStorageFailure.closed }
+        if savedObservation, owner.permitsCaptureDraftAccess(forSavedObservation: true) { return owner }
+        guard captureResume ? owner.isReadyForCaptureDispatch : owner.isReadyForAppDispatch else { throw SharedMediaStorageFailure.closed }
         return owner
     }
     #endif

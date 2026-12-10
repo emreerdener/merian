@@ -77,9 +77,10 @@ final class CaptureInitialDraftSession {
 
     static func reopen(_ expected: SharedMediaCaptureDraftJournalReceipt.Snapshot,
                        requireCurrent: @escaping () throws -> Void,
+                       resolveSavedOwner: (() async throws -> SharedMediaNativeOriginalOwner)? = nil,
                        resolveOwner: @escaping () async throws -> SharedMediaNativeOriginalOwner) async throws -> CaptureInitialDraftSession {
         try requireCurrent(); try Task.checkCancellation()
-        let owner = try await resolveOwner()
+        let owner = try await (resolveSavedOwner ?? resolveOwner)()
         let value = expected.value
         let current: SharedMediaCaptureDraftJournalReceipt.Snapshot?
         do {
@@ -336,7 +337,7 @@ final class CaptureInitialDraftSession {
         try requireCurrent(); try Task.checkCancellation()
         guard !isBusy else { throw SharedMediaStorageFailure.closed }
         isBusy = true; defer { isBusy = false }
-        let owner = try await admittedOwner()
+        let owner = try await admittedOwner(allowCaptureRecovery: abortRecovery != nil)
         let result: SharedMediaCaptureDraftJournalReceipt.Snapshot
         if let abortRecovery {
             result = try await owner.abortAppCapturePreparation(abortRecovery)

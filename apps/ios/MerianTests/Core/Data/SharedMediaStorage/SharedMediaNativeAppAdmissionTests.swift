@@ -58,6 +58,87 @@ struct SharedMediaNativeAppAdmissionTests {
         #expect(rows.count == (asynchronousFailure ? 1 : 0))
     }
 
+    @Test func interruptedPreparationKeepsItsRecoveryOwnerWithoutQueueing() async throws {
+        let h = try Fixture(), owner = try await h.open()
+        let session = CaptureInitialDraftSession(identity: .init(ownerID: h.ownerID, scanID: UUID(), generation: UUID()),
+            requireCurrent: {}, resolveOwner: { owner })
+        let bytes = PhotoPreparationTestHarness.image()
+        let recipe = SharedMediaNativePreparationRecipe(format: .selectedStillImage, isPro: false,
+            cropDisplaySize: 100, quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0,
+            sourceSelection: .init(x: 0.2, y: 0.2, width: 0.6, height: 0.6, source: .userSelection))
+        let source = try await session.retain(itemID: UUID(), bytes: bytes, role: .sourceImage,
+            contentType: "image/png", context: .init(origin: .imported, cameraVerticalCenter: nil), review: .photo(recipe))
+        let plan = try await session.prepare(items: [.photo(source, recipe), .description("Synthetic field note")])
+        var interrupted = false
+        try owner.configureCaptureArtifactWritingForTesting { point in
+            if point == .afterPartialCreation {
+                interrupted = true
+                throw SharedMediaStorageFailure.unavailable
+            }
+        }
+        await #expect(throws: (any Error).self) {
+            _ = try await session.accept(context: SharedMediaCaptureSubmissionContextTests.context(plan))
+        }
+        try #require(interrupted)
+        let context = ModelContext(h.container)
+        let saved = try #require(try SharedMediaCaptureDraftJournalReceipt.matching(scanID: plan.scanID,
+            generation: plan.generation, context: context))
+        #expect(saved.value.phase == .preparing)
+        #expect(try context.fetchCount(FetchDescriptor<OfflineQueuedScan>()) == 0)
+        try #require(await h.shutdown())
+
+        let next = AppDIContainer.preview.nativeMediaLifecycle
+        try next.configureNativeMediaForTesting(container: h.container, admission: h.admission)
+        await #expect(throws: SharedMediaStorageFailure.closed) {
+            _ = try await next.nativeMediaOwnerForTesting(account: h.account(), support: h.support, install: { _ in })
+        }
+        let lifetime = try #require(next.nativeMediaLifetime)
+        try #require(!lifetime.isClosed)
+        let held = try #require(next.nativeMediaOwner)
+        #expect(held.requiresCaptureRecovery && !held.isReadyForCaptureDraft)
+        func access(_ native: NativeMediaLifetimeCoordinator) -> CaptureInitialDraftAccess {
+            CaptureInitialDraftAccess(ownerID: h.ownerID, requireCurrent: {}) { savedObservation in
+                let value = try await native.nativeMediaOwnerForTesting(account: h.account(), support: h.support,
+                    install: { _ in }, savedObservation: true)
+                guard value.permitsCaptureDraftAccess(forSavedObservation: savedObservation) else { throw SharedMediaStorageFailure.closed }
+                return value
+            }
+        }
+        let savedAccess = access(next)
+        let entries = try await savedAccess.savedEntries()
+        let entry = try #require(entries.first)
+        #expect(entries.count == 1 && entry.receipt == saved)
+        await #expect(throws: SharedMediaStorageFailure.closed) { _ = try await savedAccess.resume(entry) }
+        #expect(try SharedMediaCaptureDraftJournalReceipt.matching(scanID: plan.scanID,
+            generation: plan.generation, context: ModelContext(h.container)) == saved)
+        #expect(try ModelContext(h.container).fetchCount(FetchDescriptor<OfflineQueuedScan>()) == 0)
+        // A separate explicit abort began before the app closed again.
+        // Opening the exact saved entry can finish that already-recorded action.
+        let explicit = try await CaptureInitialDraftSession.reopen(saved, requireCurrent: {}, resolveOwner: { held })
+        try held.configureCaptureDraftJournalForTesting { point in
+            if point == .afterSave || point == .beforeReadback { throw SharedMediaStorageFailure.unavailable }
+        }
+        await #expect(throws: (any Error).self) { try await explicit.abortPreparation() }
+        let interruptedAbort = try #require(try SharedMediaCaptureDraftJournalReceipt.matching(scanID: plan.scanID,
+            generation: plan.generation, context: ModelContext(h.container)))
+        #expect(interruptedAbort.value.phase == .abortingPreparation)
+        try #require(await lifetime.shutdown())
+
+        let cold = AppDIContainer.preview.nativeMediaLifecycle
+        try cold.configureNativeMediaForTesting(container: h.container, admission: h.admission)
+        let finalAccess = access(cold)
+        await #expect(throws: (any Error).self) { _ = try await finalAccess.resume(entry) }
+        let finalEntries = try await finalAccess.savedEntries()
+        let selected = try #require(finalEntries.first)
+        let editing = try await finalAccess.resume(selected)
+        let final = try #require(editing.journal)
+        #expect(final.value.phase == .editing && final.value.abortedPreparations?.count == 1)
+        #expect(final.value.items == saved.value.items && final.value.sources == saved.value.sources)
+        #expect(try await editing.read(source) == bytes)
+        #expect(try ModelContext(h.container).fetchCount(FetchDescriptor<OfflineQueuedScan>()) == 0)
+        try #require(await cold.nativeMediaLifetime?.shutdown() == true)
+    }
+
     @Test(.timeLimit(.minutes(1))) func bootstrapAndSignedOutRefusalStayInertUntilStableAdmission() async throws {
         let h = try Fixture()
         #expect(h.di.nativeMediaLifecycle.nativeMediaLifetime == nil && h.di.nativeMediaLifecycle.nativeMediaOwner == nil)

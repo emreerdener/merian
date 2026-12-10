@@ -52,6 +52,7 @@ manifest_file="$temp_root/manifest"
 
 source_count=0
 regular_count=0
+# Reuse descriptors for the regular-file path list and metadata throughout the scan.
 while IFS= read -r -d '' relative_path; do
   full_path="$repo_root/$relative_path"
   if [[ "$relative_path" == *$'\n'* ||
@@ -75,9 +76,8 @@ while IFS= read -r -d '' relative_path; do
     if [[ -x "$full_path" ]]; then
       mode="100755"
     fi
-    printf '%s\n' "$relative_path" >> "$path_file"
-    printf '%s\t%s' "$mode" "$relative_path" >> "$metadata_file"
-    printf '\n' >> "$metadata_file"
+    printf '%s\n' "$relative_path" >&3
+    printf '%s\t%s\n' "$mode" "$relative_path" >&4
     regular_count=$((regular_count + 1))
   elif [[ -d "$full_path" ]]; then
     # A tracked directory is a gitlink. Preserve its exact staged object ID.
@@ -101,7 +101,7 @@ while IFS= read -r -d '' relative_path; do
   fi
 
   source_count=$((source_count + 1))
-done < <(
+done 3>"$path_file" 4>"$metadata_file" < <(
   git -C "$repo_root" ls-files \
     --cached \
     --others \

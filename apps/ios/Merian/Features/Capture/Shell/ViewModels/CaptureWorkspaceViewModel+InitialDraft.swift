@@ -137,7 +137,6 @@ extension CaptureWorkspaceViewModel {
         guard journal.value.phase == .editing else { return }
         let media = journal.value.items.filter { if case .description = $0 { return false }; return true }
         let notes = stagedCapture.observationContexts.map { SharedMediaCaptureDraftJournal.Item.description(id: $0.id, text: $0.context.freeText) }
-        guard journal.value.items.filter({ if case .description = $0 { return true }; return false }) != notes else { return }
         try await session.updateReview(items: media + notes)
     }
 

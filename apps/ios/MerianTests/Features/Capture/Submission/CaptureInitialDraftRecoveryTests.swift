@@ -20,7 +20,7 @@ struct CaptureInitialDraftRecoveryTests {
         #expect(await owner.invalidateAndAwaitForAccountTransition())
         let cold = try await store.open()
         var ownerReads = 0
-        let access = CaptureInitialDraftAccess(ownerID: store.base.ownerID, requireCurrent: {}) {
+        let access = CaptureInitialDraftAccess(ownerID: store.base.ownerID, requireCurrent: {}) { _ in
             ownerReads += 1
             return cold
         }
@@ -397,6 +397,33 @@ struct CaptureInitialDraftRecoveryTests {
         #expect(restored.journal?.value.phase == .released)
         #expect(try store.rows().isEmpty)
         #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
+    @Test func secondStillKeepsFieldNotesLastAcrossReopenAndIdentify() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let session = makeSession(store, owner: owner)
+        let workspace = CaptureWorkspaceViewModel(diContainer: .preview, preparedImageLoader: { _ in nil }, prewarmHeadersOnInit: false)
+        let first = cameraStill().request, second = cameraStill().request
+        let note = StagedObservationContext(context: .init(freeText: "Synthetic field note"))
+        _ = try await session.retainSources([first], coalesceNewStill: true)
+        workspace.stagedCapture.observationContexts = [note]
+        try await workspace.persistInitialDraftNotes(session)
+        _ = try await session.retainSources([second], coalesceNewStill: true)
+        try await workspace.persistInitialDraftNotes(session)
+
+        let saved = try #require(session.journal)
+        #expect(saved.value.items.map(\.id) == [first.itemID, second.itemID, note.id])
+        try await workspace.persistInitialDraftNotes(session)
+        #expect(session.journal == saved)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+
+        let cold = try await store.open()
+        try await cold.resumeAppCaptureRoot()
+        let reopened = try await CaptureInitialDraftSession.reopen(saved, requireCurrent: {}, resolveOwner: { cold })
+        let plan = try await reopened.prepareReview()
+        #expect(plan.items.last == .description(note.context.freeText))
+        #expect(plan.uploads.filter { $0.role == .sourceImage }.map(\.itemIndex) == [0, 1])
+        #expect(await cold.invalidateAndAwaitForAccountTransition())
     }
 
     @Test func optionalReviewPersistsOrderingAndNotesWithoutConfirmingItems() async throws {

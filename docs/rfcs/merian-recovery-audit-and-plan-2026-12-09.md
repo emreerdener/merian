@@ -1,0 +1,452 @@
+# Merian recovery audit and implementation plan
+
+**December 9, 2026 · Proposed recovery work**
+
+## Decision summary
+
+Reclaim space for development, reproduce the current app failure, and restore a
+short edit-to-test loop. Review the whole app for internal cleanup in parallel
+with that work. Implement the cleanup in small batches after establishing a
+working reference for each affected flow.
+
+**Preserve the existing UI and UX.** Retain screens, layout, copy, gestures,
+navigation, accessibility, presentation order, and user workflows. A repair
+restores the intended result of an existing flow. A refactor preserves intended
+behavior, stored data, and existing integrations. If current source, prior
+working behavior, and the agreed design differ, record the conflict for a
+product decision before making that change.
+
+This audit covers the locally observed storage and development costs, the
+historical change from Scan ID History, and the paths most relevant to recovery.
+The review matrix below defines the remaining whole-app investigation. The
+baseline was collected by inspecting Git, local directories, build and test
+records, and repository contracts. Runtime reproduction and fresh performance
+measurements remain open. Preserve the uncommitted Capture and build-tooling
+work in the current checkout. Keep release and production operations subject to
+their existing authorization and evidence requirements.
+[Project guidance](../../AGENTS.md) ·
+[Behavioral and visual parity](../development-guides/19-code-ownership-and-refactoring.md#behavioral-and-visual-parity)
+
+## Findings
+
+### Disk pressure and retention
+
+The Data volume was at **98% capacity with 23.3 GiB available**. The main
+checkout accounted for **about 83 GiB** in the directory scan. Git's current
+tree contains 8,051 tracked files totaling about 0.14 GiB. The largest local
+consumers are ignored build products and reports, so source cleanup and disk
+recovery have different work to do. The directory sizes describe observed disk
+accounting. Measure actual free space again after any cleanup, since shared
+filesystem blocks can change how much is recovered.
+
+| Location                                         | Measured size | Finding and next decision                                                                                                                                      |
+| ------------------------------------------------ | ------------: | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.artifacts`                                     |      63.5 GiB | Largest consumer. Review result retention, candidate copies, and ownership of old handoffs.                                                                    |
+| `.artifacts/local-ios`                           |      31.6 GiB | Subset of `.artifacts`. Contains 2,047 top-level XCResult bundles totaling about 22.9 GiB, plus other retained output.                                         |
+| `.artifacts/pr-consolidation-20261113`           |      13.7 GiB | Subset of `.artifacts`. Includes a registered Git worktree. Review worktree state and required release evidence before considering removal.                    |
+| `.artifacts/native-app-capture-handoff-20261020` |      11.2 GiB | Subset of `.artifacts`. Contains evidence for active regression analysis, including the long November run.                                                     |
+| `.build`                                         |      12.9 GiB | Most bytes are in the managed iOS cache. The directory had 407 top-level folders. Folder count alone overstates the cost of legacy directories.                |
+| `build`                                          |       4.0 GiB | About 3.7 GiB consists of July Xcode products and module caches. Review those generated subdirectories while preserving the logs and test results beside them. |
+
+The older top-level result bundles are a substantial retention opportunity.
+Their modification months were September (335 bundles, 4.18 GiB), October
+(1,000, 11.01 GiB), November (663, 7.41 GiB), and December (49, 0.31 GiB). Age
+identifies candidates for review. A result referenced by a release, open
+incident, or current qualification still has value. `local-ios-build.py`
+allocates a new result bundle per invocation. Its managed cleanup deliberately
+covers simulator, device, and temporary build directories while preserving
+result bundles, archives, package downloads, and legacy directories. The wrapper
+warns below 50 GiB and refuses a build below 20 GiB. The current free space is
+only about 3 GiB above that stop.
+[Managed storage contract](../development-guides/08-testing-strategy.md#local-ios-build-storage)
+· [Build wrapper](../../scripts/local-ios-build.py)
+
+### The twenty-hour test run
+
+The locally retained November 5–6 run began at 15:35 UTC and finished at 11:30
+UTC the next day. The Swift Testing portion alone reported **71,262.986 seconds
+(19 hours 47 minutes 43 seconds)** for 5,606 tests in 786 suites. The Xcode
+summary reported 7,095 passes, five failures, and seven skips across its test
+frameworks. The documented follow-up corrected some fixture and runtime issues
+and passed focused tests. A comparable current full run is still needed to
+establish today's duration.
+[Original run log](../../.artifacts/native-app-capture-handoff-20261020/completion230-native01.log)
+·
+[Original result summary](../../.artifacts/native-app-capture-handoff-20261020/completion230-native01-summary.json)
+·
+[Follow-up evidence](../development-guides/18-ios-runtime-quality-and-benchmarking.md#initial-video-journey-composition--november-5)
+
+| Observed slow case                                                   |     Recorded duration | Investigate first                                                                                                                                    |
+| -------------------------------------------------------------------- | --------------------: | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `boundedAttemptsKeepStatusAndReleaseOnlyVerifiedApplications()`      |               36m 53s | Repeated durable package creation and recovery up to the configured package limit. Instrument fixture setup, per-package work, replay, and teardown. |
+| `explicitInitialContinuationResumesApplicationAndPreservesHistory()` |               27m 54s | Real persistence, continuation, and History recovery in a serialized suite. Time each phase and verify what the shared process-state lease protects. |
+| `CaptureNativePhotoRoleAllocationTests`                              | 54m 49s for the suite | Rank member cases and common fixture work. Preserve the distinct coverage for allocation and recovery.                                               |
+| `pagesHistoricalTerminalsWithoutCreatingPendingPackages()`           |                5m 27s | Use existing terminal-reader instrumentation to measure the retained History audit and paging path.                                                  |
+
+These observations come from one historical environment and elapsed test
+durations can overlap. The documented production-path hotspot is repeated native
+storage inspection from `appReceivingQuery` through `ScopedAudit` and
+`TerminalScan`. It is a focused investigation target. Confirm its effect on
+current tests and measure any user-path performance claim on a matching device
+candidate. Preserve durable-write, cold-reopen, race, and authorization coverage
+when reducing setup work. Existing test serialization has an owner and needs
+evidence-based review before it changes.
+[Storage responsiveness acceptance](../development-guides/08-testing-strategy.md#analysishistory-storage-responsiveness-acceptance)
+·
+[Initial-binding tests](../../apps/ios/MerianTests/Core/Data/SharedMediaStorage/SharedMediaNativeInitialBindingFoundationTests.swift)
+·
+[Terminal-reader tests](../../apps/ios/MerianTests/Core/Data/SharedMediaStorage/SharedMediaNativeReceivingTerminalReaderTests.swift)
+
+### The Xcode feedback loop
+
+A December 3 device build succeeded in **832.917 seconds (13 minutes 53
+seconds)** according to the start and end times in its XCResult. A retained
+December 4 focused Capture run took about 10 minutes 27 seconds from log
+creation to completion. Its 18 Swift Testing cases accounted for 330.789
+seconds. The reported 20-minute Xcode build remains a user observation. A
+same-checkout warm no-change build and one-file edit have yet to be timed
+separately.
+[December 3 build log](../../.artifacts/capture-timing-iphone-build-03.log) ·
+[December 4 focused test log](../../.artifacts/capture-repeat-still-native-02.log)
+
+`project.yml` defines three app-target script phases that run without dependency
+analysis. They include strict SwiftLint with `--no-cache`, release versioning
+preflight, and build provenance. These are candidates for timing. The share of
+the measured build spent in each phase is unknown. The local wrapper already
+reuses package downloads and build products. The hosted iOS workflow also
+compiles unit test products once for its shards. Inspect the actual warm build,
+artifact transfer, test setup, and retries before introducing another build lane
+or replacing existing caches. [XcodeGen build phases](../../project.yml) ·
+[Hosted iOS workflow](../../.github/workflows/ios-build-and-test.yml)
+
+### Scan ID History and scope growth
+
+| Date or boundary        | Evidence                                                                                                                                                                                                                                           | How to use it                                                                                                                                                        |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| October 2               | The Scan ID History request was to preserve the previous identification after reanalysis and allow restoration. The RFC records the broader stable-observation, versioning, funding, and deletion design.                                          | Use the original user action as the first behavioral acceptance test. Map later protected behavior to its current owner and requirement.                             |
+| October 4               | PR #115 merged at `167dbacb0`, first parent `e8af791a3`. The diff changed 529 files with 60,143 insertions. It included 159 files from the iOS product tree, 69 from iOS tests/support, 36 Supabase migration files, and 214 other Supabase files. | Use the first-parent diff to trace how the feature crossed persistence, media, API, and test boundaries. Establish a known-good app build from runtime evidence.     |
+| October 4 to December 4 | The range from that merge to `fe013cc3b` changed 3,879 files and contains roughly 637,000 insertions across product code, tests, docs, tooling, migrations, and other work.                                                                        | Review growth by feature, owner, and dependency. File and line counts help choose areas to inspect. Removal requires evidence about current callers and obligations. |
+| November 29             | The incident record describes History opening failing and saved reanalysis failing to open on the phone. The initial report did not establish a root cause.                                                                                        | Reproduce against the actual affected app and installed state. Follow dated corrections and distinguish this failure from Capture staging.                           |
+| December 4 to the audit | `main` is at `fe013cc3b` with 30 modified tracked files covering Capture and local build tooling. Existing focused evidence covers part of the changes. The current app failure and the physical iPhone Capture timing remain open.                | Compare the exact installed build, clean source, and pending changes before selecting a repair.                                                                      |
+
+The October-to-December span explains the concern about how long the work took.
+The range includes unrelated changes, so estimate elapsed engineering time and
+regression ownership from dated evidence and selected commits. One objective of
+the review is to understand which later branches of work could have been
+delivered and verified independently.
+[Original Identification History RFC](./reversible-reanalysis-and-identification-history-2026-10-02.md)
+· [PR #115](https://github.com/emreerdener/merian/pull/115) ·
+[History opening incident](../incidents/2026-11-history-opening-admission.md) ·
+[Current Capture plan](../product/capture-review-plan.md)
+
+### Cross-surface findings to verify during recovery
+
+- **The current documentation gives conflicting baselines.** The documentation
+  index identifies SwiftData V73 as current. `CurrentSchema` aliases V74. The
+  index also describes ordinary History access as disabled, while `project.yml`
+  enables normal-OAuth History in the Release configuration. Record configured
+  app behavior, exact build qualification, and installed runtime access with
+  their own evidence. Reconcile the index with the current owners once those
+  statements are pinned to their scope. [Documentation index](../README.md) ·
+  [Active schema alias](../../apps/ios/Merian/Models/Aliases.swift) ·
+  [Release configuration](../../project.yml)
+- **Some apparently repeated components are executable contracts.** Generated
+  Swift DTOs mirror executable Edge schemas. Separate candidate and
+  requalification steps run some of the same History suites with distinct
+  prerequisites. Verify each lane's inputs and purpose before consolidating
+  checks. Use `make validate-edge-dto-contract` for an affected wire-contract
+  change. Retain the existing account, authorization, and evidence-ownership
+  boundaries throughout cleanup. [Contract validation targets](../../Makefile) ·
+  [Backend candidate workflow](../../.github/workflows/supabase-candidate-validation.yml)
+
+## Implementation plan
+
+### 1. Recover working space and prevent another buildup
+
+1. Inventory the largest ignored paths and any registered or active worktree
+   inside an artifact tree. Identify which outputs are rebuildable, which carry
+   evidence for an open problem or reviewed release, and which need an owner
+   decision. Start with the July caches and September/October XCResults.
+2. Preview exact cleanup paths and estimated size. Get explicit authorization
+   for file removal and verify no build or process owns the paths. Preserve
+   current worktree changes, warm simulator and device products, shared
+   packages, and the evidence needed for the next two phases.
+3. After authorized cleanup, measure free space and classify the largest
+   remaining directories again. Use the existing 50 GiB warning as the initial
+   headroom benchmark. If that benchmark remains out of reach, document the
+   retained evidence and escalation choice before planning an expensive run.
+4. Establish a small retention rule within the existing tooling. Retain current
+   failure and integration evidence at its original SHA and keep compact
+   summaries for routine checks when they carry the necessary proof. Review
+   historical bundles and isolated worktrees periodically. Use the existing
+   failure-safe scratch cleanup and shared cache for routine builds.
+
+**Exit evidence:** an approved path-by-path record, measured free space before
+and after, preserved current evidence and working state, and a documented owner
+for recurring retention. The first cleanup should protect the warm caches used
+to measure the next step.
+[Local iOS build storage](../development-guides/08-testing-strategy.md#local-ios-build-storage)
+·
+[Retained release evidence](../release-evidence/README.md#retained-evidence-and-optional-audits)
+
+### 2. Restore the app and establish a working reference
+
+1. Record the exact build, source fingerprint, target OS, relevant feature
+   flags, and first failing action. Check the last app build known to complete
+   the same action. Reuse existing tests and isolated, synthetic or redacted
+   data to exercise the same state. Preserve the installed user's data.
+2. Follow capture, staging, durable save, reopen after relaunch, reanalysis,
+   History, and restoration. Run the scan flow on a newly saved item and an
+   existing item. If one failure blocks the rest, repair that owner first and
+   continue tracking each other failure independently.
+3. Implement the smallest correction in a separate worktree. Capture the failure
+   in a focused regression and verify the actual app journey. Inspect SwiftData,
+   queue ownership, media retention, cancellation, or backend contracts where
+   the trace identifies the failing boundary.
+
+**Exit evidence:** exact candidate and target, a before-and-after reproducer,
+app-level verification of the repaired step and adjacent behavior, and recorded
+hardware or hosted checks that still need to run. Source validation and
+installed app verification have distinct evidence.
+[Scan-to-History flow](../development-guides/25-scan-to-history.md) ·
+[Incident workflow](../incidents/README.md)
+
+### 3. Shorten the build and test loop
+
+| Batch                | Work and measurement                                                                                                                                                                                                                                                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Local build baseline | Use the checkout-local wrapper with the same Xcode, SDK, target, signing mode, configuration, and cache state. Measure a cold reference when space permits, a warm no-change build, and repeatable one-file edits. Capture wall time and build timing summaries for Swift work, packages, linking, scripts, and indexing where available. |
+| First build change   | Change the largest proved source of redundant work. Candidates include avoiding unnecessary build-product invalidation or reducing repeat lint work while preserving strict lint coverage. Compare repeated timings and confirm the app and required targets still compile.                                                               |
+| Test hotspots        | Run the known slow methods individually against existing build products, record phase and wall time, and compare results. Review reusing fixture setup only where isolation and behavior permit it. Preserve exact selectors and assertions for important recovery, migration, and resource cases.                                        |
+| CI critical path     | Measure queue wait, runner setup, compile, unit shards, artifact transfers, independent qualification, and retries for representative runs. Look for repeated setup or overlap. Keep required coverage, exact input identity, and release evidence intact while testing a simpler workflow.                                               |
+
+Publish the warm-build and focused-test median and slowest sample under matching
+conditions. For full verification, report wall time, slowest suites or shards,
+retries, executed tests, and skips. Set practical time budgets from these
+current baselines before considering new limits. Keep quick local checks for
+frequent edits, targeted compile and regression checks for a repair, and the
+complete affected repository gates for a coherent integration candidate. Inspect
+XCResults for actual methods and coverage before reusing evidence.
+[Coding checkpoints and validation milestones](../development-guides/08-testing-strategy.md#local-coding-checkpoints-and-validation-milestones)
+·
+[Runtime audit methodology](../development-guides/18-ios-runtime-quality-and-benchmarking.md)
+
+### 4. Review and simplify the whole app
+
+Start with an ownership and dependency inventory. For each area, record its
+entry points, current callers, durable state and wire boundaries, test coverage,
+and any competing implementation. Include current, legacy, disabled, and
+test-only paths in the caller inventory. Identify the smallest removal or
+consolidation that makes the area easier to maintain.
+
+| Review area                                   | Questions and evidence                                                                                                                                                                                                                                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Capture, Scans, Insights, and History         | Trace from presentation through drafts, durable originals, analysis, and restoration. Check lifecycle and persistence owners, overlapping state machines, and whether compatibility paths still have installed or runtime callers. Verify existing navigation, staging, loading, errors, and media behavior. |
+| App core, startup, session, and data          | Review composition, actor and task ownership, caching, cancellation, offline sync, and migration chains. Prefer fewer state writers and clearer boundaries. Require explicit evidence for old-store, sign-out, retries, and account deletion behavior.                                                       |
+| Other feature areas and companion targets     | Inventory modules through the codebase map and source membership. Review folder and dependency ownership, duplicate helpers, and obsolete dependencies in the main app, watch, widgets, Messages, and Photos. Verify each target that compiles shared code.                                                  |
+| Supabase, generated API types, web, and admin | Reconcile retained routes, versioned payloads and consumers, migration and privilege contracts, and public projections. Identify proven duplicate paths or stale documentation. Use disposable database and contract evidence for any affected behavior.                                                     |
+| Build, test, release, and documentation       | Identify repeat gates, conflicting instructions, obsolete tooling, and redundant reports. For a candidate removal, show which current executable check provides the same protection and what remains independently required.                                                                                 |
+
+Rank findings by user impact, recurring engineering cost, evidence, and the risk
+of changing persisted behavior. Each proposed batch names the owner, current
+consumers, dependencies it removes or narrows, invariant it preserves, and
+targeted verification. Use line counts and file counts to show the affected
+delta, and judge the change by responsibility and dependency clarity. Use one
+Codex writer, with read-only exploration and independent review for contract,
+persistence, concurrency, or release-sensitive work. Start with one Capture or
+History ownership issue once runtime evidence supports the choice, then move
+through the remaining feature and platform areas.
+[Codebase map](../codebase-map.md) ·
+[Ownership and refactoring guide](../development-guides/19-code-ownership-and-refactoring.md)
+· [Backend API contracts](../backend-and-data/05-api-contracts.md)
+
+## Checkpoints for calling the recovery successful
+
+| Outcome                                         | Evidence to record                                                                                                                                                                              |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Disk has usable headroom                        | Measured free space after cleanup, retained evidence inventory, and an owner for artifact growth.                                                                                               |
+| Core app behavior is restored                   | The identified failure is reproduced and repaired on the exact affected target. Existing-item and new-item flows pass with the agreed UI and UX.                                                |
+| Development has a usable feedback loop          | Before-and-after warm build and focused-test timings under matching conditions. Complete affected gates pass for the integration candidate, with the actual test coverage and timings recorded. |
+| Whole-app cleanup is complete enough to sustain | Each review area has a recorded decision. The highest-impact accepted changes are implemented and verified. Remaining work has an owner, reason, and clear entry point.                         |
+
+Keep a single continuation entry with the current exact candidate, measured
+baseline, next user journey, open failures, and applicable evidence. Update it
+at milestones rather than collecting another parallel set of status files. The
+first execution batch is the storage cleanup preview, the exact app failure
+reproduction, and one timed warm build plus focused test after sufficient disk
+headroom has been established.
+
+## December 9 execution checkpoint
+
+**Candidate.** Main is `fe013cc3b347394924f1f4d967a31cd9de03b3c8`. The incoming
+checkout had 31 modified tracked files in Makefile, apps, scripts and docs, plus
+this untracked RFC. The SHA-256 of the incoming
+`git diff --binary --full-index HEAD` is
+`f5efb57927b0dea5ba280ede0a3b01dc2507d493b8a71dfef21a11a0a71bc245`. After setup,
+reproduce the incoming hash with pathspecs `Makefile apps scripts docs` and
+`:(exclude)scripts/validate-agent-assets.ts`. The only setup changes were the
+six agent values and their six approved validator expectations.
+`make validate-agent-assets` passed. The live roles were explorer
+`gpt-6.2-sol/high`, auditor `gpt-6.2-sol/xhigh`, and reviewer
+`gpt-6.2-astra/xhigh`. The single implementation worktree is
+`/private/tmp/merian-recovery-20261209` on `codex/recovery-20261209`. Its
+incoming 35-file tracked patch and the RFC were verified byte for byte.
+
+1. **Restore and identify.** The December 3 13:11 Central screenshot shows “Your
+   retained observation couldn’t be restored yet. Its media is kept.” over the
+   camera. The matching install interval used dirty `02d2ddfbc`, fingerprint
+   `6291fcb4899521d4e823d3236322659d810d2f882324d8a31e543603477c228c`. Its first
+   phone run logged `initialPhotoDraftLoad/photoBusy` before the shutter. A
+   later run on that series logged `retainedDraftRestore/photoBusy` and then
+   `storageClosed`. The precise throw at the screenshot's timestamp is unknown.
+   A successor dirty build recorded a successful phone restore. Commit
+   `7b0b66a12` queued draft access behind active storage work. Commit
+   `754f27596` made launch camera-first and retained explicit reopening in Saved
+   observations. The December 4 Organizer receipt maps archived 275 to uploaded
+   279, clean `fe013cc3b`, fingerprint
+   `970d3cc0d82a89cbf7ef3559ecbfe6574ea0e710027f4bbbe44198ef92f8cf37`. The
+   paired iPhone 17 Pro on iOS 27.2.1 reports 1.1.0 (279). Confirm today's first
+   failing action and device provenance before attributing a new failure to the
+   older warning. Verify fresh photo/audio, exact saved-draft reopening,
+   identification, History and Undo separately.
+   [Earlier phone run](../../.artifacts/capture-fast-retention-iphone-live-01.log)
+   ·
+   [Restore refusal](../../.artifacts/capture-fast-retention-iphone-live-03.log)
+   ·
+   [Later restore](../../.artifacts/capture-restore-handoff-iphone-live-01.log)
+2. **Working space.** The owner approved exactly the directories below. All 11
+   passed the tracked-file, physical-path, worktree and open-file checks and
+   were removed. The immediate before/after free counts were 24,845,852,672 and
+   33,149,009,920 bytes, a gain of 7.73 GiB. Main simulator/device and package
+   caches, the registered `unified-development` worktree, result bundles,
+   archives, logs and historical build products were retained.
+
+| Directory prefix and exact children                                                                                                                                                                                                         |                           KiB in the same order |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------: |
+| `build/critical-scan-derived-data/` — `Build/Intermediates.noindex`, `ModuleCache.noindex`, `SwiftModuleCache`                                                                                                                              |                 1,860,576 / 1,277,044 / 211,520 |
+| `build/` — `XCBuildData`, `SwiftExplicitPrecompiledModules`, `Merian.build`                                                                                                                                                                 |                        139,636 / 45,204 / 6,888 |
+| `.artifacts/pr-consolidation-20261113/unified-development-preserved-20261128/.build/local-ios/simulator/` — `Build/Intermediates.noindex`, `SDKExplicitPrecompiledModules`, `Index.noindex`, `ModuleCache.noindex`, `SDKStatCaches.noindex` | 3,795,240 / 390,564 / 235,188 / 158,176 / 2,656 |
+
+3. **Build and test time.** Of the December 3 Release build's 832.9 seconds, one
+   optimized Swift compilation took 799.9 seconds. Linking took 1.9 seconds,
+   provenance 7.2 and lint 6.1. On December 9 the first managed
+   `build-for-testing` in the existing simulator cache took **45.693 seconds
+   wall** (36.197 seconds of Xcode activity, including relinking). A repeat with
+   unchanged compiled sources took 39.936 seconds wall and 31.37 seconds of
+   Xcode activity. The RFC had changed between samples. The matched
+   one-source-edit and test-only measurements belong to the implementation
+   worktree. The November full run's log and exported test summaries survive.
+   The original `cb791b28e8904c41b2ba7d2bd0fe8be7.xcresult` could not be found
+   under `.artifacts`. The parameterized historical-status method took 43m54s
+   across 18 cases. The 5m27s paging test spent 119.5s constructing the fixture,
+   154.8s opening the cold owner and 0.206s scanning terminals. Hosted run
+   `45460754856` spent 67m05s compiling and 100m37s on three requalification
+   suites before shard fan-out. Preserve independent Release, Startup Safety,
+   sharded-unit, UI and durable-recovery coverage. Rerun a focused compiled
+   selector for edits and verify its actual XCResult count.
+   [Managed build](../../.artifacts/local-ios/181870e3a9d84be0871ec0c98d03d4fe.xcresult)
+   ·
+   [Hosted step timings](../../.artifacts/pr-consolidation-20261113/beta-readiness-20261126/permission-repair-acceptance/recovery-input/original-jobs.json)
+
+4. **App evidence and queue boundary.** On iPhone 17 Pro simulator, iOS 26.5,
+   the incoming patch passed five checks for waiting on an active root,
+   consecutive stills and cold reopen, rejecting a stale selection, preserving a
+   profile during dirty-context refusal, and retrying an interrupted second
+   photo. Wall time was 111.513 seconds. A new disk-backed test then reproduced
+   a separate pending regression. After photo A, Field notes and photo B, the
+   saved order and both frozen Identify-plan assertions failed. The independent
+   reviewer confirmed that removing one notes-only comparison restores the
+   existing full-order check and retains its no-write fast path. The specific
+   phone failure on 279 still needs a fresh observation.
+   [Five incoming checks](../../.artifacts/local-ios/9c477434c6a9487081cd68dba96382c8.xcresult)
+
+   A durable Identify request already belongs to the offline worker. The
+   acceptance transaction saves its queued scan, job, event, receipt, and
+   journal phase together. An interrupted preparatory file write can instead
+   have zero queued requests. The code review identified a cold admission
+   refusal before the recovery-only owner can list that saved observation.
+   Stored originals and the previous identification must remain available.
+   [Acceptance transaction](../../apps/ios/Merian/Core/Data/SharedMediaStorage/SharedMediaCaptureAcceptance.swift)
+   ·
+   [Durable boundary tests](../../apps/ios/MerianTests/Features/Capture/Submission/CaptureInitialDraftSessionTests.swift)
+
+5. **Review decisions.** Retain the public web audio component at the owner's
+   request. Post detail uses the carousel and boosted player. Eleven web media,
+   poster and telemetry checks passed. The iOS README's Photos directory entry
+   was stale. The document-open route imports into the main app. The Widget,
+   Messages and Watch targets and the archive checks have live callers. Keep
+   their shared brand and snapshot contracts. Preserve the remaining Xcode
+   evidence and registered worktrees. For local iterations, compile changed
+   sources once, then run related exact methods together with the managed
+   disposable simulator and verify each method in the result bundle.
+
+   Explore navigation and notification dismissal, the Scans grid and queued
+   detail route, Profile's nine-item preview and paginated library, subscription
+   identity fencing, and the public/admin data boundaries have distinct callers.
+   Keep them. Library hydration stages legacy details and then invokes a drain
+   that can stage them again. Measure passes and fetches against a populated
+   disposable store before changing either caller. The first throwing pass
+   protects unsynced notes, favorites and tags. Direct scheduler drains require
+   their own staging. The call-free `ScanRepository.saveScan` shim remains a
+   separate removal candidate. The visual fallback still calls
+   `OfflineQueueManager.enqueueCapture` directly. No deletion was made.
+   [Hydration](../../apps/ios/Merian/Core/Data/Database/ScanRepository.swift) ·
+   [Drain](../../apps/ios/Merian/Core/Data/OfflineSync/Services/LibraryDetailsSyncService.swift)
+
+   The documentation index now describes V74 and the normal-OAuth Release
+   composition. The selection contract records reader 18 and keeps its earlier
+   protocol history. Native selection/Undo uses the authenticated selection RPC
+   with a revision-bound intent. Reanalysis appends a child while retaining the
+   previous result. Source capability and the November beta evidence do not
+   establish current hosted or installed status.
+
+**First repair.** The isolated source patch for the first reviewed candidate
+(`Makefile apps scripts docs`, excluding the setup validator) was
+`9fdb905355f1694ca38cd50ece8519e8d3abf5f8e0c41fd8ef531e27ac19dab6`. The new
+note-order test failed three assertions in `dc1fe39579d74acdb58dec3a0d208ace`.
+After the one-line correction it passed in `fc4e2ef405494ba6a87b35b635ae000c`.
+The fresh worktree build-and-test took 525.286 seconds (421.246 building); the
+one-source-edit rerun took 256.956 seconds (163.238 building). The latter
+emitted the app module in 116.260 seconds, linked the app debug library in 1.591
+seconds, ran provenance in 6.597 seconds and lint in 5.323. The warm and fresh
+cache conditions differ. These are measurements of developer workloads, not a
+speedup attributable to the one-line repair. Results are under
+`.artifacts/local-ios/` in the implementation worktree.
+
+**Last verified app flow.** On the repaired products, a managed
+`test-without-building` run took 490.757 seconds. XCResult
+`3fa9fc9df0b143daa434ebb17663c769` contains seven passed methods. The four UI
+methods cover synthetic photo and audio results and History after relaunch,
+saved History selection/Undo, and a recovered reanalysis that preserves the
+earlier identification. The three durable methods cover the note order,
+derivative-only recovery, and both sides of reservation and acceptance saves
+(four injected interruption cases in the last method). These fixtures use
+synthetic services and media. Reported physical capture and live identification
+on the installed build still need a current observation.
+
+**Build experiment.** The fingerprint script opened the same two private
+temporary files for every regular source entry. Reusing those descriptors keeps
+the manifest bytes and raw Git hashing identical. Six interleaved whole-tree
+runs returned the same digest. Script median fell from 3.821 to 2.639 seconds
+and slowest from 4.721 to 2.651 seconds. Empty, mixed, executable, dangling
+symlink, deletion, gitlink, invalid-name and hidden-index fixtures agreed on
+exit status and digest. The versioning gate passed.
+
+**Cold admission.** The production coordinator regression failed at the closed
+lifetime assertion in `cd50132620924cd880abace02db6da90` (180.707 seconds wall).
+The correction accepts only the exact ambiguous derivative of a verified attempt
+and repeats full root qualification with that one file allowance. Ordinary
+operations keep their existing readiness gates. The three selected recovery
+methods passed in `e86d83bdf49744e58a7e1f283b72920a` (346.895 seconds wall),
+including two unrelated opening failures and cold completion of a previously
+committed abort with the original bytes and notes. The legacy ambiguous
+preparation has no durable funding context. Selecting it retains the saved
+observation and cannot submit it. Current typed recovery requires a single
+unfinished draft.
+
+**Next batch.** The owner authorized automatic completion of the original
+Identify on relaunch for future explicit taps. Record the intent before
+preparation, preserve the same account, funding, goal and input, and keep
+historical unmarked drafts manual. Exercise pre-render, partial derivative,
+reserved parent, accepted queue and account-change boundaries. The existing
+worker continues to own all external dispatch and already-accepted requests.

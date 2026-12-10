@@ -4,6 +4,22 @@ import Foundation
 /// reconciliation. Private root/epoch admission stays in the lifecycle owner.
 @MainActor
 extension SharedMediaNativeOriginalOwner {
+    /// Ordinary dispatch stays closed while a single interrupted preparation is
+    /// held. The typed recovery audit validates the journal and file namespace.
+    func qualifyCaptureRootForAdmission(waitForDraftSlot: Bool = false) async throws {
+        do {
+            try await resumeAppCaptureRoot(waitForDraftSlot: waitForDraftSlot)
+        } catch SharedMediaStorageFailure.closed {
+            guard requiresCaptureRecovery, try await capturePreparationAbortRecovery(forAdmission: true).count == 1 else {
+                throw SharedMediaStorageFailure.closed
+            }
+        }
+    }
+
+    func permitsCaptureDraftAccess(forSavedObservation: Bool) -> Bool {
+        isReadyForCaptureDraft || (forSavedObservation && requiresCaptureRecovery)
+    }
+
     /// A failed handoff preserves the draft, its stable plan and funding. A
     /// cancellation or lost reply is never evidence that reservation was absent.
     func acceptAppCaptureDraft(plan: CaptureInitialEvidencePlan, context: SharedMediaCaptureSubmissionContext,
@@ -224,8 +240,8 @@ extension SharedMediaNativeOriginalOwner {
         }
     }
 
-    func capturePreparationAbortRecovery() async throws -> [SharedMediaCaptureAbortRecovery.Handle] {
-        try await captureRootWorkflow(waitForDraftSlot: true) { try await $0.capturePreparationAbortRecovery() }
+    func capturePreparationAbortRecovery(forAdmission: Bool = false) async throws -> [SharedMediaCaptureAbortRecovery.Handle] {
+        try await captureRootWorkflow(waitForDraftSlot: true) { try await $0.capturePreparationAbortRecovery(forAdmission: forAdmission) }
     }
 
     func abortAppCapturePreparation(_ handle: SharedMediaCaptureAbortRecovery.Handle) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {

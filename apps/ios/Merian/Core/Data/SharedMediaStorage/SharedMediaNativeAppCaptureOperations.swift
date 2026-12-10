@@ -21,7 +21,7 @@ final class SharedMediaNativeAppCaptureOperations {
         let authority: SharedMediaNativeAppOperationAuthority
         private let auditRead: () throws -> SharedMediaNativeAppEligibility.Header
         let availableBytes: () throws -> Int64
-        let qualifyRoot: () async throws -> Void
+        let qualifyRoot: (UUID?) async throws -> Void
         let hooks: Hooks
         private var closed = false, running = false
         private var drain: CheckedContinuation<Void, Never>?
@@ -34,7 +34,7 @@ final class SharedMediaNativeAppCaptureOperations {
              authority: SharedMediaNativeAppOperationAuthority,
              auditRead: @escaping () throws -> SharedMediaNativeAppEligibility.Header,
              availableBytes: @escaping () throws -> Int64,
-             qualifyRoot: @escaping () async throws -> Void, hooks: Hooks) {
+             qualifyRoot: @escaping (UUID?) async throws -> Void, hooks: Hooks) {
             self.container = container; self.capture = capture; self.authority = authority
             self.auditRead = auditRead
             self.availableBytes = availableBytes; self.qualifyRoot = qualifyRoot; self.hooks = hooks
@@ -70,7 +70,7 @@ final class SharedMediaNativeAppCaptureOperations {
         container: ModelContainer,
         capture: SharedMediaCaptureArtifactFiles, authority: SharedMediaNativeAppOperationAuthority,
         auditRead: @escaping () throws -> SharedMediaNativeAppEligibility.Header,
-        availableBytes: @escaping () throws -> Int64, qualifyRoot: @escaping () async throws -> Void,
+        availableBytes: @escaping () throws -> Int64, qualifyRoot: @escaping (UUID?) async throws -> Void,
         hooks: Hooks, revoke: () -> Void,
         body: @MainActor (SharedMediaNativeAppCaptureOperations) async throws -> T
     ) async throws -> T {
@@ -136,7 +136,7 @@ final class SharedMediaNativeAppCaptureOperations {
             return try await SharedMediaCaptureUploadWorker.stage(scanID: scanID, generation: generation,
                 container: scope.container, authority: authority, files: capture, transport: transport,
                 availableBytes: { try scope.availableBytes() }, validateAttempt: { try scope.validate() }, qualifyRoot: {
-                    try await scope.qualifyRoot()
+                    try await scope.qualifyRoot(nil)
                 }, boundary: { point in
                     #if DEBUG
                     try scope.debug?.captureSubmissionWriteFault?(point)
@@ -437,9 +437,14 @@ final class SharedMediaNativeAppCaptureOperations {
         }
     }
 
-    func capturePreparationAbortRecovery() async throws -> [SharedMediaCaptureAbortRecovery.Handle] {
+    func capturePreparationAbortRecovery(forAdmission: Bool = false) async throws -> [SharedMediaCaptureAbortRecovery.Handle] {
         try await withFiles { scope, capture, authority in
-            try await SharedMediaCaptureAbortRecovery.discover(container: scope.container, authority: authority, files: capture)
+            let handles = try await SharedMediaCaptureAbortRecovery.discover(container: scope.container, authority: authority, files: capture)
+            if forAdmission {
+                guard handles.count == 1, let partial = handles.first?.ambiguousPartialID else { throw SharedMediaStorageFailure.closed }
+                try await scope.qualifyRoot(partial)
+            }
+            return handles
         }
     }
 

@@ -7,6 +7,7 @@ import SwiftData
 enum SharedMediaCaptureAbortRecovery {
     struct Handle: Equatable, Sendable {
         fileprivate let receipt: SharedMediaCaptureDraftJournalReceipt.Snapshot
+        let ambiguousPartialID: UUID?
         var scanID: UUID { receipt.value.scanID }
         var generation: UUID { receipt.value.generation }
         var planSHA256: String? { receipt.value.preparation?.observation.sha256 }
@@ -33,11 +34,12 @@ enum SharedMediaCaptureAbortRecovery {
                       try SharedMediaCaptureSubmissionReceipt.matching(scanID: value.scanID,
                         generation: value.generation, in: context) == nil else { throw SharedMediaStorageFailure.closed }
                 try SharedMediaCaptureDraftSourceBinding.requireUnclaimed(scan: value.scanID, context: context)
-                if let target = try SharedMediaCapturePreparationAbort.ambiguousTarget(saved, container: container, files: files) {
+                let partial = try SharedMediaCapturePreparationAbort.ambiguousTarget(saved, container: container, files: files)
+                if let target = partial {
                     guard cleanupTarget == nil else { throw SharedMediaStorageFailure.closed }
                     cleanupTarget = target
                 }
-                result.append(.init(receipt: saved))
+                result.append(.init(receipt: saved, ambiguousPartialID: partial))
             }
             if rows.count < 16 { break }
             let (next, overflow) = (query.fetchOffset ?? 0).addingReportingOverflow(rows.count)

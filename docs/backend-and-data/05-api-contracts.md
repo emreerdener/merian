@@ -14396,6 +14396,16 @@ payload, reader protocol or rollout gate changed.
 
 ### Prepared native selection requests and Undo receipts
 
+**December 9 source check.** In the qualified ordinary app, History selection
+and Undo send a revision-bound request through
+`ObservationHistorySelectionService` and `ObservationHistoryCloudClient`. The
+client sends reader 18. The November 20 migration extends the existing reader
+allowlist to include 18. The protocol-9/10 descriptions below record the earlier
+implementation. Live availability depends on the target rollout.
+[Native client](../../apps/ios/Merian/Core/Data/AnalysisHistory/ObservationHistoryCloudClient.swift)
+·
+[Reader migration](../../services/supabase/migrations/20261120184235_preserve_initial_photo_preparation.sql)
+
 Native `ObservationHistorySelectionRequest` matches the existing six-field
 private selection transaction: `schema_version`, `observation_id`,
 `analysis_id`, `operation_id`, `expected_observation_revision`,

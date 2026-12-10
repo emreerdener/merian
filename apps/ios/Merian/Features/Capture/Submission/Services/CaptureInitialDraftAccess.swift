@@ -29,10 +29,10 @@ struct CaptureInitialDraftAccess {
 
     let ownerID: UUID
     let requireCurrent: () throws -> Void
-    let resolveOwner: () async throws -> SharedMediaNativeOriginalOwner
+    private let resolveOwner: (_ forSavedObservation: Bool) async throws -> SharedMediaNativeOriginalOwner
 
     init(ownerID: UUID, requireCurrent: @escaping () throws -> Void,
-         resolveOwner: @escaping () async throws -> SharedMediaNativeOriginalOwner) {
+         resolveOwner: @escaping (_ forSavedObservation: Bool) async throws -> SharedMediaNativeOriginalOwner) {
         self.ownerID = ownerID
         self.requireCurrent = requireCurrent
         self.resolveOwner = resolveOwner
@@ -48,9 +48,9 @@ struct CaptureInitialDraftAccess {
                   !manager.isAuthTransitionInProgress, !manager.libraryAccountRecoveryRequired,
                   !manager.librarySignOutRecoveryPending else { throw SharedMediaStorageFailure.closed }
         }
-        self.init(ownerID: ownerID, requireCurrent: requireCurrent) {
+        self.init(ownerID: ownerID, requireCurrent: requireCurrent) { forSavedObservation in
             try requireCurrent()
-            let owner = try await diContainer.nativeMediaLifecycle.nativeMediaOwnerForCaptureDraft()
+            let owner = try await diContainer.nativeMediaLifecycle.nativeMediaOwnerForCaptureDraft(forSavedObservation: forSavedObservation)
             try requireCurrent()
             return owner
         }
@@ -61,7 +61,8 @@ struct CaptureInitialDraftAccess {
     }
 
     func savedEntries() async throws -> [Entry] {
-        let owner = try await resolveOwner()
+        try requireCurrent(); try Task.checkCancellation()
+        let owner = try await resolveOwner(true)
         let receipts: [Receipt]
         do {
             receipts = try await owner.listSavedAppCaptureDrafts()
@@ -78,11 +79,18 @@ struct CaptureInitialDraftAccess {
         try requireCurrent(); try Task.checkCancellation()
         guard entry.identity.ownerID == ownerID else { throw SharedMediaStorageFailure.closed }
         if let receipt = entry.receipt {
-            return try await CaptureInitialDraftSession.reopen(receipt, requireCurrent: requireCurrent, resolveOwner: resolveOwner)
+            let session = try await CaptureInitialDraftSession.reopen(receipt, requireCurrent: requireCurrent,
+                resolveSavedOwner: { try await resolveOwner(true) }, resolveOwner: { try await resolveOwner(false) })
+            if session.needsPreparationAbort {
+                // Only a durable abort intent authorizes continuing on selection.
+                guard receipt.value.phase == .abortingPreparation else { throw SharedMediaStorageFailure.closed }
+                try await session.abortPreparation()
+            }
+            return session
         }
         // A buffered attempt predates its journal. Refuse a stale list if
         // that identity has since acquired a durable receipt.
-        let owner = try await resolveOwner()
+        let owner = try await resolveOwner(false)
         guard try await owner.readAppCaptureDraftJournal(scanID: entry.identity.scanID,
             generation: entry.identity.generation) == nil else { throw SharedMediaStorageFailure.stale }
         return try makeSession(entry.identity)
@@ -90,6 +98,6 @@ struct CaptureInitialDraftAccess {
 
     private func makeSession(_ identity: Identity) throws -> CaptureInitialDraftSession {
         try requireCurrent(); try Task.checkCancellation()
-        return .init(identity: identity, requireCurrent: requireCurrent, resolveOwner: resolveOwner)
+        return .init(identity: identity, requireCurrent: requireCurrent, resolveOwner: { try await resolveOwner(false) })
     }
 }

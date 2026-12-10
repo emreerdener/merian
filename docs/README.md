@@ -36,7 +36,7 @@ boundaries, and the [codebase map](./codebase-map.md) inventories source owners.
 | Database and Edge Functions             | [`services/supabase`](../services/supabase/README.md)                                                     |
 
 The app and widget target iOS 17.2; the companion targets watchOS 10.0. The
-active SwiftData source schema is `MerianSchemaV73`; mixed-media original
+active SwiftData source schema is `MerianSchemaV74`; mixed-media original
 ownership and submission integration are undergoing local validation. The
 [schema contract](./backend-and-data/04-database-schema.md) and
 [startup recovery guide](./backend-and-data/08-startup-store-recovery.md) own
@@ -149,23 +149,27 @@ production submission or public release.
   primary/name receipts, including server eligibility recovery after reinstall;
   it preserves selection and never restores an earlier rejection. The
   [integrated review and Undo addendum](./rfcs/identification-history-integrated-review-results-2026-10-07.md#undo-confirmation-addendum--october-7-2026)
-  record candidate evidence without implying production readiness. Ordinary app
-  history access remains disabled; existing guided Debug profiles cover selected
-  prepared workflows, not every implemented action. The
+  record candidate evidence without implying production readiness. Release
+  includes the normal OAuth History composition for a qualified app
+  installation. Default Debug disables this composition. Guided test profiles
+  exercise selected workflows. The
   [Undo verification matrix](./development-guides/08-testing-strategy.md#durable-confirmation-undo-verification)
   records direct primary/name Undo UI and joined-presentation cancellation
   coverage, with stale/imported UI and external qualification kept explicit.
   Recovered rejection Undo, immutable candidate correction and evidence-based
-  retirement/outcome checks are implemented behind the same disabled access. The
+  retirement/outcome checks use the same qualified History access. The
   [capability checkpoint](./rfcs/identification-history-integrated-review-results-2026-10-07.md#capability-checkpoint-through-e5bbb1783)
   separates that work from the remaining audio/video integration. The
   [prepared audio contract](./backend-and-data/05-api-contracts.md#prepared-audio-metadata-generation)
   now includes gated backend upload/admission/execution and a prepared native V4
   decoder/cache. Reader-10 action compatibility and durable native audio
   input/execution are prepared, with real-persistence Debug UI recovery
-  coverage. Ordinary fresh entry remains held on the planned
-  [source-occupancy recovery contract](./rfcs/analysis-source-occupancy-contract-2026-10-08.md);
-  all activation gates remain false. See the
+  coverage. The
+  [source-occupancy contract](./rfcs/analysis-source-occupancy-contract-2026-10-08.md)
+  describes fresh entry. The
+  [beta activation record](./rfcs/identification-history-alpha-readiness-2026-10-11.md#november-12--beta-activation-observed)
+  records the scoped November 12 rollout. Verify live settings separately for
+  each release candidate. See the
   [current schema](./backend-and-data/04-database-schema.md#prepared-observation-analysis-history),
   [device checklist](./development-guides/24-identification-history-device-review.md)
   and

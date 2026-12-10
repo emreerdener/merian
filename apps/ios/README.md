@@ -15,9 +15,12 @@ apps/ios/
   MerianPerformanceTests/  Report-only XCTest benchmarks
   TestSupport/     Canonical fixtures shared by test bundles only
   messages/        Messages extension and shared message-scan code
-  photos/          Photos import extension and shared import code
   widgets/         Widget extension sources
 ```
+
+Photos and Files send shared images to the main app. Its document URL handler
+copies each image into a durable inbox for Capture.
+[Photos share import](../../docs/features-and-hardware/26-photos-share-import.md)
 
 The main app is organized as:
 

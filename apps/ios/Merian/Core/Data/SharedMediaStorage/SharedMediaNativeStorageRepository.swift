@@ -299,9 +299,9 @@ final class SharedMediaNativeStorageRepository {
             return try await SharedMediaNativeAppCaptureOperations.withValidatedFiles(
                 container: self.container, capture: capture, authority: authority,
                 auditRead: { try self.readAppAuditHeader(grant) },
-                availableBytes: { try self.files.availableBytes() }, qualifyRoot: {
+                availableBytes: { try self.files.availableBytes() }, qualifyRoot: { partial in
                     _ = try authority.header(self.container)
-                    _ = try await self.inspectCaptureFiles(capture, grant: grant, qualify: true)
+                    _ = try await self.inspectCaptureFiles(capture, grant: grant, qualify: true, cleanupTarget: partial)
                     _ = try authority.header(self.container)
                 }, hooks: hooks, revoke: { active = false }, body: body)
         }
@@ -324,7 +324,7 @@ final class SharedMediaNativeStorageRepository {
     /// Full native graph and physical-root proof stays inside the same held
     /// capture namespace as the target operation; budget checks cannot replace it.
     private func inspectCaptureFiles(_ captureFiles: SharedMediaCaptureArtifactFiles,
-                                     grant: SharedMediaNativeAppDispatchGrant, qualify: Bool) async throws
+                                     grant: SharedMediaNativeAppDispatchGrant, qualify: Bool, cleanupTarget: UUID? = nil) async throws
         -> (snapshot: SharedMediaNativeScopedSnapshot, pending: Set<UUID>) {
         let before = try self.appHeader()
         let check = {
@@ -335,7 +335,7 @@ final class SharedMediaNativeStorageRepository {
             container: self.container, profile: grant.profile,
             rootBindingSHA256: captureFiles.rootBindingSHA256, checkpoint: check) : []
         let result = try await SharedMediaNativeScopedAudit.runAppCapture(container: self.container, profile: grant.profile,
-            files: captureFiles, header: {
+            files: captureFiles, cleanupTarget: cleanupTarget, header: {
                 try grant.validate()
                 try self.requireAppIdentity(profile: grant.profile, epoch: grant.writerEpoch, insideCaptureBorrow: true)
                 return try self.appHeader()
