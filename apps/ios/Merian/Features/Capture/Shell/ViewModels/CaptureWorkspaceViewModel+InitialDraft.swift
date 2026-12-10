@@ -135,9 +135,13 @@ extension CaptureWorkspaceViewModel {
         guard session.frozenPlan == nil else { return }
         guard let journal = session.journal else { return }
         guard journal.value.phase == .editing else { return }
-        let media = journal.value.items.filter { if case .description = $0 { return false }; return true }
+        try await session.updateReview(items: reviewedItems(journal.value))
+    }
+
+    private func reviewedItems(_ journal: SharedMediaCaptureDraftJournal) -> [SharedMediaCaptureDraftJournal.Item] {
+        let media = journal.items.filter { if case .description = $0 { return false }; return true }
         let notes = stagedCapture.observationContexts.map { SharedMediaCaptureDraftJournal.Item.description(id: $0.id, text: $0.context.freeText) }
-        try await session.updateReview(items: media + notes)
+        return media + notes
     }
 
     func submitInitialDraft(preferredGoal: FieldTripPreferredGoal?) async {
@@ -154,50 +158,106 @@ extension CaptureWorkspaceViewModel {
                         try await recoverInitialDraftSources(session, generation: generation)
                     }
                 }
-                try await retireInitialInboxCopies(session, generation: generation)
-                try await persistInitialDraftNotes(session)
-                if session.frozenPlan == nil {
-                    _ = try await SharedMediaOpeningDiagnostics.captureOperation(.evidencePreparation) { try await session.prepareReview() }
-                }
                 try requireInitialDraft(session, generation: generation)
-                // Choose the first physical item's immutable shutter/import
-                // facts. Unknown time is represented by its original addedAt,
-                // never the time a pending submission is retried.
-                guard let journal = session.journal,
-                      let primary = journal.value.items.first(where: { !$0.sourceIDs.isEmpty }),
-                      let sourceID = primary.sourceIDs.first,
-                      let source = journal.value.sources.first(where: { $0.input.id == sourceID }),
-                      let facts = source.input.context.facts else { throw SharedMediaStorageFailure.conflict }
+                guard let journal = session.journal, let facts = journal.value.primarySourceFacts else {
+                    throw SharedMediaStorageFailure.conflict
+                }
                 let goal = CaptureSubmissionPolicy.preferredGoal(preferredGoal,
                     hasCameraStill: journal.value.sources.contains { $0.input.role == .sourceImage && $0.input.context.origin == .camera },
                     hasGalleryStill: journal.value.sources.contains { $0.input.role == .sourceImage && $0.input.context.origin == .imported },
                     hasAudio: journal.value.sources.contains { $0.input.role == .sourceAudio || $0.input.role == .sourceCompanionAudio },
                     hasVideo: journal.value.sources.contains { $0.input.role == .sourceVideo })
-                _ = try await SharedMediaOpeningDiagnostics.captureOperation(.acceptance) {
-                    try await session.submit(using: .live(queue: diContainer.offlineQueueManager)) { plan, funding in
+                let queue = diContainer.offlineQueueManager
+                let admission = CaptureInitialSubmissionAccess.live(queue: queue)
+                let access = CaptureInitialDraftAccess(ownerID: session.identity.ownerID, diContainer: diContainer)
+                var ownsAdmission = false
+                defer { if ownsAdmission { admission.end(session.identity.scanID) } }
+                var requested = session.requestedReceipt
+                if let attempted = requested, journal.value.identifyIntent == nil {
+                    guard let current = try await access.currentReceipt(session.identity) else { throw SharedMediaStorageFailure.stale }
+                    if try access.isAccepted(current, for: attempted) { return }
+                    if current == journal {
+                        session.settleUncommittedIdentify(at: current)
+                        requested = nil
+                    }
+                }
+                if journal.value.phase == .editing && requested == nil && session.frozenPlan == nil {
+                    let owner = try await diContainer.nativeMediaLifecycle.nativeMediaOwnerForCaptureDraft()
+                    try await admission.prepare(owner)
+                    try requireInitialDraft(session, generation: generation)
+                    let items = reviewedItems(journal.value)
+                    let funding = try queue.beginRequestedIdentification(journal.value, items: items)
+                    ownsAdmission = true
+                    do {
+                        try await session.updateReview(items: items, identifyIntent: .init(funding: funding, preferredGoal: goal))
+                    } catch {
+                        // updateReview retains the attempted receipt across an uncertain write.
+                        // A failure before that write has no durable funding owner.
+                        if session.requestedReceipt == nil { CaptureFundingAdmission.releaseUnsubmittedRequest(funding) }
+                        diContainer.nativeMediaLifecycle.requestPendingIdentify()
+                        throw error
+                    }
+                } else if let requested {
+                    let id = session.identity.scanID.uuidString.lowercased()
+                    guard queue.inFlightInitialCaptureIDs.insert(id).inserted else { throw SharedMediaStorageFailure.closed }
+                    ownsAdmission = true
+                    guard let current = try await access.currentReceipt(session.identity) else { throw SharedMediaStorageFailure.stale }
+                    if try access.isAccepted(current, for: requested) { return }
+                    // The previous attempt may have crossed a save boundary before its reply was lost.
+                    guard current.value.identifyIntent == requested.value.identifyIntent, current.value.sources == requested.value.sources,
+                          current.value.items == requested.value.items else { throw SharedMediaStorageFailure.stale }
+                    defer { admission.acceptanceAttemptFinished() }
+                    try await CaptureRequestedIdentification.resume(current, requireCurrent: { [self] in
+                        try requireInitialDraft(session, generation: generation)
+                    }, resolveOwner: { [self] saved in
+                        try await diContainer.nativeMediaLifecycle.nativeMediaOwnerForCaptureDraft(forSavedObservation: saved)
+                    })
+                    return
+                }
+                try await retireInitialInboxCopies(session, generation: generation)
+                if let requested = session.journal, requested.value.identifyIntent != nil {
+                    defer { admission.acceptanceAttemptFinished() }
+                    _ = try await CaptureRequestedIdentification.finish(session, expected: requested)
+                } else {
+                    _ = try await session.submit(using: admission) { plan, funding in
                         try .init(plan: plan, funding: funding, timestamp: facts.captureDate ?? facts.addedAt,
                             telemetry: facts.telemetry, blurScore: nil, preferredGoal: goal)
                     }
                 }
             }
-            try requireInitialDraft(session, generation: generation)
-            try await SharedMediaOpeningDiagnostics.captureOperation(.presentationRelease) {
-                try await releaseInitialDraftPresentation()
-                try await releaseInitialProducerResources()
-            }
-            // Acceptance, not presentation dismissal, authorizes clearing this
-            // editor. The completed-History worker owns originals from here.
-            retireMediaReview()
-            stagedCapture.clearAll(); draftOwnedFiles.removeAll()
-            clearFieldNotesAfterFinalMediaRemoval()
-            descriptionDraft = .init(); imageToCrop = nil; editingCropIndex = nil
-            isReviewActive = false; initialDraftSession = nil
-            initialDraftNotesRecovery = nil
-            draftSession.reset()
-            offlineToastMessage = .information("Your identification request was saved.")
+            try await finishAcceptedEditor(session, generation: generation)
         } catch {
             guard initialDraftSession === session, isDraftAccountCurrent else { return }
             offlineToastMessage = .error("Your observation is retained. Identification couldn’t finish; try again.")
         }
+    }
+    func reconcileRequestedIdentification() async {
+        guard let session = initialDraftSession, let expected = session.requestedReceipt,
+              !isCheckingScanAdmission, !isInitialDraftWorkActive else { return }
+        let generation = draftSession.generation, access = CaptureInitialDraftAccess(ownerID: session.identity.ownerID, diContainer: diContainer)
+        do {
+            guard let saved = try await access.currentReceipt(session.identity), try access.isAccepted(saved, for: expected) else { return }
+            try await finishAcceptedEditor(session, generation: generation)
+        } catch { return }
+    }
+
+    private func finishAcceptedEditor(_ session: CaptureInitialDraftSession, generation: UUID) async throws {
+        try requireInitialDraft(session, generation: generation)
+        try await SharedMediaOpeningDiagnostics.captureOperation(.presentationRelease) {
+            try await releaseInitialDraftPresentation()
+            try requireInitialDraft(session, generation: generation)
+            try await releaseInitialProducerResources()
+        }
+        // Acceptance, not presentation dismissal, authorizes clearing this
+        // editor. The completed-History worker owns originals from here.
+        try requireInitialDraft(session, generation: generation)
+        retireMediaReview()
+        stagedCapture.clearAll(); draftOwnedFiles.removeAll()
+        clearFieldNotesAfterFinalMediaRemoval()
+        descriptionDraft = .init(); imageToCrop = nil; editingCropIndex = nil
+        isReviewActive = false; initialDraftSession = nil
+        initialDraftNotesRecovery = nil
+        draftSession.reset()
+        offlineToastMessage = .information("Your identification request was saved.")
     }
 }

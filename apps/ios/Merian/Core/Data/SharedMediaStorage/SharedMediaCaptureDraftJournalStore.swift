@@ -43,6 +43,25 @@ enum SharedMediaCaptureDraftJournalStore {
             availableBytes: availableBytes, boundary: boundary, discharge: true)
     }
 
+    /// Disarm only this verified pre-parent request. Any partial derived file
+    /// stays under the abort owner's custody until its own cleanup completes.
+    static func cancelIdentify(_ expected: Receipt.Snapshot, container: ModelContainer,
+                               authority: SharedMediaNativeAppOperationAuthority, files: SharedMediaCaptureArtifactFiles,
+                               availableBytes: () throws -> Int64) async throws -> Receipt.Snapshot {
+        let old = expected.value
+        guard old.identifyIntent != nil, [.editing, .preparing, .abortingPreparation].contains(old.phase) else {
+            throw SharedMediaStorageFailure.closed
+        }
+        let partial = old.preparation == nil ? nil : try SharedMediaCapturePreparationAbort.ambiguousTarget(expected,
+            container: container, files: files)
+        let next = Journal(format: .v1, profile: old.profile, rootBindingSHA256: old.rootBindingSHA256,
+            scanID: old.scanID, generation: old.generation, revision: try SharedMediaStoragePolicy.add(old.revision, 1),
+            phase: old.preparation == nil ? .editing : .abortingPreparation, sources: old.sources, items: old.items,
+            frozenObservation: nil, frozenContext: nil, preparation: old.preparation, abortedPreparations: old.abortedPreparations)
+        return try await persist(next, replacing: expected, container: container, authority: authority, files: files,
+            availableBytes: availableBytes, boundary: { _ in }, discharge: true, cleanupTarget: partial)
+    }
+
     static func preparationSuccessor(_ previous: Journal, phase: Journal.Phase) throws -> Journal {
         guard (previous.phase == .preparing && phase == .abortingPreparation)
             || (previous.phase == .abortingPreparation && phase == .editing) else { throw SharedMediaStorageFailure.closed }
@@ -50,7 +69,7 @@ enum SharedMediaCaptureDraftJournalStore {
             scanID: previous.scanID, generation: previous.generation, revision: try SharedMediaStoragePolicy.add(previous.revision, 1),
             phase: phase, sources: previous.sources, items: previous.items, frozenObservation: nil, frozenContext: nil,
             preparation: phase == .abortingPreparation ? previous.preparation : nil,
-            abortedPreparations: previous.abortedPreparations)
+            abortedPreparations: previous.abortedPreparations, identifyIntent: previous.identifyIntent)
     }
 
     /// Finish an entire item's discard only after every reserved original has
@@ -141,7 +160,7 @@ enum SharedMediaCaptureDraftJournalStore {
         if expected != nil {
             let generation = next.generation
             row = try one(context, FetchDescriptor<SharedMediaCaptureDraftJournalRecord>(predicate: #Predicate { $0.id == generation }))
-            row.revision = next.revision; row.bodyData = bytes; row.bodySHA256 = digest
+            row.schemaVersion = next.recordVersion; row.revision = next.revision; row.bodyData = bytes; row.bodySHA256 = digest
         } else {
             row = .init(generation: next.generation, inventoryID: inventoryID, inventoryGeneration: next.profile.generation,
                 ownerID: next.profile.ownerID, scanID: next.scanID, rootBindingSHA256: next.rootBindingSHA256,
@@ -188,13 +207,23 @@ enum SharedMediaCaptureDraftJournalStore {
     private static func requireTransition(from previous: Journal?, to next: Journal) throws {
         guard next.frozenObservation == nil, next.frozenContext == nil else { throw SharedMediaStorageFailure.closed }
         guard let previous else {
-            guard next.phase == .editing, next.revision == 0, next.abortedPreparations == nil,
+            guard next.phase == .editing, next.revision == 0, next.abortedPreparations == nil, next.identifyIntent == nil,
                   next.sources.allSatisfy({ $0.state == .pending }) else { throw SharedMediaStorageFailure.conflict }
             return
         }
         guard previous.profile == next.profile, previous.rootBindingSHA256 == next.rootBindingSHA256,
               previous.scanID == next.scanID, previous.generation == next.generation,
               next.revision == previous.revision + 1, next.abortedPreparations == previous.abortedPreparations else { throw SharedMediaStorageFailure.stale }
+        if let requested = previous.identifyIntent {
+            guard next.identifyIntent == requested, next.sources == previous.sources, next.items == previous.items else {
+                throw SharedMediaStorageFailure.stale
+            }
+        } else if next.identifyIntent != nil {
+            guard previous.phase == .editing, next.phase == .editing, previous.sources == next.sources,
+                  previous.items.filter({ !$0.sourceIDs.isEmpty }) == next.items.filter({ !$0.sourceIDs.isEmpty }) else {
+                throw SharedMediaStorageFailure.stale
+            }
+        }
         switch (previous.phase, next.phase) {
         case (.preparing, .abortingPreparation):
             guard previous.sources == next.sources, previous.items == next.items,

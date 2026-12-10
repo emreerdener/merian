@@ -53,12 +53,34 @@ final class NativeMediaSceneLifecycle {
 }
 
 extension NativeMediaLifetimeCoordinator {
+    /// Explicit feature admission only. Initial Auth transitions occur before
+    /// any lifetime/hook is installed; refusal here does not consume startup.
+    func nativeMediaOwnerForFeature() async throws -> SharedMediaNativeOriginalOwner {
+        let owner = try await admittedNativeMediaOwner()
+        guard owner.isReadyForAppDispatch else { throw SharedMediaStorageFailure.closed }
+        return owner
+    }
+
+    func nativeMediaOwnerForCaptureResume() async throws -> SharedMediaNativeOriginalOwner {
+        let owner = try await admittedNativeMediaOwner()
+        guard owner.isReadyForCaptureDispatch else { throw SharedMediaStorageFailure.closed }
+        return owner
+    }
+
+    func nativeMediaOwnerForCaptureDraft(forSavedObservation: Bool = false) async throws -> SharedMediaNativeOriginalOwner {
+        let owner = try await admittedNativeMediaOwner()
+        guard owner.permitsCaptureDraftAccess(forSavedObservation: forSavedObservation) else { throw SharedMediaStorageFailure.closed }
+        return owner
+    }
+
     func resumeNativeMediaScene(for manager: SupabaseManager) async -> Bool {
         let owner = manager.currentUser?.id, generation = manager.authSessionGeneration
-        return await sceneLifecycle.enterForeground(retryDrain: { [self] in beginSceneShutdown() }) { [self] current in
+        let ready = await sceneLifecycle.enterForeground(retryDrain: { [self] in beginSceneShutdown() }) { [self] current in
             await renewNativeMediaLifetime(for: manager) {
                 current() && manager.currentUser?.id == owner && manager.authSessionGeneration == generation
             }
         }
+        if ready { requestPendingIdentify() }
+        return ready
     }
 }

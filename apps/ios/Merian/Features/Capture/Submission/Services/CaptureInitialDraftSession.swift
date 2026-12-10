@@ -27,6 +27,11 @@ final class CaptureInitialDraftSession {
     private var frozenContext: SharedMediaCaptureSubmissionContext?
     var submissionContext: SharedMediaCaptureSubmissionContext? { frozenContext }
     private(set) var journal: SharedMediaCaptureDraftJournalReceipt.Snapshot?
+    private(set) var attemptedIdentify: SharedMediaCaptureDraftJournalReceipt.Snapshot?
+    var requestedReceipt: SharedMediaCaptureDraftJournalReceipt.Snapshot? {
+        if let journal, journal.value.identifyIntent != nil { return journal }
+        return attemptedIdentify
+    }
     private var journalSources: [SharedMediaCaptureDraftJournal.Source] = []
     private var reviewItems: [SharedMediaCaptureDraftJournal.Item] = []
     private var owner: SharedMediaNativeOriginalOwner?
@@ -137,6 +142,7 @@ final class CaptureInitialDraftSession {
     /// A video's original and companion are declared together before either write.
     func retainSources(_ requests: [Retention], coalesceNewStill: Bool = false) async throws -> [SharedMediaCaptureDraftSourceInput] {
         try requireEditable()
+        guard journal?.value.identifyIntent == nil else { throw SharedMediaStorageFailure.closed }
         guard !requests.isEmpty, requests.count <= 64 else { throw SharedMediaStorageFailure.capacity }
         isBusy = true; defer { isBusy = false }
         var digests: [String] = []
@@ -282,10 +288,14 @@ final class CaptureInitialDraftSession {
     /// Review is optional, but edits to selection, ordering, and notes must
     /// survive a restart before submission. This cannot add or remove media:
     /// those transitions belong to retain/discard and their original holds.
-    func updateReview(items: [SharedMediaCaptureDraftJournal.Item]) async throws {
+    func updateReview(items: [SharedMediaCaptureDraftJournal.Item], identifyIntent: SharedMediaCaptureDraftJournal.IdentifyIntent? = nil) async throws {
         try requireEditable()
         guard let journal else { throw SharedMediaStorageFailure.closed }
-        guard items != journal.value.items || items != reviewItems else { return }
+        if let pending = journal.value.identifyIntent {
+            guard items == journal.value.items, identifyIntent == nil || identifyIntent == pending else { throw SharedMediaStorageFailure.stale }
+            return
+        }
+        guard identifyIntent != nil || items != journal.value.items || items != reviewItems else { return }
         let previousMedia = reviewItems.filter { if case .description = $0 { return false }; return true }
         let nextMedia = items.filter { if case .description = $0 { return false }; return true }
         guard Set(previousMedia.map(\.id)) == Set(nextMedia.map(\.id)) else {
@@ -293,17 +303,37 @@ final class CaptureInitialDraftSession {
         }
         // The journal validator binds each item to the exact retained source,
         // media kind, and optional companion; only its review recipe may vary.
-        let next = SharedMediaCaptureDraftJournal(format: journal.value.format, profile: journal.value.profile,
+        let next = SharedMediaCaptureDraftJournal(format: identifyIntent == nil ? .v1 : .identifyV2, profile: journal.value.profile,
             rootBindingSHA256: journal.value.rootBindingSHA256, scanID: identity.scanID,
             generation: identity.generation, revision: try SharedMediaStoragePolicy.add(journal.value.revision, 1),
             phase: .editing, sources: journalSources, items: items, frozenObservation: nil, frozenContext: nil,
-            abortedPreparations: journal.value.abortedPreparations)
-        try next.validate()
+            abortedPreparations: journal.value.abortedPreparations, identifyIntent: identifyIntent)
+        let bytes = try next.encoded()
         isBusy = true; defer { isBusy = false }
         let owner = try await admittedOwner()
+        if identifyIntent != nil {
+            attemptedIdentify = .init(value: next, bytes: bytes, sha256: SharedMediaAcquisitionEncoding.digest(bytes))
+        }
         reviewItems = items
-        try await saveJournal(owner)
+        do {
+            try await saveJournal(owner, identifyIntent: identifyIntent)
+        } catch {
+            guard let attemptedIdentify,
+                  let current = try? await owner.readAppCaptureDraftJournal(scanID: identity.scanID, generation: identity.generation)
+            else { throw error }
+            try requireCurrent()
+            settleUncommittedIdentify(at: current)
+            guard current == attemptedIdentify else { throw error }
+            self.journal = current
+        }
         try requireCurrent(); try Task.checkCancellation()
+    }
+
+    func settleUncommittedIdentify(at unchanged: SharedMediaCaptureDraftJournalReceipt.Snapshot) {
+        guard unchanged == journal, unchanged.value.identifyIntent == nil,
+              let funding = attemptedIdentify?.value.identifyIntent?.funding else { return }
+        CaptureFundingAdmission.releaseUnsubmittedRequest(funding)
+        attemptedIdentify = nil
     }
 
     func discard(itemID: UUID) async throws {
@@ -312,6 +342,7 @@ final class CaptureInitialDraftSession {
               journal == nil || journal?.value.phase == .editing || journal?.value.phase == .discarding else {
             throw SharedMediaStorageFailure.closed
         }
+        guard journal?.value.identifyIntent == nil else { throw SharedMediaStorageFailure.closed }
         let selected = sources.filter { $0.itemID == itemID }
         guard !selected.isEmpty else { throw SharedMediaStorageFailure.conflict }
         isBusy = true; defer { isBusy = false }
@@ -425,7 +456,7 @@ final class CaptureInitialDraftSession {
         try requireEditable()
         guard !sources.isEmpty, sources.allSatisfy(\.ready) else { throw SharedMediaStorageFailure.closed }
         isBusy = true; defer { isBusy = false }
-        reviewItems = try journalItems(for: items)
+        reviewItems = try CaptureInitialJournalPreparation.journalItems(for: items, sources: sources, reviewItems: reviewItems)
         try await saveJournal(try await admittedOwner())
         let result = try await CaptureInitialEvidencePreparation().prepare(identity: identity, items: items) { [self] input in
             try await readForPreparation(input)
@@ -474,8 +505,13 @@ final class CaptureInitialDraftSession {
         } else { frozenContext = context }
         isBusy = true; defer { isBusy = false }
         let owner = try await admittedOwner()
+        let mayRestart = journal?.value.identifyIntent != nil
         let result = try await owner.acceptAppCaptureDraft(plan: prepared.plan, context: context, expectedJournal: journal) { input in
-            guard let bytes = prepared.derivatives[input.mediaID], bytes.count == input.byteCount,
+            guard let bytes = prepared.derivatives[input.mediaID] else {
+                if mayRestart { throw CaptureRequestedIdentification.MissingDerivative() }
+                throw SharedMediaStorageFailure.conflict
+            }
+            guard bytes.count == input.byteCount,
                   SharedMediaAcquisitionEncoding.digest(bytes) == input.sha256 else {
                 throw SharedMediaStorageFailure.conflict
             }
@@ -505,11 +541,12 @@ final class CaptureInitialDraftSession {
         return resolved
     }
 
-    private func saveJournal(_ owner: SharedMediaNativeOriginalOwner, publishRoot: Bool = true) async throws {
-        if let journal, journal.value.sources == journalSources, journal.value.items == reviewItems { return }
+    private func saveJournal(_ owner: SharedMediaNativeOriginalOwner, publishRoot: Bool = true, identifyIntent: SharedMediaCaptureDraftJournal.IdentifyIntent? = nil) async throws {
+        if let journal, journal.value.sources == journalSources, journal.value.items == reviewItems,
+           identifyIntent == nil || journal.value.identifyIntent == identifyIntent { return }
         journal = try await owner.saveAppCaptureDraftJournal(scanID: identity.scanID, generation: identity.generation,
             replacing: journal, sources: journalSources, items: reviewItems,
-            phase: journal?.value.phase == .discarding ? .discarding : .editing, publishRoot: publishRoot)
+            phase: journal?.value.phase == .discarding ? .discarding : .editing, publishRoot: publishRoot, identifyIntent: identifyIntent)
         try requireCurrent()
     }
 
@@ -533,31 +570,6 @@ final class CaptureInitialDraftSession {
             guard reviewItems[index] == item || input.role == .sourceCompanionAudio else { throw SharedMediaStorageFailure.conflict }
             reviewItems[index] = item
         } else { reviewItems.append(item) }
-    }
-
-    private func journalItems(for items: [CaptureInitialEvidencePreparation.Item]) throws -> [SharedMediaCaptureDraftJournal.Item] {
-        let retainedSources = sources
-        return try items.enumerated().map { index, item in
-            func id(_ input: SharedMediaCaptureDraftSourceInput) throws -> UUID {
-                guard let source = retainedSources.first(where: { $0.input == input && $0.ready }) else { throw SharedMediaStorageFailure.conflict }
-                return source.itemID
-            }
-            switch item {
-            case let .photo(source, recipe): return try .photo(id: id(source), source: source.id, recipe: recipe)
-            case let .audio(source): return try .audio(id: id(source), source: source.id)
-            case let .video(source, _, _, companion):
-                let itemID = try id(source)
-                guard let existing = reviewItems.first(where: { $0.id == itemID }),
-                      case let .video(_, retained, retainedCompanion, recipe) = existing,
-                      retained == source.id, retainedCompanion == companion?.id else { throw SharedMediaStorageFailure.conflict }
-                return .video(id: itemID, source: source.id, companion: companion?.id, recipe: recipe)
-            case let .description(text):
-                if reviewItems.indices.contains(index), case let .description(id, saved) = reviewItems[index], saved == text {
-                    return .description(id: id, text: text)
-                }
-                return .description(id: UUID(), text: text)
-            }
-        }
     }
 
     private func requireEditable() throws {

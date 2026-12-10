@@ -26,6 +26,39 @@ struct SharedMediaCaptureUploadWorkerTests {
         return plan
     }
 
+    @Test
+    func withdrawnAdmissionStopsTheNextUploadAndRetainsTheFirstReceipt() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let plan = try await prepare(store, owner: owner)
+        let fixture = try ObservationSourceTransportTests.Fixture(); defer { fixture.close() }
+        fixture.dispatcher.overridingAuthUserID = plan.ownerID
+        let calls = OSAllocatedUnfairLock(initialState: [String]())
+        fixture.mock.register(path: "/upload-capture-stage") { request in
+            let body = try #require(MockURLProtocol.bodyData(for: request))
+            let size = body.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
+            let metadata = try #require(JSONSerialization.jsonObject(with: body.subdata(in: 4..<(4 + size))) as? [String: Any])
+            let media = try #require(metadata["media_id"] as? String)
+            calls.withLock { $0.append(media) }
+            let reply = try JSONSerialization.data(withJSONObject: ["schema_version": 1,
+                "scan_id": plan.scanID.uuidString.lowercased(), "generation": plan.generation.uuidString.lowercased(),
+                "media_id": media, "request_sha256": String(repeating: "a", count: 64), "ready": true])
+            let url = try #require(request.url)
+            return (try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"])), reply)
+        }
+        let transport = CaptureStageTransport(baseURL: "https://example.supabase.co", dispatcher: fixture.dispatcher) {
+            guard calls.withLock({ $0.isEmpty }) else { throw SharedMediaStorageFailure.closed }
+        }
+        await #expect(throws: (any Error).self) {
+            _ = try await owner.stageAppCaptureSubmission(scanID: plan.scanID, generation: plan.generation, transport: transport)
+        }
+        #expect(calls.withLock { $0.count } == 1)
+        let row = try #require(try SharedMediaCaptureSubmissionReceipt.matching(scanID: plan.scanID,
+            generation: plan.generation, in: ModelContext(store.container)))
+        #expect(row.artifacts.filter { $0.remoteStage != nil }.count == 1)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
     @Test(arguments: SharedMediaCaptureReservationBoundary.allCases)
     func interruptedReceiptSaveResumesOnlyMissingAcknowledgements(_ point: SharedMediaCaptureReservationBoundary) async throws {
         let store = try await Store(), owner = try await store.open()

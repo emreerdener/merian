@@ -79,3 +79,30 @@ actor CaptureInitialJournalPreparation {
         }
     }
 }
+
+extension CaptureInitialJournalPreparation {
+    static func journalItems(for items: [CaptureInitialEvidencePreparation.Item], sources: [CaptureInitialDraftSession.Source],
+                             reviewItems: [SharedMediaCaptureDraftJournal.Item]) throws -> [SharedMediaCaptureDraftJournal.Item] {
+        return try items.enumerated().map { index, item in
+            func id(_ input: SharedMediaCaptureDraftSourceInput) throws -> UUID {
+                guard let source = sources.first(where: { $0.input == input && $0.ready }) else { throw SharedMediaStorageFailure.conflict }
+                return source.itemID
+            }
+            switch item {
+            case let .photo(source, recipe): return try .photo(id: id(source), source: source.id, recipe: recipe)
+            case let .audio(source): return try .audio(id: id(source), source: source.id)
+            case let .video(source, _, _, companion):
+                let itemID = try id(source)
+                guard let existing = reviewItems.first(where: { $0.id == itemID }),
+                      case let .video(_, retained, retainedCompanion, recipe) = existing,
+                      retained == source.id, retainedCompanion == companion?.id else { throw SharedMediaStorageFailure.conflict }
+                return .video(id: itemID, source: source.id, companion: companion?.id, recipe: recipe)
+            case let .description(text):
+                if reviewItems.indices.contains(index), case let .description(id, saved) = reviewItems[index], saved == text {
+                    return .description(id: id, text: text)
+                }
+                return .description(id: UUID(), text: text)
+            }
+        }
+    }
+}

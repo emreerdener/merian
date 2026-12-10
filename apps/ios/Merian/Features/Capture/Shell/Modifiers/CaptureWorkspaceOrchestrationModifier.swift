@@ -209,6 +209,9 @@ struct CaptureWorkspaceOrchestrationModifier: ViewModifier {
 
     private func stateContent(_ content: Content) -> some View {
         lifecycleContent(content)
+        .onChange(of: viewModel.diContainer.offlineQueueManager.requestedIdentificationRevision) { _, _ in
+            Task { await viewModel.reconcileRequestedIdentification() }
+        }
         .onChange(of: viewModel.diContainer.nativeMediaLifecycle.sceneLifecycle.resumeRevision) { _, _ in
             viewModel.handleNativeMediaSceneResume()
         }

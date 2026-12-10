@@ -17,8 +17,10 @@ uncertain, they use non-dispatching exact outcome recovery; reopening, absence
 or explicit retry cannot authorize another provider invocation. Earlier bound
 native requests without that evidence are recovery-only. Completed results come
 from the owner history reader. A fresh analysis ID is a separate user request,
-never automatic recovery of uncertain execution. Completion appends; it never
-selects.
+never automatic recovery of uncertain execution. Legacy child completion appends
+the result and preserves the selection. Schema 5/6 composition completion
+appends and selects the new result atomically. An exact replay preserves any
+later user selection.
 
 Immutable request-identity conflicts during admission return HTTP 409 with
 `analysis_history_operation_conflict`. The caller must recover the original

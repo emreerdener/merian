@@ -16,7 +16,7 @@ final class MerianNetworkClient {
     func reanalysisStatusTransport() -> ObservationReanalysisStatusTransport { transport.reanalysisStatus() }
     func analysisRetirementTransport() -> ObservationAnalysisRetirementTransport { transport.retirement() }
     func videoEvidenceTransport() -> ObservationVideoEvidenceTransport { transport.videoEvidence() }
-    func captureStageTransport() -> CaptureStageTransport { transport.captureStage() }
+    func captureStageTransport(authorizeSend: @escaping @MainActor @Sendable () throws -> Void) -> CaptureStageTransport { transport.captureStage(authorizeSend: authorizeSend) }
     func capturePrimaryTransport() -> CapturePrimaryTransport { transport.capturePrimary() }
     func captureCompletionTransport() -> CaptureCompletionTransport { transport.captureCompletion() }
     func compositionEvidenceTransport() -> ObservationCompositionEvidenceTransport { transport.compositionEvidence() }
@@ -558,7 +558,7 @@ private final class NetworkTransportAssembly {
     func reanalysisStatus() -> ObservationReanalysisStatusTransport { .init(baseURL: baseURL, dispatcher: authenticatedTransport) }
     func retirement() -> ObservationAnalysisRetirementTransport { .init(baseURL: baseURL, dispatcher: authenticatedTransport) }
     func videoEvidence() -> ObservationVideoEvidenceTransport { .init(baseURL: baseURL, dispatcher: authenticatedTransport) }
-    func captureStage() -> CaptureStageTransport { .init(baseURL: baseURL, dispatcher: authenticatedTransport) }
+    func captureStage(authorizeSend: @escaping @MainActor @Sendable () throws -> Void) -> CaptureStageTransport { .init(baseURL: baseURL, dispatcher: authenticatedTransport, authorizeSend: authorizeSend) }
     func capturePrimary() -> CapturePrimaryTransport { .init(baseURL: baseURL, dispatcher: authenticatedTransport) }
     func captureCompletion() -> CaptureCompletionTransport { .init(baseURL: baseURL, dispatcher: authenticatedTransport) }
     func compositionEvidence() -> ObservationCompositionEvidenceTransport { .init(baseURL: baseURL, dispatcher: authenticatedTransport) }

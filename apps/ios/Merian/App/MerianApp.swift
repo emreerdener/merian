@@ -226,6 +226,9 @@ struct MerianApp: App {
                                 diContainer: diContainer,
                                 reanalysisAccess: preparedHistoryReanalysis?.capture
                             )
+                            .task(id: diContainer.supabaseManager.authSessionGeneration) {
+                                diContainer.nativeMediaLifecycle.requestPendingIdentify()
+                            }
                             .environment(\.insightHistoryReanalysisAccesses, preparedHistoryReanalysis?.insightAccesses)
                             .environment(\.acknowledgeWhatsNew) {
                                 guard appSettings.hasCompletedOnboarding,

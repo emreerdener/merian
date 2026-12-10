@@ -20,9 +20,9 @@ struct SharedMediaNativePhotoAllocationTests {
     }
 
     func fixture(cohortFormat: SharedMediaNativeFrozenCohort.Format = .cohort) async throws -> (Store, SharedMediaNativeOriginalOwner, Intent.Prepared) {
-        let (h, owner, request) = try await SharedMediaNativeAppReceivingTests().fixture(temporaryStore: true, fenceBootstrap: true)
+        let (h, owner, pairs) = try await SharedMediaNativeAppReceivingTests().readyPairs(temporaryStore: true, fenceBootstrap: true)
         let p = try await owner.stageAppReceiving(packageID: h.packageID, draftGeneration: h.draft,
-            pairIDs: SharedMediaNativeReceivingStagingTests().pairIDs(request), cohortFormat: cohortFormat,
+            pairIDs: pairs, cohortFormat: cohortFormat,
             photoAdmission: .init(authorization: .init(recipient: .gemini, validate: {})))
         _ = try await owner.receiveAppPrepared(p)
         return (h, owner, p)

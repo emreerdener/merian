@@ -100,13 +100,15 @@ import Observation
     ///
     /// This is advisory only. The server independently authorizes and reserves
     /// quota before any paid provider call.
-    func canPerformScan(isProActive: Bool) -> Bool {
+    func canPerformScan(isProActive: Bool, pendingScanIDs: Set<String> = []) -> Bool {
         if isFreeScanLimitOverrideEnabled {
             logFreeScanLimitOverrideIfNeeded()
             return true
         }
 
-        return isProActive || freeScansRemaining > 0
+        if isProActive || pendingScanIDs.isEmpty { return isProActive || freeScansRemaining > 0 }
+        let metered = defaults.dictionary(forKey: meteredScanDatesKey) ?? [:]
+        return freeScansRemaining > pendingScanIDs.subtracting(metered.keys).count
     }
 
     /// Records a scan in the advisory local meter.

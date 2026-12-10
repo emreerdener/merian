@@ -16,7 +16,7 @@ final class SharedMediaNativeOriginalDrain {
     }
 
     /// Bounded local consumers; registration alone never grants native dispatch.
-    enum LocalConsumer: Hashable { case preparedInputs, inputRecovery, captureFunding, captureExecution, captureDraftWork, captureDraftProducers, captureHistory }
+    enum LocalConsumer: Hashable { case preparedInputs, inputRecovery, captureFunding, captureExecution, requestedIdentification, captureDraftWork, captureDraftProducers, captureHistory }
 
     @MainActor final class LocalBorrow {
         fileprivate let id = UUID()
@@ -234,7 +234,7 @@ final class SharedMediaNativeOriginalDrain {
             let presentation = recoveryPresentation
             await presentation?.close()
             var localResult = true
-            for role in [LocalConsumer.captureDraftWork, .captureDraftProducers, .captureExecution, .captureFunding, .captureHistory, .preparedInputs, .inputRecovery] {
+            for role in [LocalConsumer.requestedIdentification, .captureDraftWork, .captureDraftProducers, .captureExecution, .captureFunding, .captureHistory, .preparedInputs, .inputRecovery] {
                 guard let consumer = localConsumers[role] else { continue }
                 if await consumer.close() { localConsumers.removeValue(forKey: role) } else { localResult = false }
             }

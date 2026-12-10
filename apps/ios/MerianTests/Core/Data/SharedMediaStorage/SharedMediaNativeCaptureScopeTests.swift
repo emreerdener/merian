@@ -171,7 +171,7 @@ struct SharedMediaNativeCaptureScopeTests {
         // The caller remains cancelled; the joined known-answer settlement is
         // independently observable in durable rows after that caller exits.
         await #expect(throws: (any Error).self) {
-            _ = try await owner.executeAppCapture(dispatched, network: client, account: account)
+            _ = try await owner.executeAppCapture(dispatched, network: client, account: account, canUseNetwork: { !received })
         }
         #expect(received)
         let read = ModelContext(store.container); read.autosaveEnabled = false

@@ -448,7 +448,7 @@ struct SharedMediaNativeAppAdmissionTests {
         await #expect(throws: (any Error).self) { _ = try await h.open() }
     }
 
-    @MainActor private final class Fixture {
+    @MainActor final class Fixture {
         let di = AppDIContainer.preview
         let support: URL, container: ModelContainer, admission: NativeReleaseStartupAdmission, ownerID: UUID
         let runtime = AuthRuntimeState()

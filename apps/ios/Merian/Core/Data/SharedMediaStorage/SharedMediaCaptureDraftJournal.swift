@@ -3,7 +3,17 @@ import Foundation
 /// Recoverable review state, never a file or submission capability. Every
 /// source identity is allocated before its original can be materialized.
 struct SharedMediaCaptureDraftJournal: Codable, Equatable, Sendable {
-    enum Format: String, Codable, Sendable { case v1 = "captureDraftJournalV1" }
+    enum Format: String, Codable, Sendable { case v1 = "captureDraftJournalV1", identifyV2 = "captureDraftIdentifyV2" }
+    struct IdentifyIntent: Codable, Equatable, Sendable {
+        let funding: ScanFundingReservation
+        let preferredGoal: FieldTripPreferredGoal?
+
+        func context(for plan: CaptureInitialEvidencePlan, journal: SharedMediaCaptureDraftJournal) throws -> SharedMediaCaptureSubmissionContext {
+            guard let source = journal.primarySourceFacts else { throw SharedMediaStorageFailure.conflict }
+            return try .init(plan: plan, funding: funding, timestamp: source.captureDate ?? source.addedAt,
+                telemetry: source.telemetry, blurScore: nil, preferredGoal: preferredGoal)
+        }
+    }
     enum Phase: String, Codable, Sendable { case editing, preparing, abortingPreparation, submitting, accepted, discarding, released }
     enum SourceState: String, Codable, Sendable {
         case pending, ready, discarding, released, releasedWithoutReservationV1
@@ -71,6 +81,12 @@ struct SharedMediaCaptureDraftJournal: Codable, Equatable, Sendable {
     let frozenContext: SharedMediaCaptureSubmissionContext?
     var preparation: SharedMediaCapturePreparedAttempt?
     var abortedPreparations: [SharedMediaCaptureAbortedPreparation]?
+    var identifyIntent: IdentifyIntent?
+    var recordVersion: Int { format == .identifyV2 ? 2 : 1 }
+    var primarySourceFacts: SharedMediaCaptureSourceFacts? {
+        guard let sourceID = items.first(where: { !$0.sourceIDs.isEmpty })?.sourceIDs.first else { return nil }
+        return sources.first { $0.input.id == sourceID }?.input.context.facts
+    }
 
     func encoded() throws -> Data {
         try validate()
@@ -93,6 +109,19 @@ struct SharedMediaCaptureDraftJournal: Codable, Equatable, Sendable {
               UUID(uuidString: profile.storeIdentity)?.uuidString == profile.storeIdentity,
               [profile.physicalBinding, profile.receiptDigest].allSatisfy(SharedMediaAcquisitionEncoding.isHash),
               sources.count <= 64, items.count <= 64 else { throw SharedMediaStorageFailure.invalid }
+        guard (format == .identifyV2) == (identifyIntent != nil) else { throw SharedMediaStorageFailure.conflict }
+        if let intent = identifyIntent {
+            guard [.editing, .preparing, .abortingPreparation, .submitting].contains(phase),
+                  primarySourceFacts != nil, sources.allSatisfy({ $0.state == .ready || $0.state.isTerminal }),
+                  intent.funding.accountId == profile.ownerID, intent.funding.scanId == scanID.uuidString.lowercased() else {
+                throw SharedMediaStorageFailure.conflict
+            }
+            _ = try OrdinaryInitialJobMetadata(identity: .init(ownerID: profile.ownerID, scanID: scanID, generation: generation),
+                funding: intent.funding)
+            if let goal = intent.preferredGoal {
+                guard UUID(uuidString: goal.userFieldTripId) != nil, UUID(uuidString: goal.itemId) != nil else { throw SharedMediaStorageFailure.invalid }
+            }
+        }
         var used = Set([profile.ownerID, profile.inventoryID, profile.generation, scanID, generation])
         guard used.count == 5 else { throw SharedMediaStorageFailure.conflict }
         if let abortedPreparations {
@@ -189,6 +218,9 @@ struct SharedMediaCaptureDraftJournal: Codable, Equatable, Sendable {
             guard try plan.encoded() == frozenObservation.bytes, plan.scanID == scanID,
                   plan.generation == generation else { throw SharedMediaStorageFailure.conflict }
             try frozenContext.validate(plan: plan)
+            if let identifyIntent {
+                guard frozenContext == (try identifyIntent.context(for: plan, journal: self)) else { throw SharedMediaStorageFailure.conflict }
+            }
             try requirePlan(plan)
         }
     }

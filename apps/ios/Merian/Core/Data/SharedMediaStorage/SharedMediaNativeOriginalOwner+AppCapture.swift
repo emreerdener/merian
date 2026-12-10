@@ -129,12 +129,13 @@ extension SharedMediaNativeOriginalOwner {
         }
     }
     func executeAppCapture(_ candidate: SharedMediaCaptureExecutionRecovery.Candidate,
-                           network: MerianNetworkClient, account: InferenceCompletionAccountScope) async throws -> SharedMediaCaptureResultWriter.Outcome {
+                           network: MerianNetworkClient, account: InferenceCompletionAccountScope,
+                           canUseNetwork: @escaping @MainActor @Sendable () -> Bool) async throws -> SharedMediaCaptureResultWriter.Outcome {
         let funding = try SharedMediaCaptureFundingSettlement.Delivery(testOverride: nil)
         defer { funding.reconcileAfterPersistence() }
         return try await withCapturePersistence(scanID: candidate.scanID) { [self] in
             try await captureSettlementWorkflow {
-                try await $0.executeAppCapture(candidate, network: network, account: account, funding: funding)
+                try await $0.executeAppCapture(candidate, network: network, account: account, funding: funding, canUseNetwork: canUseNetwork)
             }
         }
     }
@@ -180,11 +181,11 @@ extension SharedMediaNativeOriginalOwner {
                                     replacing expected: SharedMediaCaptureDraftJournalReceipt.Snapshot?,
                                     sources: [SharedMediaCaptureDraftJournal.Source], items: [SharedMediaCaptureDraftJournal.Item],
                                     phase: SharedMediaCaptureDraftJournal.Phase = .editing,
-                                    publishRoot: Bool = true) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
+                                    publishRoot: Bool = true, identifyIntent: SharedMediaCaptureDraftJournal.IdentifyIntent? = nil) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
         try await withCapturePersistence(scanID: scanID) { [self] in
             try await captureRootWorkflow(requalify: publishRoot, waitForDraftSlot: true) { operations in
                 let saved = try await operations.saveAppCaptureDraftJournal(scanID: scanID, generation: generation,
-                    replacing: expected, sources: sources, items: items, phase: phase)
+                    replacing: expected, sources: sources, items: items, phase: phase, identifyIntent: identifyIntent)
                 return saved
             }
         }
@@ -242,6 +243,12 @@ extension SharedMediaNativeOriginalOwner {
 
     func capturePreparationAbortRecovery(forAdmission: Bool = false) async throws -> [SharedMediaCaptureAbortRecovery.Handle] {
         try await captureRootWorkflow(waitForDraftSlot: true) { try await $0.capturePreparationAbortRecovery(forAdmission: forAdmission) }
+    }
+
+    func cancelRequestedIdentification(_ expected: SharedMediaCaptureDraftJournalReceipt.Snapshot) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
+        try await withCapturePersistence(scanID: expected.value.scanID) { [self] in
+            try await captureRootWorkflow { try await $0.cancelRequestedIdentification(expected) }
+        }
     }
 
     func abortAppCapturePreparation(_ handle: SharedMediaCaptureAbortRecovery.Handle) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {

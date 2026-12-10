@@ -6,7 +6,7 @@ extension CaptureWorkspaceViewModel {
             || videoReviewCommitID != nil || reanalysisLoadTask != nil || reanalysisEditor?.isBusy == true || reanalysisEditor?.isFrozen == true
             || isQueueingStagedCapture || isCheckingScanAdmission || discardConfirmationGeneration != nil
             || nativePhotoImportTask != nil || nativePhotoDispositionTask != nil
-            || isInitialDraftWorkActive || initialDraftSession?.frozenPlan != nil
+            || isInitialDraftWorkActive || initialDraftSession?.frozenPlan != nil || initialDraftSession?.requestedReceipt != nil
             || initialDraftSession?.needsPreparationAbort == true || !initialDraftPendingSources.isEmpty
             || (nativePhotoDraftSession.map { !$0.canEdit } ?? (stagedCapture.nativePhotoDraft != nil))
     }

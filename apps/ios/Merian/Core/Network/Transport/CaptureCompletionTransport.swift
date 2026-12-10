@@ -13,7 +13,7 @@ struct CaptureCompletionTransport {
         self.baseURL = baseURL; self.dispatcher = dispatcher
     }
 
-    func recover(_ plan: CaptureInitialEvidencePlan, validate: @escaping Validator) async throws -> Data? {
+    func recover(_ plan: CaptureInitialEvidencePlan, validate: @escaping Validator, validateSend: Validator? = nil) async throws -> Data? {
         try Task.checkCancellation(); try await validate()
         let body = try Self.request(plan)
         let url = try EdgeFunctionRoutePolicy.endpointURL(baseURL: baseURL, function: "check-scan-status")
@@ -24,7 +24,7 @@ struct CaptureCompletionTransport {
         request.setValue("capture-completion-v1", forHTTPHeaderField: "X-Merian-Initial-Recovery")
         let result = try await dispatcher.performNativeInitialRecovery(.init(request: request, body: body,
             onRequestBodySent: nil, authTransitionOwner: nil, expectedAuthUserID: plan.ownerID,
-            validateAttempt: validate), phase: .captureCompletion)
+            validateAttempt: validateSend ?? validate), phase: .captureCompletion)
         try Task.checkCancellation(); try await validate()
         guard let response = result.response as? HTTPURLResponse else { throw MerianError.invalidResponse }
         guard response.statusCode == 200 else {

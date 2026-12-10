@@ -112,7 +112,9 @@ import SwiftUI
     /// identities through account admission, draining, and recovery.
     @ObservationIgnored lazy var nativeMediaLifecycle = NativeMediaLifetimeCoordinator(
         manager: supabaseManager, queue: offlineQueueManager,
-        repository: scanRepository, mapStore: privateScanMapStore
+        repository: scanRepository, mapStore: privateScanMapStore, allowsRequestedIdentification: { [weak self] in
+            self?.appSettings.hasCompletedOnboarding == true && self?.consentManager.hasCurrentRequiredConsent == true
+        }
     )
 
     // MARK: - Dependencies (Analytics & Security)

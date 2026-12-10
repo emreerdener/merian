@@ -96,6 +96,60 @@ struct CaptureInitialDraftAccess {
         return try makeSession(entry.identity)
     }
 
+    func currentReceipt(_ id: Identity) async throws -> Receipt? {
+        try requireCurrent()
+        guard ownerID == id.ownerID else { throw SharedMediaStorageFailure.closed }
+        let owner = try await resolveOwner(true)
+        let current: Receipt?
+        do {
+            current = try await owner.readAppCaptureDraftJournal(scanID: id.scanID, generation: id.generation)
+        } catch SharedMediaStorageFailure.closed {
+            current = try await owner.capturePreparationAbortRecovery().map(SharedMediaCaptureAbortRecovery.expected)
+                .first { $0.value.generation == id.generation }
+        }
+        try requireCurrent()
+        return current
+    }
+
+    /// Both the frozen context and reviewed sources must describe the original tap.
+    func isAccepted(_ current: Receipt, for expected: Receipt) throws -> Bool {
+        let value = current.value, before = expected.value
+        guard value.phase == .accepted, value.profile == before.profile, value.rootBindingSHA256 == before.rootBindingSHA256,
+              value.scanID == before.scanID, value.generation == before.generation, value.items == before.items,
+              value.sources == before.sources, let intent = before.identifyIntent,
+              let frozen = value.frozenObservation else { return false }
+        let plan = try CaptureInitialEvidencePlan(ownerID: ownerID, data: frozen.bytes)
+        return try intent.context(for: plan, journal: before) == value.frozenContext
+    }
+
+    func sessionForDiscard(_ session: CaptureInitialDraftSession) async throws -> CaptureInitialDraftSession {
+        try requireCurrent()
+        guard let expected = session.requestedReceipt, let previous = expected.value.identifyIntent else { return session }
+        let owner = try await resolveOwner(true)
+        let current = try await currentReceipt(session.identity)
+        try requireCurrent()
+        if let current, current.value.identifyIntent == nil && current == session.journal {
+            session.settleUncommittedIdentify(at: current)
+            return session
+        }
+        guard let current, current.value.scanID == session.identity.scanID, current.value.generation == session.identity.generation,
+              current.value.sources == expected.value.sources, current.value.items == expected.value.items else {
+            throw SharedMediaStorageFailure.stale
+        }
+        let cancelled: Receipt
+        if current.value.identifyIntent == previous {
+            cancelled = try await owner.cancelRequestedIdentification(current)
+        } else {
+            guard current.value.identifyIntent == nil, current.value.revision > expected.value.revision,
+                  [.editing, .abortingPreparation].contains(current.value.phase) else { throw SharedMediaStorageFailure.stale }
+            cancelled = current
+        }
+        try requireCurrent()
+        CaptureFundingAdmission.releaseUnsubmittedRequest(previous.funding)
+        return try await CaptureInitialDraftSession.reopen(cancelled, requireCurrent: requireCurrent,
+            resolveSavedOwner: { try await resolveOwner(true) }, resolveOwner: { try await resolveOwner(false) })
+    }
+
     private func makeSession(_ identity: Identity) throws -> CaptureInitialDraftSession {
         try requireCurrent(); try Task.checkCancellation()
         return .init(identity: identity, requireCurrent: requireCurrent, resolveOwner: { try await resolveOwner(false) })

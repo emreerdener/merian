@@ -176,3 +176,180 @@ struct CaptureInitialPreparedRecoveryTests {
         }.jpegData(compressionQuality: 0.9))
     }
 }
+
+@Suite("Requested Identify recovery", .serialized, .sharedProcessState(.offlineQueueManager))
+@MainActor
+struct CaptureRequestedIdentificationTests {
+    enum Interruption: CaseIterable, Sendable {
+        case beforeRender, partialFile, cancelPartial, lostSaveReply, missingOutput, twoRequests
+        var artifactFault: SharedMediaCaptureArtifactWriteBoundary? {
+            switch self {
+            case .beforeRender, .lostSaveReply: return nil
+            case .missingOutput: return .beforeReservationSave
+            case .partialFile, .cancelPartial, .twoRequests: return .afterPartialCreation
+            }
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func failedIdentifyReleasesOnlyItsOwnCreditWhenTheDraftCanBeRead(readUnavailable: Bool) async throws {
+        let h = try SharedMediaNativeAppAdmissionTests.Fixture(), owner = try await h.open()
+        let entitlements = EntitlementManager.shared
+        entitlements.resetForTesting(userID: h.ownerID)
+        defer { entitlements.resetForTesting() }
+        let snapshot = try JSONDecoder().decode(EntitlementSnapshotDTO.self, from: Data(
+            #"{"current_plan":"pro_complimentary","current_tier":"pro","is_paid":false,"scans_remaining":1,"scans_available_to_start":1,"in_flight_count":0,"entitlement_version":2}"#.utf8))
+        try #require(entitlements.apply(snapshot, for: h.ownerID))
+        var available = true
+        let access = CaptureInitialDraftAccess(ownerID: h.ownerID, requireCurrent: {
+            guard available else { throw SharedMediaStorageFailure.unavailable }
+        }, resolveOwner: { _ in owner })
+        let session = try access.fresh(), item = UUID()
+        let recipe = SharedMediaNativePreparationRecipe(format: .stillImage, isPro: false,
+            cropDisplaySize: 1, quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0)
+        _ = try await session.retain(itemID: item, bytes: PhotoPreparationTestHarness.image(), role: .sourceImage,
+            contentType: "image/png", context: .init(origin: .imported, cameraVerticalCenter: nil,
+                facts: .init(addedAt: Date(), context: nil)), review: .photo(recipe))
+        let before = try #require(session.journal)
+        let claim = try #require(entitlements.claimFunding(scanId: session.identity.scanID.uuidString, flashFallbackEligible: false))
+        try #require(claim.source == .complimentaryPro && entitlements.locallyAvailableComplimentaryCredits == 0)
+        try owner.configureCaptureDraftJournalForTesting { point in
+            if point == .beforeSave {
+                available = !readUnavailable
+                throw SharedMediaStorageFailure.unavailable
+            }
+        }
+        await #expect(throws: (any Error).self) {
+            try await session.updateReview(items: before.value.items, identifyIntent: .init(funding: claim, preferredGoal: nil))
+        }
+        #expect((session.requestedReceipt != nil) == readUnavailable)
+        #expect(entitlements.locallyAvailableComplimentaryCredits == (readUnavailable ? 0 : 1))
+        available = true
+        try owner.configureCaptureDraftJournalForTesting(nil)
+        let discard = try await access.sessionForDiscard(session)
+        try await discard.discard(itemID: item)
+        #expect(discard.journal?.value.phase == .released && session.requestedReceipt == nil)
+        #expect(entitlements.locallyAvailableComplimentaryCredits == 1)
+        #expect(try ModelContext(h.container).fetchCount(FetchDescriptor<OfflineQueuedScan>()) == 0)
+        try #require(await h.shutdown())
+    }
+
+    @Test(arguments: Interruption.allCases)
+    func originalIdentifyFinishesAfterColdOpen(interruption: Interruption) async throws {
+        let h = try SharedMediaNativeAppAdmissionTests.Fixture(), owner = try await h.open()
+        func fresh() -> CaptureInitialDraftSession {
+            .init(identity: .init(ownerID: h.ownerID, scanID: UUID(), generation: UUID()), requireCurrent: {}, resolveOwner: { owner })
+        }
+        let drafts = [fresh(), fresh()].sorted { $0.identity.generation.uuidString < $1.identity.generation.uuidString }
+        let sibling = drafts[0], selected = drafts[1]
+        let bytes = PhotoPreparationTestHarness.image(), timestamp = Date(timeIntervalSince1970: 1700000000)
+        let recipe = SharedMediaNativePreparationRecipe(format: .selectedStillImage, isPro: false,
+            cropDisplaySize: 100, quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0,
+            sourceSelection: .init(x: 0.2, y: 0.2, width: 0.6, height: 0.6, source: .userSelection))
+        let facts = SharedMediaCaptureSourceFacts(addedAt: timestamp, context: nil)
+        for session in [sibling, selected] {
+            _ = try await session.retain(itemID: UUID(), bytes: bytes, role: .sourceImage, contentType: "image/png",
+                context: .init(origin: .imported, cameraVerticalCenter: nil, facts: facts), review: .photo(recipe))
+        }
+        let siblingReceipt = try #require(sibling.journal), start = try #require(selected.journal)
+        let goal = FieldTripPreferredGoal(userFieldTripId: UUID().uuidString, itemId: UUID().uuidString)
+        let intent = SharedMediaCaptureDraftJournal.IdentifyIntent(funding: .init(accountId: h.ownerID,
+            scanId: selected.identity.scanID.uuidString, source: .paidPro, createdAt: timestamp), preferredGoal: goal)
+        let items = start.value.items + [.description(id: UUID(), text: "Synthetic observation")]
+        if interruption == .twoRequests {
+            let funding = ScanFundingReservation(accountId: h.ownerID, scanId: sibling.identity.scanID.uuidString,
+                source: .paidPro, createdAt: timestamp)
+            try await sibling.updateReview(items: siblingReceipt.value.items, identifyIntent: .init(funding: funding, preferredGoal: nil))
+        }
+        if interruption == .lostSaveReply {
+            try owner.configureCaptureDraftJournalForTesting { point in
+                if point == .beforeReadback { throw SharedMediaStorageFailure.unavailable }
+            }
+        }
+        try await selected.updateReview(items: items, identifyIntent: intent)
+        #expect(selected.requestedReceipt?.value.identifyIntent == intent)
+        if interruption == .lostSaveReply { try owner.configureCaptureDraftJournalForTesting { _ in } }
+        let requested = try #require(selected.journal)
+        if let fault = interruption.artifactFault {
+            var interrupted = false
+            try owner.configureCaptureArtifactWritingForTesting { point in
+                if point == fault { interrupted = true; throw SharedMediaStorageFailure.unavailable }
+            }
+            await #expect(throws: (any Error).self) { _ = try await CaptureRequestedIdentification.finish(selected, expected: requested) }
+            try #require(interrupted)
+        }
+        try #require(await h.shutdown())
+        let cold = AppDIContainer.preview.nativeMediaLifecycle
+        try cold.configureNativeMediaForTesting(container: h.container, admission: h.admission)
+        let candidates = try SharedMediaCaptureDraftJournalReceipt.requested(container: h.container, ownerID: h.ownerID)
+        let expectedCount = interruption == .twoRequests ? 2 : 1
+        #expect(candidates.count == expectedCount)
+        let saved = try #require(candidates.last)
+        #expect(try SharedMediaCaptureDraftJournalReceipt.requested(container: h.container, ownerID: UUID()).isEmpty)
+        func resolve(_ savedObservation: Bool) async throws -> SharedMediaNativeOriginalOwner {
+            let value = try await cold.nativeMediaOwnerForTesting(account: h.account(), support: h.support, install: { _ in }, savedObservation: true)
+            guard value.permitsCaptureDraftAccess(forSavedObservation: savedObservation) else { throw SharedMediaStorageFailure.closed }
+            return value
+        }
+        if interruption == .cancelPartial {
+            let held = try await resolve(true)
+            let cancelled = try await held.cancelRequestedIdentification(saved)
+            #expect(cancelled.value.identifyIntent == nil && cancelled.value.phase == .abortingPreparation)
+            try #require(await cold.nativeMediaLifetime?.shutdown() == true)
+            let next = AppDIContainer.preview.nativeMediaLifecycle
+            try next.configureNativeMediaForTesting(container: h.container, admission: h.admission)
+            let access = CaptureInitialDraftAccess(ownerID: h.ownerID, requireCurrent: {}) { selection in
+                let owner = try await next.nativeMediaOwnerForTesting(account: h.account(), support: h.support, install: { _ in }, savedObservation: true)
+                guard owner.permitsCaptureDraftAccess(forSavedObservation: selection) else { throw SharedMediaStorageFailure.closed }
+                return owner
+            }
+            let recovered = try await access.resume(.init(receipt: cancelled))
+            #expect(recovered.journal?.value.items == items && recovered.journal?.value.identifyIntent == nil)
+            #expect(try SharedMediaCaptureDraftJournalReceipt.requested(container: h.container, ownerID: h.ownerID).isEmpty)
+            #expect(try ModelContext(h.container).fetchCount(FetchDescriptor<OfflineQueuedScan>()) == 0)
+            try #require(await next.nativeMediaLifetime?.shutdown() == true)
+            return
+        }
+        let queue = h.di.offlineQueueManager, current = { @MainActor (allowed: Bool) throws in
+            guard allowed else { throw SharedMediaStorageFailure.closed }
+        }
+        let previousWake = queue.captureExecutionRecovery, online = queue.isOnline
+        defer { queue.captureExecutionRecovery = previousWake; queue.isOnline = online }
+        queue.isOnline = false
+        var wakes = 0, resumes = 0, allowed = false
+        queue.captureExecutionRecovery = { wakes += 1 }
+        func drain() async {
+            await CaptureRequestedIdentification.drain(container: h.container, ownerID: h.ownerID, queue: queue,
+                requireCurrent: { try current(allowed) }) { candidate in
+                    resumes += 1
+                    try await CaptureRequestedIdentification.resume(candidate, requireCurrent: { try current(allowed) }, resolveOwner: resolve)
+                }
+        }
+        await drain()
+        #expect(wakes == 0 && resumes == 0)
+        allowed = true
+        await drain()
+        let expectedAttempts = interruption == .twoRequests ? 3 : 1
+        #expect(wakes == expectedAttempts && resumes == expectedAttempts)
+        let read = ModelContext(h.container)
+        let final = try #require(try SharedMediaCaptureDraftJournalReceipt.matching(scanID: saved.value.scanID,
+            generation: saved.value.generation, context: read))
+        #expect(final.value.phase == .accepted && final.value.identifyIntent == nil && final.value.recordVersion == 1)
+        #expect(final.value.items == items && final.value.sources == start.value.sources)
+        #expect(final.value.frozenContext?.preferredGoal == goal && final.value.frozenContext?.timestamp == timestamp)
+        #expect(final.value.frozenContext?.initialFieldNotes == "Synthetic observation")
+        #expect((final.value.abortedPreparations?.count ?? 0) == (interruption.artifactFault == nil ? 0 : 1))
+        let plan = try CaptureInitialEvidencePlan(ownerID: h.ownerID, data: #require(final.value.frozenObservation).bytes)
+        #expect(try final.value.frozenContext?.metadata(plan: plan).funding == intent.funding)
+        #expect(try read.fetchCount(FetchDescriptor<OfflineQueuedScan>()) == expectedCount)
+        await drain()
+        #expect(resumes == expectedAttempts)
+        #expect(try SharedMediaCaptureDraftJournalReceipt.requested(container: h.container, ownerID: h.ownerID).isEmpty)
+        let other = try #require(try SharedMediaCaptureDraftJournalReceipt.matching(scanID: sibling.identity.scanID,
+            generation: sibling.identity.generation, context: read))
+        if interruption == .twoRequests {
+            #expect(other.value.phase == .accepted && other.value.sources == siblingReceipt.value.sources)
+        } else { #expect(other == siblingReceipt) }
+        try #require(await cold.nativeMediaLifetime?.shutdown() == true)
+    }
+}

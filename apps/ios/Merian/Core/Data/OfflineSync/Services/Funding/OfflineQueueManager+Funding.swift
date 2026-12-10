@@ -9,13 +9,22 @@ extension OfflineQueueManager {
     /// pre-protocol-3 build have no funding property and are conservatively
     /// treated as potential complimentary blockers until server state resolves.
     func restoreFundingReservationsForCurrentAccount() {
-        guard EntitlementManager.shared.activeAccountID != nil,
+        guard let ownerID = EntitlementManager.shared.activeAccountID,
               let context = modelContext else {
             return
         }
         let descriptor = FetchDescriptor<OfflineJobRecord>()
         let jobs: [OfflineJobRecord]
         do {
+            var pending = FetchDescriptor<SharedMediaCaptureDraftJournalRecord>(predicate: #Predicate {
+                $0.ownerID == ownerID && $0.schemaVersion == 2
+            })
+            pending.propertiesToFetch = [\.scanID]
+            for row in try ModelContext(context.container).fetch(pending)
+                where EntitlementManager.shared.fundingReservation(scanId: row.scanID.uuidString) == nil {
+                EntitlementManager.shared.restoreLegacyPotentialBlocker(scanId: row.scanID.uuidString.lowercased(),
+                    createdAt: .distantPast)
+            }
             jobs = try context.fetch(descriptor)
         } catch {
             MerianLog.data.error(

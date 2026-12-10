@@ -101,6 +101,8 @@ import SwiftData
     @ObservationIgnored var captureLibraryAdmission: @MainActor (UUID?) -> Bool = OfflineQueueManager.liveCaptureLibraryAdmission
     /// Installed only by the qualified native-media lifetime; recovery is local
     /// and does not re-enter ordinary upload or provider dispatch.
+    private(set) var requestedIdentificationRevision = UUID()
+    func didAttemptRequestedIdentification() { requestedIdentificationRevision = UUID() }
     @ObservationIgnored var captureExecutionRecovery: (@MainActor () -> Void)?
     @ObservationIgnored var captureFundingRecovery: (@MainActor () async -> Void)?
     @ObservationIgnored var captureHistoryRecovery: (@MainActor () -> Void)?

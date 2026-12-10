@@ -18,11 +18,14 @@ enum SharedMediaCaptureDraftJournalSubmission {
         }
         guard try preparation.plan(ownerID: plan.ownerID) == plan else { throw SharedMediaStorageFailure.conflict }
         let previous = current.value
+        if let requested = previous.identifyIntent {
+            guard try requested.context(for: plan, journal: previous) == input else { throw SharedMediaStorageFailure.conflict }
+        }
         let next = Journal(format: previous.format, profile: previous.profile,
             rootBindingSHA256: previous.rootBindingSHA256, scanID: previous.scanID, generation: previous.generation,
             revision: try SharedMediaStoragePolicy.add(previous.revision, 1), phase: .submitting,
             sources: previous.sources, items: previous.items,
-            frozenObservation: try .init(bytes: plan.encoded()), frozenContext: input, abortedPreparations: previous.abortedPreparations)
+            frozenObservation: try .init(bytes: plan.encoded()), frozenContext: input, abortedPreparations: previous.abortedPreparations, identifyIntent: previous.identifyIntent)
         try replace(current, with: next, context: context)
     }
 
@@ -35,7 +38,7 @@ enum SharedMediaCaptureDraftJournalSubmission {
               previous.frozenObservation == submission.observation, previous.frozenContext == submission.context else {
             throw SharedMediaStorageFailure.conflict
         }
-        let next = Journal(format: previous.format, profile: previous.profile,
+        let next = Journal(format: .v1, profile: previous.profile,
             rootBindingSHA256: previous.rootBindingSHA256, scanID: previous.scanID, generation: previous.generation,
             revision: try SharedMediaStoragePolicy.add(previous.revision, 1), phase: .accepted,
             sources: previous.sources, items: previous.items,
@@ -52,7 +55,7 @@ enum SharedMediaCaptureDraftJournalSubmission {
             throw SharedMediaStorageFailure.stale
         }
         let bytes = try next.encoded()
-        row.revision = next.revision; row.bodyData = bytes
+        row.schemaVersion = next.recordVersion; row.revision = next.revision; row.bodyData = bytes
         row.bodySHA256 = SharedMediaAcquisitionEncoding.digest(bytes)
     }
 }

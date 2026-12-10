@@ -24,7 +24,7 @@ enum SharedMediaCaptureDraftJournalReceipt {
 
     static func decode(_ row: SharedMediaCaptureDraftJournalRecord) throws -> Snapshot {
         let value = try SharedMediaCaptureDraftJournal.decode(row.bodyData, sha256: row.bodySHA256)
-        guard row.schemaVersion == 1, row.id == value.generation,
+        guard row.schemaVersion == value.recordVersion, row.id == value.generation,
               row.cursorKey == value.generation.uuidString.lowercased(),
               row.scanKey == [value.profile.ownerID, value.scanID].map({ $0.uuidString.lowercased() }).joined(separator: ":"),
               row.inventoryID == value.profile.inventoryID, row.inventoryGeneration == value.profile.generation,
@@ -33,6 +33,18 @@ enum SharedMediaCaptureDraftJournalReceipt {
             throw SharedMediaStorageFailure.conflict
         }
         return .init(value: value, bytes: row.bodyData, sha256: row.bodySHA256)
+    }
+
+    /// The scalar is only a bounded discovery hint. Reopen verifies the exact
+    /// account, root, graph and receipt before rendering or accepting anything.
+    static func requested(container: ModelContainer, ownerID: UUID) throws -> [Snapshot] {
+        var query = FetchDescriptor<SharedMediaCaptureDraftJournalRecord>(predicate: #Predicate {
+            $0.ownerID == ownerID && $0.schemaVersion == 2
+        }, sortBy: [SortDescriptor(\.cursorKey)])
+        query.fetchLimit = PhotoPreparationPolicy.maximumPackages + 1
+        let rows = try ModelContext(container).fetch(query)
+        guard rows.count <= PhotoPreparationPolicy.maximumPackages else { throw SharedMediaStorageFailure.capacity }
+        return try rows.map(SharedMediaCaptureDraftJournalReceipt.decode)
     }
 
     static func matching(scanID: UUID, generation: UUID, context: ModelContext) throws -> Snapshot? {

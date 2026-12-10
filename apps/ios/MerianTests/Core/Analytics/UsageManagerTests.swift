@@ -54,6 +54,19 @@ final class UsageManagerTests: XCTestCase {
         XCTAssertTrue(usageManager.canPerformScan(isProActive: true))
     }
 
+    func testPendingIdentifyHoldsTheLastSlotUntilAcceptanceOrDiscard() {
+        let usage = UsageManager.shared, id = UUID().uuidString.lowercased()
+        UsageManager.debugFreeScanLimitOverride = false
+        XCTAssertEqual(usage.freeScansRemaining, 1)
+        XCTAssertFalse(usage.canPerformScan(isProActive: false, pendingScanIDs: [id]))
+        XCTAssertEqual(usage.freeScansRemaining, 1)
+        XCTAssertTrue(usage.canPerformScan(isProActive: false))
+        usage.consumeScan(scanId: id)
+        XCTAssertFalse(usage.canPerformScan(isProActive: false, pendingScanIDs: [id]))
+        usage.refundScan(scanId: id)
+        XCTAssertTrue(usage.canPerformScan(isProActive: false))
+    }
+
     func testDebugOverrideDisablesFreeScanLimitWithoutConsumingQuota() {
         let usageManager = UsageManager.shared
         UsageManager.debugFreeScanLimitOverride = true

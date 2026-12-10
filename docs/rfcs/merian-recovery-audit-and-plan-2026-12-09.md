@@ -432,6 +432,16 @@ and slowest from 4.721 to 2.651 seconds. Empty, mixed, executable, dangling
 symlink, deletion, gitlink, invalid-name and hidden-index fixtures agreed on
 exit status and digest. The versioning gate passed.
 
+Four subsequent warm build-for-testing samples used the same local simulator,
+Xcode 27.2 and commit. The matched original ran 26 top-level tasks in 17.216 s
+(XCResult `829d384e`). The two optimized samples ran those same tasks in 15.980
+and 16.040 s (`9ffcd239`, `0e59acf0`). Provenance fell from 5.866 to 4.644 and
+4.658 s. None compiled or linked. The initial original sample (`2ce7f6c0`,
+22.358 s) also performed 24 plist/copy tasks and is excluded from the matched
+estimate. These are Xcode activity times. The reference script was temporarily
+restored for the original samples, which left a dirty stamp on their build
+products.
+
 **Cold admission.** The production coordinator regression failed at the closed
 lifetime assertion in `cd50132620924cd880abace02db6da90` (180.707 seconds wall).
 The correction accepts only the exact ambiguous derivative of a verified attempt
@@ -444,9 +454,23 @@ preparation has no durable funding context. Selecting it retains the saved
 observation and cannot submit it. Current typed recovery requires a single
 unfinished draft.
 
-**Next batch.** The owner authorized automatic completion of the original
-Identify on relaunch for future explicit taps. Record the intent before
-preparation, preserve the same account, funding, goal and input, and keep
-historical unmarked drafts manual. Exercise pre-render, partial derivative,
-reserved parent, accepted queue and account-change boundaries. The existing
-worker continues to own all external dispatch and already-accepted requests.
+**Implementation and next batch.** Local baseline `1bf295b6e` contains the
+incoming candidate and approved setup. Reviewed checkpoint `db46365d4` contains
+the ordering fix, bounded saved-draft admission and fingerprint optimization.
+New work records the original Identify before rendering and continues it through
+the existing local queue. Legacy unmarked drafts stay manual. XCResult
+`eab2b8c41cac44e6a82f34079e12fd9e` passed the pre-render, interrupted derivative
+and explicit-cancellation cases with an untouched second draft. The legacy
+cold-open case also passed. The same run found a path comparison failure in the
+queue architecture suite in this worktree. Subsequent review added the
+lost-readback, quota, consent and exact cancellation checks. The current
+verification set also times the same cold allocation case after removing a
+duplicate full audit from its test setup.
+
+The next Capture reproducer is an unreadable first image ahead of a valid Photos
+import. Other reviewed candidates are overlapping Messages snapshot writes,
+watch recorder start failures, and an account-recovery sheet that can cover
+Retry. Preserve the established widget fallback resources, the owner's retained
+web audio component and the independent Favorites, notes and History mutation
+paths. The existing phone installation and hosted release gates still lack
+current candidate evidence.

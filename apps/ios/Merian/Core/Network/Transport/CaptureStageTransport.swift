@@ -6,8 +6,11 @@ struct CaptureStageTransport {
     static let requestSeconds: TimeInterval = 130
     private let baseURL: String
     private let dispatcher: AuthenticatedTransportDispatcher
+    private let authorizeSend: @MainActor @Sendable () throws -> Void
 
-    init(baseURL: String, dispatcher: AuthenticatedTransportDispatcher) {
+    init(baseURL: String, dispatcher: AuthenticatedTransportDispatcher,
+         authorizeSend: @escaping @MainActor @Sendable () throws -> Void = {}) {
+        self.authorizeSend = authorizeSend
         self.baseURL = baseURL; self.dispatcher = dispatcher
     }
 
@@ -22,7 +25,10 @@ struct CaptureStageTransport {
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let result = try await dispatcher.performCaptureStageUpload(.init(request: request, body: wire.body,
-            onRequestBodySent: nil, authTransitionOwner: nil, expectedAuthUserID: wire.plan.ownerID, validateAttempt: validateAttempt))
+            onRequestBodySent: nil, authTransitionOwner: nil, expectedAuthUserID: wire.plan.ownerID, validateAttempt: {
+                try validateAttempt()
+                try authorizeSend()
+            }))
         guard let response = result.response as? HTTPURLResponse else { throw MerianError.invalidResponse }
         guard response.statusCode == 200 else {
             throw MerianError.httpError(statusCode: response.statusCode, message: "analysis_history_unavailable")

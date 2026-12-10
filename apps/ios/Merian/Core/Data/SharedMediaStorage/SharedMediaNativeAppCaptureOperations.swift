@@ -255,7 +255,8 @@ final class SharedMediaNativeAppCaptureOperations {
     /// settlement. No SwiftData transaction remains open across the network.
     func executeAppCapture(_ candidate: SharedMediaCaptureExecutionRecovery.Candidate,
                            network: MerianNetworkClient, account: InferenceCompletionAccountScope,
-                           funding: SharedMediaCaptureFundingSettlement.Delivery) async throws -> SharedMediaCaptureResultWriter.Outcome {
+                           funding: SharedMediaCaptureFundingSettlement.Delivery,
+                           canUseNetwork: @escaping @MainActor @Sendable () -> Bool) async throws -> SharedMediaCaptureResultWriter.Outcome {
         try await withFiles { scope, capture, authority in
             let saved = try await SharedMediaCaptureExecutionRecovery.ready(candidate, container: scope.container,
                 authority: authority, files: capture)
@@ -264,22 +265,27 @@ final class SharedMediaNativeAppCaptureOperations {
                 try account.validate(); try scope.validate(); try capture.check()
                 _ = try authority.header(scope.container)
             }
+            let validateSend: @MainActor @Sendable () throws -> Void = {
+                try validate()
+                guard canUseNetwork() else { throw SharedMediaStorageFailure.closed }
+            }
             let result: Data
             var dispatched = candidate
             if candidate.dispatch != nil {
-                guard let recovered = try await network.captureCompletionTransport().recover(plan, validate: validate) else {
+                guard let recovered = try await network.captureCompletionTransport().recover(plan, validate: validate, validateSend: validateSend) else {
                     throw SharedMediaStorageFailure.unavailable
                 }
                 result = recovered
             } else {
                 let request = try await network.buildPrivateCaptureRequest(plan: plan,
-                    context: saved.submission.context, validateAttempt: validate)
-                result = try await network.capturePrimaryTransport().submit(request, plan: plan, validate: validate) {
+                    context: saved.submission.context, validateAttempt: validateSend)
+                result = try await network.capturePrimaryTransport().submit(request, plan: plan, validate: validateSend) {
                     try validate()
                     guard try await SharedMediaCaptureExecutionRecovery.ready(candidate, container: scope.container,
                         authority: authority, files: capture) == saved else { throw SharedMediaStorageFailure.stale }
                     dispatched = try await SharedMediaCaptureExecutionRecovery.reserveDispatch(candidate,
                         container: scope.container, authority: authority, files: capture, boundary: { point in
+                            if point == .beforeSave { try validateSend() }
                             #if DEBUG
                             try scope.debug?.captureSubmissionWriteFault?(point)
                             #endif
@@ -356,12 +362,12 @@ final class SharedMediaNativeAppCaptureOperations {
     func saveAppCaptureDraftJournal(scanID: UUID, generation: UUID,
                                     replacing expected: SharedMediaCaptureDraftJournalReceipt.Snapshot?,
                                     sources: [SharedMediaCaptureDraftJournal.Source], items: [SharedMediaCaptureDraftJournal.Item],
-                                    phase: SharedMediaCaptureDraftJournal.Phase) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
+                                    phase: SharedMediaCaptureDraftJournal.Phase, identifyIntent: SharedMediaCaptureDraftJournal.IdentifyIntent? = nil) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
         try await withFiles { scope, capture, authority in
-            let value = SharedMediaCaptureDraftJournal(format: .v1, profile: authority.profile,
+            let value = SharedMediaCaptureDraftJournal(format: identifyIntent == nil ? .v1 : .identifyV2, profile: authority.profile,
                 rootBindingSHA256: capture.rootBindingSHA256, scanID: scanID, generation: generation,
                 revision: expected.map { $0.value.revision + 1 } ?? 0, phase: phase, sources: sources, items: items,
-                frozenObservation: nil, frozenContext: nil, abortedPreparations: expected?.value.abortedPreparations)
+                frozenObservation: nil, frozenContext: nil, abortedPreparations: expected?.value.abortedPreparations, identifyIntent: identifyIntent)
             return try await SharedMediaCaptureDraftJournalStore.saveEditing(value, replacing: expected,
                 container: scope.container, authority: authority, files: capture, availableBytes: { try scope.availableBytes() },
                 boundary: { point in
@@ -445,6 +451,13 @@ final class SharedMediaNativeAppCaptureOperations {
                 try await scope.qualifyRoot(partial)
             }
             return handles
+        }
+    }
+
+    func cancelRequestedIdentification(_ expected: SharedMediaCaptureDraftJournalReceipt.Snapshot) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
+        try await withFiles { scope, capture, authority in
+            try await SharedMediaCaptureDraftJournalStore.cancelIdentify(expected, container: scope.container,
+                authority: authority, files: capture, availableBytes: { try scope.availableBytes() })
         }
     }
 

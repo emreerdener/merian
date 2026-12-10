@@ -12,7 +12,10 @@ final class NativeMediaLifetimeCoordinator {
     private let scanRepository: ScanRepository
     private let privateScanMapStore: PrivateScanMapStore
     let sceneLifecycle = NativeMediaSceneLifecycle()
-    init(manager: SupabaseManager, queue: OfflineQueueManager, repository: ScanRepository, mapStore: PrivateScanMapStore) {
+    private let allowsRequestedIdentification: @MainActor () -> Bool
+    init(manager: SupabaseManager, queue: OfflineQueueManager, repository: ScanRepository, mapStore: PrivateScanMapStore,
+         allowsRequestedIdentification: @escaping @MainActor () -> Bool = { false }) {
+        self.allowsRequestedIdentification = allowsRequestedIdentification
         supabaseManager = manager; offlineQueueManager = queue
         scanRepository = repository; privateScanMapStore = mapStore
     }
@@ -29,13 +32,15 @@ final class NativeMediaLifetimeCoordinator {
     @ObservationIgnored private var captureDraftWorkHost = CaptureInitialDraftWorkHost()
     @ObservationIgnored private var captureDraftProducerHost = CaptureInitialDraftWorkHost()
 
+    @ObservationIgnored private var requestedIdentifyHost = CaptureInitialDraftWorkHost()
+
     /// Separately joins Capture rendering/staging and undelivered cleanup at shutdown.
     func runCaptureDraftWork<Value: Sendable>(
-        ownerID: UUID,
+        ownerID: UUID, requestedIdentification: Bool = false,
         operation: @escaping @MainActor () async throws -> Value,
         discard: @escaping @MainActor (Value) async -> Void = { _ in }
     ) async throws -> Value {
-        let (host, current) = try SharedMediaOpeningDiagnostics.observe(.draftWorkAdmission) { try captureDraftWorkAdmission(ownerID: ownerID) }
+        let (host, current) = try SharedMediaOpeningDiagnostics.observe(.draftWorkAdmission) { try captureDraftWorkAdmission(ownerID: ownerID, role: requestedIdentification ? .requestedIdentification : .captureDraftWork) }
         return try await host.run(requireCurrent: current, operation: operation, discard: discard)
     }
 
@@ -51,25 +56,32 @@ final class NativeMediaLifetimeCoordinator {
 
     func captureDraftProducerResources(ownerID: UUID) async throws
         -> CaptureInitialDraftWorkHost.Retained<CaptureInitialProducerResources> {
-        let (host, current) = try SharedMediaOpeningDiagnostics.observe(.draftProducerAdmission) { try captureDraftWorkAdmission(ownerID: ownerID, producers: true) }
+        let (host, current) = try SharedMediaOpeningDiagnostics.observe(.draftProducerAdmission) { try captureDraftWorkAdmission(ownerID: ownerID, role: .captureDraftProducers) }
         let resources = CaptureInitialProducerResources()
         return try await host.runRetained(requireCurrent: current,
             operation: { resources }, cleanup: { await resources.discard() })
     }
 
-    private func captureDraftWorkAdmission(ownerID: UUID, producers: Bool = false) throws
+    private func captureDraftWorkAdmission(ownerID: UUID, role: SharedMediaNativeOriginalDrain.LocalConsumer = .captureDraftWork) throws
         -> (CaptureInitialDraftWorkHost, @MainActor () throws -> Void) {
         guard PreparedHistoryReanalysisComposition.isAppInstallationQualified,
               let container = offlineQueueManager.modelContext?.container,
               supabaseManager.currentUser?.id == ownerID else { throw SharedMediaStorageFailure.closed }
         let manager = supabaseManager, generation = manager.authSessionGeneration
-        let host = producers ? captureDraftProducerHost : captureDraftWorkHost
+        func currentHost() -> CaptureInitialDraftWorkHost {
+            switch role {
+            case .requestedIdentification: return requestedIdentifyHost
+            case .captureDraftProducers: return captureDraftProducerHost
+            default: return captureDraftWorkHost
+            }
+        }
+        let host = currentHost()
         let account = PhotoOriginalPreparationOwner.AccountAccess(ownerID: ownerID,
             begin: { try manager.beginUnownedAccountBoundWork(expectedUserID: ownerID) },
             isCurrent: { manager.isAccountBoundWorkLeaseCurrent($0) },
             finish: { manager.finishAccountBoundWork($0) })
         let borrow = try admitPreparedInputBorrow(container: container, account: account,
-            role: producers ? .captureDraftProducers : .captureDraftWork,
+            role: role,
             consumer: host, install: { try manager.installNativeMediaAccountTransitionDrain($0) },
             close: {
                 guard await host.close() else { return false }
@@ -77,7 +89,7 @@ final class NativeMediaLifetimeCoordinator {
             })
         let fence = try borrow.fence(container: container)
         return (host, { [self] in
-            guard (producers ? captureDraftProducerHost : captureDraftWorkHost) === host,
+            guard currentHost() === host,
                   offlineQueueManager.modelContext?.container === container,
                   manager.currentUser?.id == ownerID, manager.authSessionGeneration == generation,
                   !manager.isAuthTransitionInProgress, !manager.libraryAccountRecoveryRequired,
@@ -152,7 +164,7 @@ final class NativeMediaLifetimeCoordinator {
                                        authorization: SharedMediaNativeErasureAuthorization) throws -> NativeLibraryCleanup.Runtime? {
         guard let startup = nativeMediaStartup else { return nil }
         let lifetime = nativeMediaLifetime, prepared = preparedReanalysisHostOwner
-        let work = captureDraftWorkHost, producers = captureDraftProducerHost
+        let work = captureDraftWorkHost, producers = captureDraftProducerHost, requested = requestedIdentifyHost
         let check: () throws -> Void = { [self] in
             guard startup.container === modelContext.container,
                   nativeMediaStartup?.container === startup.container,
@@ -160,7 +172,7 @@ final class NativeMediaLifetimeCoordinator {
                   nativeMediaLifetime === lifetime, nativeMediaOpening == nil, nativeMediaOwner == nil,
                   lifetime == nil || (lifetime?.isClosed == true && lifetime?.shutdownFinished == true),
                   preparedReanalysisHostOwner === prepared, captureDraftWorkHost === work, captureDraftProducerHost === producers,
-                  work.isQuiescent, producers.isQuiescent else { throw SharedMediaStorageFailure.closed }
+                  requestedIdentifyHost === requested, requested.isQuiescent, work.isQuiescent, producers.isQuiescent else { throw SharedMediaStorageFailure.closed }
             _ = try authorization.require(container: startup.container)
         }
         return .init(container: startup.container, admission: startup.admission, check: check)
@@ -172,6 +184,7 @@ final class NativeMediaLifetimeCoordinator {
     @ObservationIgnored private var nativeMediaOpening: Task<SharedMediaNativeOriginalOwner, Error>?
     @ObservationIgnored private var nativeMediaAccountID: UUID?
     @ObservationIgnored private var captureExecutionDrain: SharedMediaCaptureExecutionDrain?
+    @ObservationIgnored private let requestedIdentifyWake = NativeMediaRecoveryWake()
     @ObservationIgnored private let captureExecutionWake = NativeMediaRecoveryWake()
     @ObservationIgnored private var captureFundingDrain: SharedMediaCaptureFundingDrain?
     @ObservationIgnored private var captureHistoryDrain: CaptureCompletedHistoryDrain?
@@ -200,9 +213,10 @@ final class NativeMediaLifetimeCoordinator {
             preparedReanalysisHostOwner = CaptureAudioReanalysisHostOwner()
             captureDraftWorkHost = CaptureInitialDraftWorkHost()
             captureDraftProducerHost = CaptureInitialDraftWorkHost()
+            requestedIdentifyHost = CaptureInitialDraftWorkHost()
             nativeMediaLifetime = nil; nativeMediaAccountID = nil
             captureFundingDrain = nil; captureExecutionDrain = nil
-            captureExecutionWake.reset()
+            requestedIdentifyWake.reset(); captureExecutionWake.reset()
             captureHistoryDrain = nil; captureHistoryWake.reset()
             return true
         } catch { return false }
@@ -217,6 +231,15 @@ final class NativeMediaLifetimeCoordinator {
         offlineQueueManager.captureExecutionRecovery = { [weak self] in self?.requestCaptureExecution() }
         offlineQueueManager.captureFundingRecovery = { [weak self] in await self?.drainCaptureFunding() }
         offlineQueueManager.captureHistoryRecovery = { [weak self] in self?.requestCaptureHistory() }
+    }
+
+    func requestPendingIdentify() {
+        guard allowsRequestedIdentification(), nativeMediaStartup != nil else { return }
+        requestedIdentifyWake.request { [weak self] in
+            guard let self else { return }
+            await CaptureRequestedIdentification.drain(lifecycle: self, manager: self.supabaseManager,
+                queue: self.offlineQueueManager, allowed: self.allowsRequestedIdentification)
+        }
     }
 
     private func requestCaptureExecution() {
@@ -266,7 +289,7 @@ final class NativeMediaLifetimeCoordinator {
                         !AccountDeletionLocalCleanupStore.isPending() &&
                         self.offlineQueueManager.modelContext?.container === startup.container
                 }, canUseNetwork: { [weak self] in
-                    self?.offlineQueueManager.isOnline == true && self?.offlineQueueManager.isCurrentNetworkConstrained == false
+                    self?.allowsRequestedIdentification() == true && self?.offlineQueueManager.isOnline == true && self?.offlineQueueManager.isCurrentNetworkConstrained == false
                 }, didComplete: { [weak self] in self?.requestCaptureHistory() })
             _ = try admitPreparedInputBorrow(container: startup.container, account: account,
                 role: .captureExecution, consumer: worker, install: manager.installNativeMediaAccountTransitionDrain,
@@ -428,27 +451,7 @@ final class NativeMediaLifetimeCoordinator {
         }, isCurrent: isCurrent)
     }
 
-    /// Explicit feature admission only. Initial Auth transitions occur before
-    /// any lifetime/hook is installed; refusal here does not consume startup.
-    func nativeMediaOwnerForFeature() async throws -> SharedMediaNativeOriginalOwner {
-        let owner = try await admittedNativeMediaOwner()
-        guard owner.isReadyForAppDispatch else { throw SharedMediaStorageFailure.closed }
-        return owner
-    }
-
-    func nativeMediaOwnerForCaptureResume() async throws -> SharedMediaNativeOriginalOwner {
-        let owner = try await admittedNativeMediaOwner()
-        guard owner.isReadyForCaptureDispatch else { throw SharedMediaStorageFailure.closed }
-        return owner
-    }
-
-    func nativeMediaOwnerForCaptureDraft(forSavedObservation: Bool = false) async throws -> SharedMediaNativeOriginalOwner {
-        let owner = try await admittedNativeMediaOwner()
-        guard owner.permitsCaptureDraftAccess(forSavedObservation: forSavedObservation) else { throw SharedMediaStorageFailure.closed }
-        return owner
-    }
-
-    private func admittedNativeMediaOwner() async throws -> SharedMediaNativeOriginalOwner {
+    func admittedNativeMediaOwner() async throws -> SharedMediaNativeOriginalOwner {
         guard PreparedHistoryReanalysisComposition.isAppInstallationQualified,
               let ownerID = supabaseManager.currentUser?.id else { throw SharedMediaStorageFailure.closed }
         let manager = supabaseManager

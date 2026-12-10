@@ -21,6 +21,16 @@ enum SharedMediaCaptureFundingQualification {
             throw SharedMediaStorageFailure.closed
         }
         let context = ModelContext(container); context.autosaveEnabled = false
+        for pending in try SharedMediaCaptureDraftJournalReceipt.requested(container: container, ownerID: authority.profile.ownerID) {
+            try files.check(); _ = try authority.header(container)
+            let value = pending.value
+            guard value.profile == authority.profile, value.rootBindingSHA256 == files.rootBindingSHA256,
+                  let intent = value.identifyIntent else { throw SharedMediaStorageFailure.conflict }
+            let parent = try SharedMediaCaptureSubmissionReceipt.auditMatching(scanID: value.scanID,
+                generation: value.generation, in: context)
+            try SharedMediaCaptureDraftJournalReceipt.requireGraph(pending, parent: parent, context: context)
+            EntitlementManager.shared.restoreQualifiedCaptureFunding(intent.funding)
+        }
         let capture = SharedMediaCaptureAcceptance.mediaAuthority
         var query = FetchDescriptor<OfflineQueuedScan>(predicate: #Predicate { $0.mediaAuthorityRaw == capture },
             sortBy: [SortDescriptor(\.id)])

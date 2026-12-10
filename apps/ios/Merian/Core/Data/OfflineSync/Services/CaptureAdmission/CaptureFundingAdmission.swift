@@ -12,7 +12,8 @@ enum CaptureFundingAdmission {
     }
 
     static func claimFundingAdmission(
-        scanId: String, flashFallbackEligible: Bool, consumeLocalMeter: Bool = true) -> ScanFundingReservation? {
+        scanId: String, flashFallbackEligible: Bool, consumeLocalMeter: Bool = true, queue: OfflineQueueManager = .shared) -> ScanFundingReservation? {
+        let existing = EntitlementManager.shared.fundingReservation(scanId: scanId)
         guard let funding = EntitlementManager.shared.claimFunding(
             scanId: scanId,
             flashFallbackEligible: flashFallbackEligible
@@ -22,10 +23,12 @@ enum CaptureFundingAdmission {
         }
         if funding.source == .immediateFlash ||
             funding.source == .deferredFlash {
-            guard UsageManager.shared.canPerformScan(isProActive: false) else {
-                EntitlementManager.shared.releaseFundingAfterProvenLocalFailure(
-                    scanId: funding.scanId
-                )
+            guard let holds = try? queue.otherPendingFlashRequests(for: funding) else {
+                if existing == nil { EntitlementManager.shared.releaseFundingAfterProvenLocalFailure(scanId: funding.scanId) }
+                return nil
+            }
+            guard UsageManager.shared.canPerformScan(isProActive: false, pendingScanIDs: holds) else {
+                if existing == nil { EntitlementManager.shared.releaseFundingAfterProvenLocalFailure(scanId: funding.scanId) }
                 UsageManager.shared.showPaywall = true
                 return nil
             }
@@ -34,6 +37,13 @@ enum CaptureFundingAdmission {
             if consumeLocalMeter { UsageManager.shared.consumeScan(scanId: funding.scanId) }
         }
         return funding
+    }
+
+    static func releaseUnsubmittedRequest(_ funding: ScanFundingReservation) {
+        let entitlements = EntitlementManager.shared
+        guard entitlements.activeAccountID == funding.accountId,
+              entitlements.fundingReservation(scanId: funding.scanId) == funding else { return }
+        entitlements.releaseFundingAfterProvenLocalFailure(scanId: funding.scanId)
     }
 
     static func rollbackFundingAdmission(_ funding: ScanFundingReservation) {

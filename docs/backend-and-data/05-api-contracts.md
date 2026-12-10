@@ -21,17 +21,18 @@ the existing entitlement fence; public media arrays stay empty. First insertion
 uses frozen privacy, while a retry preserves later edits to the inserted scan. A
 separate bounded finalization continuation prevents provider time from
 exhausting its budget. Retry is suppressed only once result binding dispatch is
-attempted, because an unknown reply may already have accepted the result. Native
-callers, durable mixed-media holds and replay wiring remain incomplete; this
-source contract has not been activated or deployed.
+attempted, because an unknown reply may already have accepted the result. The
+native Capture worker stages the frozen plan, reserves one primary dispatch and
+reads the sealed completion after an uncertain dispatch. Hosted activation
+requires its own release evidence.
 
 The native `CaptureStageTransport` implements one pinned account-bound binary
 attempt with a 130-second request budget and a 1 KiB streamed JSON reply cap. It
 validates exact artifact bytes before dispatch and complete receipt identity
 after the actual task drains. A prior artifact receipt must bind the same plan
 and server request hash. Upload readiness never releases local originals. The
-transport has no automatic Auth/network retries; durable-owner wiring and native
-qualification remain pending.
+accepted Capture worker owns retries and reuses durable readiness receipts for
+previously acknowledged artifacts.
 
 ## Typed capture-stage erasure — November 20
 
@@ -61,8 +62,9 @@ scan and generation plus ordered image, audio, video and description nodes.
 Image nodes retain V9 preparation geometry. Audio nodes reserve a prepared media
 ID; they cannot supply hypothetical server output lengths or hashes. The plan
 projects client uploads separately from server outputs. The prepared
-authenticated upload route below accepts this plan; the native submission path
-and hosted route are not activated.
+authenticated upload route below accepts this plan; the native submission worker
+uses the same plan when staging and dispatching. Hosted activation is tracked
+separately.
 
 `initialCaptureAudioStaging.ts` binds the complete canonical plan, authenticated
 owner and fixed processing recipe to a SHA-256 request identity. Its staging

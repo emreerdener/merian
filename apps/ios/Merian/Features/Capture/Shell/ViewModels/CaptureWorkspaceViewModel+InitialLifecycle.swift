@@ -52,7 +52,7 @@ extension CaptureWorkspaceViewModel {
     }
 
     var canRetryInitialDraft: Bool {
-        initialDraftSession?.frozenPlan != nil && !isInitialDraftWorkActive
+        (initialDraftSession?.frozenPlan != nil || initialDraftSession?.requestedReceipt != nil) && !isInitialDraftWorkActive
             && !isCheckingScanAdmission && !isQueueingStagedCapture && isDraftAccountCurrent
             && !draftSession.hasUnresolvedWork && photoReviewCommit == nil && videoReviewCommitID == nil
             && !dependencies.submission.admission.isLibraryAccessBlocked()
@@ -311,10 +311,12 @@ extension CaptureWorkspaceViewModel {
                 try await releaseInitialDraftPresentation()
                 try await diContainer.nativeMediaLifecycle.runCaptureDraftWork(ownerID: session.identity.ownerID) { [self] in
                     try requireInitialDraft(session, generation: generation)
+                    let access = CaptureInitialDraftAccess(ownerID: session.identity.ownerID, diContainer: diContainer)
+                    let discarding = try await access.sessionForDiscard(session)
                     // The native owner independently refuses abort after an
                     // accepted parent; UI state never grants deletion authority.
-                    if session.frozenPlan != nil || session.needsPreparationAbort { try await session.abortPreparation() }
-                    for itemID in Set(session.sources.map(\.itemID)) { try await session.discard(itemID: itemID) }
+                    if discarding.frozenPlan != nil || discarding.needsPreparationAbort { try await discarding.abortPreparation() }
+                    for itemID in Set(discarding.sources.map(\.itemID)) { try await discarding.discard(itemID: itemID) }
                     try initialDraftProducerResources?.currentValue().discardRetryInputs()
                     for itemID in Array(initialDraftTemporaryFiles.keys) { try await retireInitialTemporaryFiles(itemID: itemID) }
                     initialDraftPendingSources.removeAll()

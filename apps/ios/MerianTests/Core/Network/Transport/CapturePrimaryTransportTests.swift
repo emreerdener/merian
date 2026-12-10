@@ -20,7 +20,7 @@ struct CapturePrimaryTransportTests {
             identificationAuthorization: .init(recipient: .gemini, validate: authorize))
     }
 
-    @Test(arguments: ["success", "lost", "401", "503", "mime", "oversize", "save", "consent", "owner", "late_consent", "late_owner"])
+    @Test(arguments: ["success", "lost", "401", "503", "mime", "oversize", "save", "consent", "owner", "late_consent", "late_owner", "network_withdrawn"])
     func sendsOnlyAfterPositiveReservationAndNeverRetries(fault: String) async throws {
         let plan = try plan(), f = InitialPhotoAllocationTransportTests.Fixture(ownerID: plan.ownerID)
         defer { f.close() }
@@ -34,7 +34,9 @@ struct CapturePrimaryTransportTests {
             return (HTTPURLResponse(url: request.url!, statusCode: Int(fault) ?? 200, httpVersion: nil,
                 headerFields: ["Content-Type": fault == "mime" ? "text/plain" : "application/json"])!, bytes)
         }
+        var networkAllowed = true
         let request = request(plan) {
+            if fault == "network_withdrawn" { networkAllowed = false }
             if fault == "consent" || (fault == "late_consent" && state.withLock { $0.reserved }) {
                 throw SharedMediaStorageFailure.closed
             }
@@ -42,7 +44,9 @@ struct CapturePrimaryTransportTests {
         let transport = CapturePrimaryTransport(baseURL: "https://example.supabase.co", dispatcher: f.dispatcher)
         var reservations = 0
         let send = {
-            try await transport.submit(request, plan: plan, validate: {}) {
+            try await transport.submit(request, plan: plan, validate: {
+                guard networkAllowed else { throw SharedMediaStorageFailure.closed }
+            }) {
                 reservations += 1
                 if fault == "save" { throw SharedMediaStorageFailure.unavailable }
                 state.withLock { $0.reserved = true }
@@ -52,7 +56,7 @@ struct CapturePrimaryTransportTests {
         if fault == "success" { #expect(try await send() == bytes) } else {
             await #expect(throws: (any Error).self) { try await send() }
         }
-        #expect(reservations == (["consent", "owner"].contains(fault) ? 0 : 1))
-        #expect(state.withLock { $0.calls } == (["save", "consent", "owner", "late_consent", "late_owner"].contains(fault) ? 0 : 1))
+        #expect(reservations == (["consent", "owner", "network_withdrawn"].contains(fault) ? 0 : 1))
+        #expect(state.withLock { $0.calls } == (["save", "consent", "owner", "late_consent", "late_owner", "network_withdrawn"].contains(fault) ? 0 : 1))
     }
 }

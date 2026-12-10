@@ -296,6 +296,20 @@ struct SharedMediaNativeAppReceivingTests {
 
     func fixture(count: Int = 1, receiving: Bool = false, staged: Bool = false, foreignOriginal: Bool = false,
                  temporaryStore: Bool = false, fenceBootstrap: Bool = false) async throws -> (Store, SharedMediaNativeOriginalOwner, SharedMediaNativeAppReceivingRequest) {
+        let (h, owner, pairs) = try await readyPairs(count: count, receiving: receiving, foreignOriginal: foreignOriginal,
+            temporaryStore: temporaryStore, fenceBootstrap: fenceBootstrap)
+        let request = try await owner.appReceivingRequest(packageID: h.packageID, pairIDs: pairs, operationID: UUID(),
+            queueID: UUID(), observationID: UUID(), bindingID: UUID(), generation: UUID(), eventID: UUID(), timestamp: Date(timeIntervalSince1970: 1_700_000_000))
+        if staged {
+            let prepared = try await owner.stageAppReceiving(packageID: h.packageID, draftGeneration: h.draft, pairIDs: pairs)
+            let inventory = try SharedMediaNativeAppMetadataFacts.successor(request.header)
+            return (h, owner, .init(try prepared.descriptorForTransaction(header: inventory)))
+        }
+        return (h, owner, request)
+    }
+
+    func readyPairs(count: Int = 1, receiving: Bool = false, foreignOriginal: Bool = false,
+                    temporaryStore: Bool = false, fenceBootstrap: Bool = false) async throws -> (Store, SharedMediaNativeOriginalOwner, [UUID]) {
         // Temporary placement need not seed an unrelated historical V1 graph.
         // The process control uses the existing ordinary P2 path only.
         let h = try Store(receiving: receiving || temporaryStore, fenceBootstrap: fenceBootstrap)
@@ -330,14 +344,7 @@ struct SharedMediaNativeAppReceivingTests {
             let ready = try await owner.prepareAndDeliverAppPhoto(original: original, recipe: Self.recipe)
             pairs.append(try ready.intent().pairID)
         }
-        let request = try await owner.appReceivingRequest(packageID: h.packageID, pairIDs: pairs, operationID: UUID(),
-            queueID: UUID(), observationID: UUID(), bindingID: UUID(), generation: UUID(), eventID: UUID(), timestamp: Date(timeIntervalSince1970: 1_700_000_000))
-        if staged {
-            let prepared = try await owner.stageAppReceiving(packageID: h.packageID, draftGeneration: h.draft, pairIDs: pairs)
-            let inventory = try SharedMediaNativeAppMetadataFacts.successor(request.header)
-            return (h, owner, .init(try prepared.descriptorForTransaction(header: inventory)))
-        }
-        return (h, owner, request)
+        return (h, owner, pairs)
     }
     private func verify(_ h: Store, _ r: SharedMediaNativeAppReceivingRequest) throws {
         let c = h.context(), rows = try #require(try SharedMediaNativeReceivingRows.read(r, in: c, absent: false))

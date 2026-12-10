@@ -23,13 +23,14 @@ struct OfflineQueueAdmissionArchitectureTests {
             )
         )
 
+        let sourceFiles = try sources.map { (path: relativePath(of: $0, below: root), text: try contents(of: $0)) }
         for (declaration, expectedPath) in Self.declarationOwners {
-            let owners = try sources.compactMap { file -> String? in
-                let source = try contents(of: file)
+            let owners = sourceFiles.compactMap { file -> String? in
+                let source = file.text
                 guard containsDeclaration(declaration, in: source) else {
                     return nil
                 }
-                return relativePath(of: file, below: root)
+                return file.path
             }
             #expect(owners == [expectedPath])
         }
@@ -573,7 +574,9 @@ struct OfflineQueueAdmissionArchitectureTests {
     }
 
     private func relativePath(of file: URL, below root: URL) -> String {
-        file.path.replacingOccurrences(of: root.path + "/", with: "")
+        let path = file.resolvingSymlinksInPath().standardizedFileURL.path
+        let prefix = root.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
     }
 
     private func swiftFiles(below root: URL) throws -> [URL] {
@@ -599,6 +602,7 @@ struct OfflineQueueAdmissionArchitectureTests {
         _ declaration: String,
         in source: String
     ) -> Bool {
+        guard source.contains(declaration) else { return false }
         let escaped = NSRegularExpression.escapedPattern(for: declaration)
         let pattern =
             #"(?m)^\s*(?:(?:private|fileprivate|internal|package|public|final|static|nonisolated)\s+)*"#

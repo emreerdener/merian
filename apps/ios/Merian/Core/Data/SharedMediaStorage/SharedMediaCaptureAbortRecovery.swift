@@ -48,7 +48,13 @@ enum SharedMediaCaptureAbortRecovery {
         }
         _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files, cleanupTarget: cleanupTarget)
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
-        guard result.isEmpty || unfinished == 1 else { throw SharedMediaStorageFailure.closed }
+        if !result.isEmpty && unfinished != 1 {
+            let marked = result.filter {
+                $0.ambiguousPartialID != nil && ($0.receipt.value.identifyIntent != nil || $0.receipt.value.phase == .abortingPreparation)
+            }
+            guard marked.count == 1 else { throw SharedMediaStorageFailure.closed }
+            return marked
+        }
         return result
     }
 

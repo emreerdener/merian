@@ -70,6 +70,18 @@
     }
   },
   "fileRules": {
+    "apps/ios/Merian/Core/Data/OfflineSync/Services/CaptureAdmission/CaptureFundingAdmission.swift": {
+      "counter": "segments",
+      "ceiling": 600
+    },
+    "apps/ios/Merian/Core/Data/OfflineSync/Services/CaptureAdmission/OfflineQueueManager+NativeCaptureAdmission.swift": {
+      "counter": "segments",
+      "ceiling": 600
+    },
+    "apps/ios/Merian/Core/Data/OfflineSync/Services/Funding/OfflineQueueManager+Funding.swift": {
+      "counter": "segments",
+      "ceiling": 600
+    },
     "apps/ios/Merian/Core/Hardware/EnvironmentContext/Services/EnvironmentLocationController.swift": {
       "counter": "segments",
       "ceiling": 375
@@ -175,6 +187,14 @@
       "ceiling": 600
     },
     "apps/ios/Merian/Core/Network/Models/ObservationAnalysis/InitialPhotoAllocationRoleReply.swift": {
+      "counter": "physical",
+      "ceiling": 600
+    },
+    "apps/ios/Merian/Core/Network/Transport/CaptureCompletionTransport.swift": {
+      "counter": "physical",
+      "ceiling": 600
+    },
+    "apps/ios/Merian/Core/Network/Transport/CaptureStageTransport.swift": {
       "counter": "physical",
       "ceiling": 600
     },
@@ -1048,6 +1068,7 @@
     "apps/ios/Merian/Core/Data/PhotoPreparation"
   ],
   "globalOnlyFiles": [
+    "apps/ios/Merian/Core/Analytics/UsageManager.swift",
     "apps/ios/Merian/Core/Data/Database/LegacyMediaFileRetirement.swift",
     "apps/ios/Merian/Core/Network/Transport/AuthenticatedRequestExecutor.swift",
     "apps/ios/Merian/Core/Network/Transport/EdgeFunctionRoutePolicy.swift",

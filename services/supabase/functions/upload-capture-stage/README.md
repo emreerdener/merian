@@ -14,9 +14,9 @@ and retained adoption use the existing typed V4 erasure owner.
 
 The response acknowledges only that artifact's readiness. It cannot admit a job,
 reserve funding, invoke a provider, complete History or release local originals.
-The schema-4 complete-stage begin successor and live Identify continuation are
-connected in source; the native upload caller remains unconnected. This source
-change does not authorize deployment or activation.
+The native Capture worker uploads missing artifacts from its frozen plan, saves
+their verified receipts, and then submits the complete plan through the schema-4
+Identify path. Deployment and activation require separate release evidence.
 
 Run the route suite and shared `initialCaptureClientStaging_test.ts`, plus the
 client-stage/adoption disposable database suites and catalog security tests.

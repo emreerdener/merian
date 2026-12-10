@@ -35,7 +35,7 @@ extension OfflineQueueManager {
             guard let claimed = CaptureFundingAdmission.claimFundingAdmission(scanId: scanID,
                 flashFallbackEligible: IdentificationEvidenceAllowance.permitsFreeScan(
                     images: images, audio: audio, descriptions: descriptions, videos: videos),
-                consumeLocalMeter: false) else {
+                consumeLocalMeter: false, queue: self) else {
                 throw SharedMediaStorageFailure.closed
             }
             funding = claimed
@@ -50,6 +50,43 @@ extension OfflineQueueManager {
             inFlightInitialCaptureIDs.remove(scanID)
             throw error
         }
+    }
+
+    func beginRequestedIdentification(_ journal: SharedMediaCaptureDraftJournal,
+                                      items: [SharedMediaCaptureDraftJournal.Item]) throws -> ScanFundingReservation {
+        let id = journal.scanID.uuidString.lowercased()
+        guard captureLibraryAdmission(journal.profile.ownerID), journal.phase == .editing,
+              journal.primarySourceFacts != nil, beginInitialCaptureAdmission(id) else { throw SharedMediaStorageFailure.closed }
+        var images = 0, audio = 0, descriptions = 0, videos = 0
+        for item in items {
+            switch item {
+            case .photo: images += 1
+            case .audio: audio += 1
+            case .description: descriptions += 1
+            case .video: videos += 1
+            }
+        }
+        guard let funding = CaptureFundingAdmission.claimFundingAdmission(scanId: id,
+            flashFallbackEligible: IdentificationEvidenceAllowance.permitsFreeScan(
+                images: images, audio: audio, descriptions: descriptions, videos: videos), consumeLocalMeter: false, queue: self) else {
+            inFlightInitialCaptureIDs.remove(id)
+            throw SharedMediaStorageFailure.closed
+        }
+        return funding
+    }
+
+    /// Include a sibling between claim and journal commit as well as durable
+    /// requests restored after relaunch. Reading this set can only withhold a slot.
+    func otherPendingFlashRequests(for funding: ScanFundingReservation) throws -> Set<String> {
+        let saved = try modelContext.map {
+            try SharedMediaCaptureDraftJournalReceipt.requested(container: $0.container, ownerID: funding.accountId)
+        } ?? []
+        let claims = saved.compactMap { $0.value.identifyIntent?.funding } +
+            inFlightInitialCaptureIDs.compactMap { EntitlementManager.shared.fundingReservation(scanId: $0) }
+        return Set(claims.filter {
+            $0.scanId != funding.scanId && $0.accountId == funding.accountId &&
+                ($0.source == .immediateFlash || $0.source == .deferredFlash)
+        }.map(\.scanId))
     }
 
     func endNativeCaptureAdmission(scanID: UUID) {

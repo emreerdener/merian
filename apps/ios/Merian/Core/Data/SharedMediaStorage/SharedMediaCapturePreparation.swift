@@ -32,7 +32,7 @@ enum SharedMediaCapturePreparation {
             let next = SharedMediaCaptureDraftJournal(format: old.format, profile: old.profile,
                 rootBindingSHA256: old.rootBindingSHA256, scanID: old.scanID, generation: old.generation,
                 revision: try SharedMediaStoragePolicy.add(old.revision, 1), phase: .preparing,
-                sources: old.sources, items: old.items, frozenObservation: nil, frozenContext: nil, preparation: attempt, abortedPreparations: old.abortedPreparations)
+                sources: old.sources, items: old.items, frozenObservation: nil, frozenContext: nil, preparation: attempt, abortedPreparations: old.abortedPreparations, identifyIntent: old.identifyIntent)
             saved = try await SharedMediaCaptureDraftJournalStore.saveEditing(next, replacing: saved,
                 container: container, authority: authority, files: files, availableBytes: availableBytes)
         }

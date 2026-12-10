@@ -28,11 +28,16 @@ enum SharedMediaCaptureExecutionLifetime {
             try await requireReady(owner, scope: scope)
             guard candidate.dispatch == nil, canUseNetwork() else { throw SharedMediaStorageFailure.closed }
             try await restoreFunding(candidate, owner: owner, scope: scope)
+            try scope.validate()
+            guard canUseNetwork() else { throw SharedMediaStorageFailure.closed }
             _ = try await owner.stageAppCaptureSubmission(scanID: candidate.scanID,
-                generation: candidate.generation, transport: network.captureStageTransport())
+                generation: candidate.generation, transport: network.captureStageTransport {
+                    try scope.validate()
+                    guard canUseNetwork() else { throw SharedMediaStorageFailure.closed }
+                })
             try scope.validate()
             guard canUseNetwork() else { throw SharedMediaStorageFailure.unavailable }
-            _ = try await owner.executeAppCapture(candidate, network: network, account: scope)
+            _ = try await owner.executeAppCapture(candidate, network: network, account: scope, canUseNetwork: canUseNetwork)
             try scope.validate(); didComplete()
         }, postpone: { candidate, due, scope in
             try await requireReady(owner, scope: scope)
@@ -42,7 +47,7 @@ enum SharedMediaCaptureExecutionLifetime {
             guard candidate.dispatch != nil, canUseNetwork() else { throw SharedMediaStorageFailure.closed }
             try await restoreFunding(candidate, owner: owner, scope: scope)
             // No upload, preparation, funding admission or new dispatch here.
-            _ = try await owner.executeAppCapture(candidate, network: network, account: scope)
+            _ = try await owner.executeAppCapture(candidate, network: network, account: scope, canUseNetwork: canUseNetwork)
             try scope.validate(); didComplete()
         }, prepareFunding: { candidate, scope in
             try await requireReady(owner, scope: scope)

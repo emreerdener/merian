@@ -15,6 +15,29 @@ connectivity, funding and the durable claim before contacting a provider.
 Retiring a lifetime cancels its wake; a late completion cannot clear a
 successor.
 
+For a new initial observation, Identify records the reviewed originals, crops,
+Field notes, effective Field Trip goal and funding before rendering. Once this
+local save commits, a later foreground launch can finish the same request for
+the same account with current required consent. It can enqueue offline.
+Rejoining the app leaves the camera available. An ordinary saved observation
+continues to open from Saved observations. The previous identification and
+History behavior use their existing reanalysis workflow.
+
+An interruption during derivative creation can leave a partial file. The owner
+may retire that exact attempt before the parent is reserved and prepare again
+from the retained originals. A reserved parent resumes from its existing
+outputs. Acceptance saves the queue and receipt together. Explicit whole-draft
+discard disarms an unreserved request before reclaiming any original. Requests
+already accepted use the existing queue controls.
+
+The outstanding Identify uses version 2 of the existing opaque V74 journal body.
+Historical version 1 drafts do not confer automatic submission authority.
+Acceptance and confirmed pre-parent cancellation write version 1 again. An older
+binary opening a store with an outstanding version 2 request refuses Capture
+admission. Before a same-store downgrade, complete the pending requests or use
+the current app's explicit discard operation. Preserve the original store when
+an interruption prevents either action.
+
 Local `capture-handoff` diagnostics record fixed stage/event names, monotonic
 elapsed milliseconds and allowlisted failure categories. They contain no media,
 paths, account/session state, request identifiers or server response bodies.
