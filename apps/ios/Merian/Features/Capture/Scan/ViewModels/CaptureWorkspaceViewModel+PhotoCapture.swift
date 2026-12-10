@@ -42,7 +42,7 @@ extension CaptureWorkspaceViewModel {
             var succeeded = false
             defer {
                 self.finishStillCaptureUI(for: generation)
-                self.completeDraftOperation(draftOperation, succeeded: succeeded)
+                self.completeDraftOperation(draftOperation, succeeded: succeeded, opensMediaReview: false)
             }
 
             do {

@@ -293,7 +293,7 @@ extension CaptureWorkspaceViewModel {
         isCapturing = true
         Task { @MainActor in
             var succeeded = false
-            defer { isCapturing = false; completeDraftOperation(operation, succeeded: succeeded) }
+            defer { isCapturing = false; completeDraftOperation(operation, succeeded: succeeded, opensMediaReview: false) }
             let camera = dependencies.scan.camera.captureImage
             let prepare = dependencies.scan.media.prepareStill
             let center = composingZoneVerticalCenter

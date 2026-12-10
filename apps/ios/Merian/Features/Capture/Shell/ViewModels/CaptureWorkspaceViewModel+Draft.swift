@@ -110,7 +110,8 @@ extension CaptureWorkspaceViewModel {
         )
     }
 
-    func completeDraftOperation(_ operation: CaptureDraftSession.Operation, succeeded: Bool, preservingRestoredContext: Bool = false) {
+    func completeDraftOperation(_ operation: CaptureDraftSession.Operation, succeeded: Bool,
+                                preservingRestoredContext: Bool = false, opensMediaReview: Bool = true) {
         guard draftSession.finish(operation, succeeded: succeeded) else { return }
         if succeeded {
             isReviewActive = true
@@ -119,7 +120,7 @@ extension CaptureWorkspaceViewModel {
                 revokeAutomaticSubmission()
                 return
             }
-            if !beginAutomaticStagedSubmissionIfEligible(), !preservingRestoredContext {
+            if !beginAutomaticStagedSubmissionIfEligible(), !preservingRestoredContext, opensMediaReview {
                 if let latest = stagedCapture.orderedNodes.last(where: {
                     if case .description = $0 { return false }
                     return true

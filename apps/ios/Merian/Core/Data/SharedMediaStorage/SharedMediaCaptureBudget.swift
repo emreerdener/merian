@@ -7,16 +7,19 @@ import SwiftData
 enum SharedMediaCaptureBudget {
     static func evaluate(_ container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
                          files: SharedMediaCaptureArtifactFiles, cleanupTarget: UUID? = nil,
-                         verifyAdmissionGraph: Bool = false) async throws -> SharedMediaStoragePolicy.Totals {
+                         verifyAdmissionGraph: Bool = false,
+                         readCheckpoint: (() throws -> SharedMediaNativeAppEligibility.Header)? = nil) async throws
+        -> SharedMediaStoragePolicy.Totals {
         let header = try authority.header(container)
+        let read = readCheckpoint ?? { try authority.header(container) }
         func check() throws {
-            guard try authority.header(container) == header else { throw SharedMediaStorageFailure.stale }
+            guard try read() == header else { throw SharedMediaStorageFailure.stale }
         }
-        return try await SharedMediaCaptureArtifactInspection.withVerifiedOrdinary(container: container, profile: authority.profile,
+        let result = try await SharedMediaCaptureArtifactInspection.withVerifiedOrdinary(container: container, profile: authority.profile,
             files: files, cleanupTarget: cleanupTarget, checkpoint: check) { ordinary in
             if verifyAdmissionGraph {
                 try await SharedMediaNativeScopedAudit.verifyCaptureAdmission(container: container, profile: authority.profile,
-                    header: { try authority.header(container) }, ordinary: ordinary)
+                    header: { try authority.header(container) }, readCheckpoint: readCheckpoint, ordinary: ordinary)
             }
             let context = ModelContext(container); context.autosaveEnabled = false
             let inventory = try inventory(context, profile: authority.profile)
@@ -60,6 +63,10 @@ enum SharedMediaCaptureBudget {
             for (id, bytes) in packages { try totals.includePhotoPackage(id: id, bytes: bytes) }
             return totals
         }
+        if readCheckpoint != nil, try authority.header(container) != header {
+            throw SharedMediaStorageFailure.stale
+        }
+        return result
     }
 
     nonisolated static func unboundPackageBytes(_ request: SharedMediaCaptureArtifactRequest) throws -> Int64 {

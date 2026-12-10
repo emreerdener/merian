@@ -298,6 +298,7 @@ final class SharedMediaNativeStorageRepository {
             #endif
             return try await SharedMediaNativeAppCaptureOperations.withValidatedFiles(
                 container: self.container, capture: capture, authority: authority,
+                auditRead: { try self.readAppAuditHeader(grant) },
                 availableBytes: { try self.files.availableBytes() }, qualifyRoot: {
                     _ = try authority.header(self.container)
                     _ = try await self.inspectCaptureFiles(capture, grant: grant, qualify: true)
@@ -338,11 +339,7 @@ final class SharedMediaNativeStorageRepository {
                 try grant.validate()
                 try self.requireAppIdentity(profile: grant.profile, epoch: grant.writerEpoch, insideCaptureBorrow: true)
                 return try self.appHeader()
-            }, readCheckpoint: {
-                try grant.validate()
-                try self.requireAppIdentity(profile: grant.profile, epoch: grant.writerEpoch, databaseReadOnly: true)
-                return try self.appHeader()
-            }, betweenPages: {
+            }, readCheckpoint: { try self.readAppAuditHeader(grant) }, betweenPages: {
                 #if DEBUG
                 await self.debug?.scopedPagePause?()
                 #endif
@@ -365,15 +362,17 @@ final class SharedMediaNativeStorageRepository {
         try measuredInspection(.profileMatch) { try files.bootstrapProfile().requireMatch(profile, generation: generation, authority: files.identity, sources: sources) }
     }
     private func appHeader() throws -> SharedMediaNativeAppEligibility.Header { try measuredInspection(.databaseHeader) { try SharedMediaNativeRepositoryFacts.app(container, scope: scopedIdentity) } }
+    private func readAppAuditHeader(_ grant: SharedMediaNativeAppDispatchGrant) throws -> SharedMediaNativeAppEligibility.Header {
+        try grant.validate()
+        try requireAppIdentity(profile: grant.profile, epoch: grant.writerEpoch, databaseReadOnly: true)
+        return try appHeader()
+    }
+
     func inspectApp(grant: SharedMediaNativeAppDispatchGrant) async throws -> SharedMediaNativeScopedSnapshot {
         try await SharedMediaNativeScopedAudit.runAppAcceptedOrdinary(container: container,
             profile: { try self.files.bootstrapProfile() },
             header: { try self.requireApp(grant); return try self.appHeader() },
-            readCheckpoint: {
-                try grant.validate()
-                try self.requireAppIdentity(profile: grant.profile, epoch: grant.writerEpoch, databaseReadOnly: true)
-                return try self.appHeader()
-            }, betweenPages: {
+            readCheckpoint: { try self.readAppAuditHeader(grant) }, betweenPages: {
                 #if DEBUG
                 await self.debug?.scopedPagePause?()
                 #endif
@@ -480,7 +479,7 @@ final class SharedMediaNativeStorageRepository {
     func appPhotoAllocation(grant: SharedMediaNativeAppDispatchGrant, lock: SharedMediaNativeReceivingLockGrant) async throws -> NativeAppPhotoAllocationOperations {
         let authority = SharedMediaNativeAppOperationAuthority(container: container, profile: grant.profile, writerEpoch: grant.writerEpoch) { try lock.validate(); try self.requireApp(grant); return try self.appHeader() }
         let seal: (SharedMediaPhotoRetirementInspection, SharedMediaNativePairCompletion?) throws -> Void = { try self.photos.requireCurrentSharedInspection($0); if let proof = $1 { try self.photos.requireCurrentPairCompletion(proof, binding: self.nativeBinding) } }
-        return try await .audited(container: container, authority: authority, io: originalIO, sealTransfer: seal, availableBytes: { try grant.limitingAllocationAvailableBytes(self.files.availableBytes()) }, boundary: grant.metadataBoundary, readCheckpoint: { try lock.validate(); try grant.validate(); try self.requireAppIdentity(profile: grant.profile, epoch: grant.writerEpoch, databaseReadOnly: true); return try self.appHeader() }, configureAudit: grant.configureInspection)
+        return try await .audited(container: container, authority: authority, io: originalIO, sealTransfer: seal, availableBytes: { try grant.limitingAllocationAvailableBytes(self.files.availableBytes()) }, boundary: grant.metadataBoundary, readCheckpoint: { try lock.validate(); return try self.readAppAuditHeader(grant) }, configureAudit: grant.configureInspection)
     }
     func appRecoveryPresentation(grant: SharedMediaNativeAppDispatchGrant, lock: SharedMediaNativeReceivingLockGrant) -> SharedMediaNativeAppRecoveryPresentationOperations {
         let authority = SharedMediaNativeAppOperationAuthority(container: container, profile: grant.profile, writerEpoch: grant.writerEpoch) { try lock.validate(); try self.requireApp(grant); return try self.appHeader() }

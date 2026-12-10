@@ -11,9 +11,11 @@ extension CaptureWorkspaceViewModel {
     }
 
     var hasUnpresentedInitialMedia: Bool {
-        let hasMedia = initialDraftSession?.sources.isEmpty == false || !initialDraftPendingSources.isEmpty
-            || !initialDraftTemporaryFiles.isEmpty || !initialDraftVideoAttempts.isEmpty
-        return hasMedia && initialDraftSession?.frozenPlan == nil && stagedCapture.physicalItemCount == 0
+        guard initialDraftSession?.frozenPlan == nil else { return false }
+        let visible = Set(stagedCapture.images.map { $0.original.id } + stagedCapture.audios.map(\.id) + stagedCapture.videos.map(\.id))
+        let expected = Set((initialDraftSession?.sources.map(\.itemID) ?? []) + initialDraftPendingSources.map(\.itemID)
+            + Array(initialDraftTemporaryFiles.keys) + Array(initialDraftVideoAttempts.keys))
+        return !expected.isSubset(of: visible)
     }
 
     /// Emit only from a failed operation, never from retained-source presence.
@@ -77,7 +79,7 @@ extension CaptureWorkspaceViewModel {
         guard let session = initialDraftSession, session.frozenPlan == nil, !session.needsPreparationAbort else { return false }
         let retryItems = Set(initialDraftPendingSources.map(\.itemID)).union(initialDraftVideoAttempts.keys)
         guard session.sources.allSatisfy({ $0.ready || retryItems.contains($0.itemID) }) else { return false }
-        return !retryItems.isEmpty || (!session.sources.isEmpty && stagedCapture.physicalItemCount == 0)
+        return !retryItems.isEmpty || hasUnpresentedInitialMedia
     }
 
     func recoverInitialDraftSources(_ session: CaptureInitialDraftSession, generation: UUID) async throws {

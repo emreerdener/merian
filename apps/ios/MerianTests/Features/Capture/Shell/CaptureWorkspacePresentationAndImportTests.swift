@@ -107,6 +107,36 @@ extension CaptureWorkspaceViewModelRefinementTests {
         XCTAssertFalse(viewModel.shouldPresentActiveScanToolbar)
     }
 
+    func testSecondInterruptedPhotoCanRetryWithFirstPhotoStillStaged() throws {
+        let model = CaptureWorkspaceViewModel(diContainer: .preview, preparedImageLoader: { _ in nil }, prewarmHeadersOnInit: false)
+        model.initialDraftSession = .init(identity: .init(ownerID: UUID(), scanID: UUID(), generation: UUID()),
+            requireCurrent: {}, resolveOwner: { throw SharedMediaStorageFailure.unavailable })
+        model.commitPreparedStagedImages([makePreparedStagedImage()])
+        let first = try XCTUnwrap(model.stagedCapture.images.first)
+        model.initialDraftPendingSources.append(.init(itemID: UUID(), bytes: makePNGData(), role: .sourceImage,
+            contentType: "image/png", context: .init(origin: .camera, cameraVerticalCenter: 0.5), review: nil))
+        XCTAssertTrue(model.hasUnpresentedInitialMedia)
+        XCTAssertEqual(model.initialMediaFailureToast("Couldn’t finish staging").action, .retry)
+        XCTAssertEqual(model.stagedCapture.images.map { $0.original.id }, [first.original.id])
+    }
+
+    func testStillCompletionKeepsCameraOpenUntilStagedThumbnailIsTapped() throws {
+        let model = CaptureWorkspaceViewModel(diContainer: .preview, preparedImageLoader: { _ in nil }, prewarmHeadersOnInit: false)
+        let operation = model.draftSession.begin(autoSubmit: false, compositionIsEmpty: true, isRefining: false)
+        model.commitPreparedStagedImages([makePreparedStagedImage()])
+        let photo = try XCTUnwrap(model.stagedCapture.images.first)
+
+        model.completeDraftOperation(operation, succeeded: true, opensMediaReview: false)
+
+        XCTAssertTrue(model.shouldPresentActiveScanToolbar)
+        XCTAssertFalse(model.draftSession.hasUnresolvedWork)
+        XCTAssertNil(model.mediaReviewPresentationID)
+        XCTAssertFalse(model.shouldSuppressCaptureChromeForCrop)
+        XCTAssertTrue(model.presentMediaReview(nodeID: "img_\(photo.original.id)"))
+        XCTAssertEqual(model.imageToCrop?.id, photo.original.id)
+        XCTAssertTrue(model.shouldSuppressCaptureChromeForCrop)
+    }
+
     func testUnvisitedImportedPhotoGetsSquareArtifactsAndUncroppedEditorSource() async throws {
         let source = UIGraphicsImageRenderer(size: CGSize(width: 180, height: 80)).pngData { context in
             UIColor.green.setFill()

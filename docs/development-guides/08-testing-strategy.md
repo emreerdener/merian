@@ -1267,8 +1267,8 @@ location; CI retains its disposable runner-local paths.
 # Compile shared test targets using the reusable simulator cache.
 make ios-local-build ARGS='simulator -- build-for-testing -configuration Debug -destination "generic/platform=iOS Simulator"'
 
-# Run tests against those build products; substitute an available simulator UDID.
-make ios-local-build ARGS='simulator -- test-without-building -configuration Debug -destination "platform=iOS Simulator,id=SIMULATOR_UDID" -only-testing:merianTests'
+# Run tests against those build products on a disposable simulator.
+make ios-local-test ARGS='test-without-building -configuration Debug -destination "platform=iOS Simulator,id=SIMULATOR_UDID" -only-testing:merianTests'
 
 # Compile for a device without signing or distribution.
 make ios-local-build ARGS='device -- build -configuration Release -destination "generic/platform=iOS"'
@@ -1278,6 +1278,23 @@ make ios-build-storage
 make ios-clean-build-cache
 make ios-clean-build-cache ARGS=--apply
 ```
+
+Use `make ios-local-test` for routine simulator testing, including `test` when
+compiling and running together. The supplied UDID identifies an installed iOS
+device type and runtime. The runner creates a fresh device with those settings
+and binds Xcode to that device for the run. It disables parallel simulator
+cloning so it can account for every test process in that device. When Xcode
+exits, including a test failure or handled interruption, the runner shuts down
+and deletes the device it created. This removes its SQLite stores and temporary
+fixtures after their processes stop, and retains the `.xcresult` and shared
+build cache. The reference simulator and its drafts stay available for manual
+review.
+
+`make ios-local-build` with an explicit existing destination and Xcode's Test
+action still run on the selected simulator. Use an existing test-only device
+when a test or qualification needs state across invocations. An uncatchable
+process kill can leave a `Merian Local Test` device in Xcode's simulator list.
+The runner prints its unique name at creation so the device can be identified.
 
 The complete target retains the three explicitly armed simulator controls:
 `SharedMediaStageProbeTransportTests/testInvocationHandshake`,

@@ -67,6 +67,10 @@ extension CaptureWorkspaceViewModel {
     /// Imported originals already have their default square recipe.
     func canPreservePhotoReviewArtifacts(imageID: UUID) -> Bool {
         guard let image = stagedCapture.images.first(where: { $0.original.id == imageID }) else { return false }
+        if let session = initialDraftSession, case let .nativeOriginal(recipe) = image.reviewBasis,
+           let source = session.sources.first(where: { $0.itemID == imageID && $0.ready }) {
+            return session.journal?.value.items.contains(.photo(id: imageID, source: source.input.id, recipe: recipe)) == true
+        }
         if let session = nativePhotoDraftSession, let reference = image.photoOriginalReference {
             return session.items.contains { !$0.removed && $0.reference == reference && $0.recipe != nil }
         }

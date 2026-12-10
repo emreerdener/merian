@@ -38,11 +38,10 @@ struct CaptureStagingToolbarMediaRow: View {
                         }
                     }
                     .frame(width: CaptureStagingToolbarMetrics.nodeSize, height: CaptureStagingToolbarMetrics.nodeSize)
-                    .modifier(CaptureStagingNodeSurface(isEmpty: true))
+                    .modifier(CaptureStagingNodeSurface(isEmpty: true, isSelected: isAddingMedia))
                     .accessibilityHidden(true)
                 }
                 .buttonStyle(PlainButtonStyle())
-                .overlay { if isAddingMedia { Circle().stroke(.tint, lineWidth: 2) } }
                 .accessibilityAddTraits(isAddingMedia ? .isSelected : [])
                 .accessibilityIdentifier("StagedMediaPlaceholder_\(slot)")
                 .disabled(isCheckingPhotoImportAdmission)

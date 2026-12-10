@@ -114,11 +114,10 @@ extension CaptureWorkspaceViewModel {
         initialDraftProducerResources = nil
     }
 
-    func refreshInitialDraftPresentation(_ session: CaptureInitialDraftSession, generation: UUID,
-                                         savedStill: CaptureInitialDraftPresentation.SavedStill? = nil) async throws {
+    func refreshInitialDraftPresentation(_ session: CaptureInitialDraftSession, generation: UUID) async throws {
         try requireInitialDraft(session, generation: generation)
         try await releaseInitialDraftPresentation()
-        let retained = try await diContainer.nativeMediaLifecycle.captureDraftPresentation(session: session, savedStill: savedStill)
+        let retained = try await diContainer.nativeMediaLifecycle.captureDraftPresentation(session: session)
         // Keep the cleanup handle before any subsequent validation can fail.
         initialDraftPresentation = retained
         try requireInitialDraft(session, generation: generation)
@@ -138,6 +137,7 @@ extension CaptureWorkspaceViewModel {
         guard journal.value.phase == .editing else { return }
         let media = journal.value.items.filter { if case .description = $0 { return false }; return true }
         let notes = stagedCapture.observationContexts.map { SharedMediaCaptureDraftJournal.Item.description(id: $0.id, text: $0.context.freeText) }
+        guard journal.value.items.filter({ if case .description = $0 { return true }; return false }) != notes else { return }
         try await session.updateReview(items: media + notes)
     }
 

@@ -4,13 +4,15 @@ import Foundation
 extension CaptureWorkspaceViewModel {
     func captureInitialCameraPhoto(emitHaptic: Bool) {
         guard let account = dependencies.submission.admission.accountID(),
-              initialDraftMutationTask == nil, let operation = beginDraftOperation() else { return }
+              initialDraftMutationTask == nil, !hasUnpresentedInitialMedia,
+              let operation = beginDraftOperation() else { return }
         let generation = scanOperationState.beginStillCapture(), itemID = UUID()
         let draftGeneration = draftSession.generation
         let center = Double(composingZoneVerticalCenter)
         let isPro = dependencies.scan.canStartProScan()
         let recipe = SharedMediaNativePreparationRecipe(format: .cameraStill, isPro: isPro,
             cropDisplaySize: nil, quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0, cameraVerticalCenter: center)
+        let started = ProcessInfo.processInfo.systemUptime
         isCapturing = true
         let task = Task { @MainActor [self] in
             var succeeded = false
@@ -18,10 +20,12 @@ extension CaptureWorkspaceViewModel {
             defer {
                 initialDraftMutationTask = nil
                 finishStillCaptureUI(for: generation)
-                completeDraftOperation(operation, succeeded: succeeded)
+                completeDraftOperation(operation, succeeded: succeeded, opensMediaReview: false)
+                SharedMediaOpeningDiagnostics.initialStillFinished(started: started, staged: succeeded,
+                    nextShotAvailable: succeeded && hasAvailableStagedCaptureSlot && !areCaptureActionsBlocked)
             }
             do {
-                let (session, savedStill) = try await diContainer.nativeMediaLifecycle.runCaptureDraftWork(ownerID: account) { [self] in
+                let (session, saved, prepared, bytes, location) = try await diContainer.nativeMediaLifecycle.runCaptureDraftWork(ownerID: account) { [self] in
                     stage = .photoDraftLoad
                     let session = try await SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoDraftLoad) {
                         try await resolveInitialDraft()
@@ -43,13 +47,12 @@ extension CaptureWorkspaceViewModel {
                     let capturedAt = Date()
                     let distance = diContainer.cameraManager.subjectDistanceInMeters
                     let zoom = Double(diContainer.cameraManager.zoomFactor)
-                    async let requestedLocation = SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoLocation) {
-                        await dependencies.scan.context.requestCurrentLocation()
-                    }
+                    // The authorized viewfinder snapshot belongs to this shutter.
+                    // Waiting for a fresh GPS fix can alone exceed the shot budget.
+                    let location = dependencies.scan.context.lastKnownLocation()
                     let bytes = try await SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoShutter) {
                         try await dependencies.scan.camera.captureImage()
                     }
-                    let location = await requestedLocation ?? dependencies.scan.context.lastKnownLocation()
                     let context = EnvironmentContext(location: location, captureDate: capturedAt)
                     let facts = SharedMediaCaptureSourceFacts(addedAt: capturedAt, context: context,
                         distance: distance, zoom: zoom)
@@ -58,8 +61,9 @@ extension CaptureWorkspaceViewModel {
                         contentType: contentType, context: .init(origin: .camera, cameraVerticalCenter: center, facts: facts),
                         review: .photo(recipe))
                     initialDraftPendingSources.append(input)
-                    // Prepare disposable pixels while the storage owner commits the original.
-                    async let preview = CaptureInitialPhotoPresentation().prepareStill(bytes, recipe: recipe)
+                    async let preview = SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoPreview) {
+                        try await CaptureInitialPhotoPresentation().prepareStill(bytes, recipe: recipe)
+                    }
                     stage = .photoOriginalRetention
                     try requireCurrentStillCapture(generation)
                     try requireInitialDraft(session, generation: draftGeneration)
@@ -69,25 +73,31 @@ extension CaptureWorkspaceViewModel {
                     guard let saved = saved.first else { throw SharedMediaStorageFailure.conflict }
                     initialDraftPendingSources.removeAll { $0.itemID == itemID && $0.role == .sourceImage }
                     try requireCurrentStillCapture(generation)
-                    // Library saving borrows the same captured bytes; it grants
-                    // neither original custody nor submission acknowledgement.
-                    await SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoCameraRoll) {
-                        await dependencies.scan.library.saveImage(bytes, location)
-                    }
                     stage = .photoDraftNotes
                     try await SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoNotes) {
                         try await persistInitialDraftNotes(session)
                     }
-                    stage = .photoReview
-                    return try await (session, CaptureInitialDraftPresentation.SavedStill(input: saved, prepared: preview))
+                    stage = .photoTray
+                    return try await (session, saved, preview, bytes, location)
                 }
-                stage = .photoReview
+                stage = .photoTray
                 try requireCurrentStillCapture(generation)
-                try await SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoReview) {
-                    try await refreshInitialDraftPresentation(session, generation: draftGeneration, savedStill: savedStill)
-                }
+                try requireInitialDraft(session, generation: draftGeneration)
+                guard let receipt = session.journal else { throw SharedMediaStorageFailure.conflict }
+                let staged = try CaptureInitialDraftPresentation.cameraStill(itemID: itemID, input: saved,
+                    prepared: prepared, receipt: receipt)
+                stagedCapture.images.append(staged)
+                stagedCapture.retainedItemOrder = receipt.value.items.map(\.id)
                 succeeded = true
                 SharedMediaOpeningDiagnostics.captureCheckpointPassed(.initialPhotoStage)
+                // Camera Roll export borrows an already-retained original.
+                // Photos permission, processing and writes cannot hold the shutter.
+                Task { @MainActor [weak self] in
+                    guard let self, (try? requireInitialDraft(session, generation: draftGeneration)) != nil else { return }
+                    await SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoCameraRoll) {
+                        await self.dependencies.scan.library.saveImage(bytes, location)
+                    }
+                }
             } catch {
                 SharedMediaOpeningDiagnostics.failure(error, at: stage)
                 SharedMediaOpeningDiagnostics.failure(error, at: .initialPhotoStage)

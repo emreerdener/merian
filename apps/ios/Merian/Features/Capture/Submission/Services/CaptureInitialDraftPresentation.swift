@@ -6,10 +6,6 @@ import UIKit
 @MainActor
 struct CaptureInitialDraftPresentation {
     enum Mode: Equatable { case editing, frozenReadOnly }
-    struct SavedStill: Sendable {
-        let input: SharedMediaCaptureDraftSourceInput
-        let prepared: CaptureInitialPhotoPresentation.PreparedStill
-    }
     let capture: StagedCapture
     let resources: CaptureDraftPresentationResources
     var ownedPaths: Set<String> { resources.paths }
@@ -19,7 +15,6 @@ struct CaptureInitialDraftPresentation {
     static func make(journal: SharedMediaCaptureDraftJournal,
                      mode: Mode = .editing,
                      resources: CaptureDraftPresentationResources? = nil,
-                     savedStill: SavedStill? = nil,
                      prepareVideo: @escaping @Sendable (CaptureScanVideoPreparationRequest) async throws -> PreparedCaptureScanVideo = {
                          var dependencies = CaptureScanVideoMediaPreparer.Dependencies.live
                          dependencies.audio = { _ in nil }
@@ -52,30 +47,8 @@ struct CaptureInitialDraftPresentation {
                 switch item {
                 case let .photo(id, sourceID, recipe):
                     let input = try source(sourceID)
-                    let preview: CaptureInitialPhotoPresentation.Preview
-                    if mode == .editing, let savedStill, savedStill.input == input,
-                       savedStill.prepared.sourceSHA256 == input.sha256, savedStill.prepared.recipe == recipe {
-                        preview = savedStill.prepared.preview
-                    } else {
-                        let bytes = try await read(input)
-                        preview = try await CaptureInitialPhotoPresentation().make(bytes, recipe: recipe)
-                    }
-                    var original = IdentifiableImage(image: UIImage(cgImage: preview.original.image),
-                        environmentContext: input.context.facts?.environmentContext,
-                        isFromGallery: input.context.origin == .imported,
-                        initialCameraVerticalCenter: recipe.cameraVerticalCenter.map { CGFloat($0) },
-                        lastCropQuarterTurns: recipe.quarterTurns, lastCropScale: CGFloat(recipe.scale),
-                        lastCropOffset: .init(width: recipe.offsetX, height: recipe.offsetY),
-                        lastCropDisplaySize: recipe.cropDisplaySize.map { CGFloat($0) },
-                        manualSourceSelection: recipe.sourceSelection, id: id)
-                    // The original preview remains upright and uncropped; its
-                    // normalized selection maps to the verified original later.
-                    original.allowsReframing = mode == .editing
-                    capture.images.append(.init(compressedData: preview.output.inference,
-                        displayData: preview.output.display, uiImage: UIImage(cgImage: preview.thumbnail.image),
-                        original: original, focusRegion: preview.output.manualFocus,
-                        addedAt: input.context.facts?.addedAt ?? .distantPast,
-                        reviewBasis: .nativeOriginal(recipe)))
+                    let preview = try await CaptureInitialPhotoPresentation().make(read(input), recipe: recipe)
+                    capture.images.append(photo(id: id, input: input, recipe: recipe, preview: preview, mode: mode))
                 case let .audio(id, sourceID):
                     let input = try source(sourceID), bytes = try await read(input)
                     guard let path = await FileIOActor.shared.stageHistoryAudio(bytes) else { throw SharedMediaStorageFailure.unavailable }
@@ -124,13 +97,47 @@ struct CaptureInitialDraftPresentation {
             throw error
         }
     }
+
+    /// Only the exact ready journal can promote these disposable pixels into
+    /// the tray. Adding one still leaves all earlier previews and leases intact.
+    static func cameraStill(itemID: UUID, input: SharedMediaCaptureDraftSourceInput,
+                            prepared: CaptureInitialPhotoPresentation.PreparedStill,
+                            receipt: SharedMediaCaptureDraftJournalReceipt.Snapshot) throws -> StagedImage {
+        let journal = receipt.value
+        guard journal.phase == .editing, journal.frozenObservation == nil,
+              input.context.origin == .camera, prepared.recipe.format == .cameraStill,
+              prepared.sourceSHA256 == input.sha256,
+              journal.sources.contains(.init(itemID: itemID, input: input, state: .ready)),
+              journal.items.contains(.photo(id: itemID, source: input.id, recipe: prepared.recipe)) else {
+            throw SharedMediaStorageFailure.conflict
+        }
+        return photo(id: itemID, input: input, recipe: prepared.recipe, preview: prepared.preview, mode: .editing)
+    }
+
+    private static func photo(id: UUID, input: SharedMediaCaptureDraftSourceInput,
+                              recipe: SharedMediaNativePreparationRecipe,
+                              preview: CaptureInitialPhotoPresentation.Preview, mode: Mode) -> StagedImage {
+        var original = IdentifiableImage(image: UIImage(cgImage: preview.original.image),
+            environmentContext: input.context.facts?.environmentContext,
+            isFromGallery: input.context.origin == .imported,
+            initialCameraVerticalCenter: recipe.cameraVerticalCenter.map { CGFloat($0) },
+            lastCropQuarterTurns: recipe.quarterTurns, lastCropScale: CGFloat(recipe.scale),
+            lastCropOffset: .init(width: recipe.offsetX, height: recipe.offsetY),
+            lastCropDisplaySize: recipe.cropDisplaySize.map { CGFloat($0) },
+            manualSourceSelection: recipe.sourceSelection, id: id)
+        original.allowsReframing = mode == .editing
+        return .init(compressedData: preview.output?.inference ?? Data(),
+            displayData: preview.output?.display ?? Data(), uiImage: UIImage(cgImage: preview.thumbnail.image),
+            original: original, focusRegion: preview.output?.manualFocus,
+            addedAt: input.context.facts?.addedAt ?? .distantPast, reviewBasis: .nativeOriginal(recipe))
+    }
 }
 
 actor CaptureInitialPhotoPresentation {
     struct Preview: Sendable {
         let original: SendableCGImage
         let thumbnail: SendableCGImage
-        let output: OriginalPhotoRenderer.Output
+        let output: OriginalPhotoRenderer.Output?
     }
 
     struct PreparedStill: Sendable {
@@ -139,8 +146,17 @@ actor CaptureInitialPhotoPresentation {
         fileprivate let preview: Preview
     }
 
-    func prepareStill(_ bytes: Data, recipe: SharedMediaNativePreparationRecipe) async throws -> PreparedStill {
-        let preview = try await make(bytes, recipe: recipe)
+    func prepareStill(_ bytes: Data, recipe: SharedMediaNativePreparationRecipe) throws -> PreparedStill {
+        try Task.checkCancellation()
+        guard recipe.format == .cameraStill, let center = recipe.cameraVerticalCenter,
+              !bytes.isEmpty, bytes.count <= PhotoPreparationPolicy.original,
+              let original = ImageDownsampler.downsample(data: bytes, maxSize: 2048),
+              let thumbnailSource = ImageDownsampler.downsample(data: bytes, maxSize: 512),
+              let thumbnail = ImageCropProcessor.squareCrop(thumbnailSource, verticalCenterFraction: center) else {
+            throw SharedMediaStorageFailure.invalid
+        }
+        try Task.checkCancellation()
+        let preview = Preview(original: .init(image: original), thumbnail: .init(image: thumbnail), output: nil)
         return .init(sourceSHA256: SharedMediaAcquisitionEncoding.digest(bytes), recipe: recipe, preview: preview)
     }
 

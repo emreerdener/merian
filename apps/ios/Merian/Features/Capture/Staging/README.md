@@ -200,12 +200,12 @@ button. Whole media nodes wrap above that action when needed. Shell owns the
 leading goal/persona-to-trash transition and generation-bound discard.
 
 Nodes use 53 pt touch targets with 9 pt spacing. Populated nodes use opaque
-primary system backgrounds and solid borders; empty nodes use transparent
-backgrounds and dashed borders. Native glass respects Expedition, thermal, and
-accessibility reductions. Field notes preserves the same toolbar above the
-keyboard. Identify/Reanalyze submits the whole staged observation; individual
-review is optional. Removing the final media item also clears supplementary
-notes. The
+primary system backgrounds and solid borders. Empty nodes use transparent
+backgrounds, with a dashed border when unselected and a single solid blue border
+when selected. Native glass respects Expedition, thermal, and accessibility
+reductions. Field notes preserves the same toolbar above the keyboard.
+Identify/Reanalyze submits the whole staged observation; individual review is
+optional. Removing the final media item also clears supplementary notes. The
 [staged-review contract](../../../../../../docs/features-and-hardware/29-staged-capture-review.md#tray-and-protected-discard)
 owns current geometry, icon states, tooltips, and discard behavior.
 

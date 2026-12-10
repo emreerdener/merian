@@ -130,6 +130,10 @@ production submission or public release.
 
 ## Planned work
 
+- [Merian recovery audit and implementation plan](./rfcs/merian-recovery-audit-and-plan-2026-12-09.md)
+  records the local storage, build, and test findings and proposes a phased
+  recovery and whole-app review that preserves the existing UI and UX.
+
 - [Unresolved analysis: recovery and replacement](./rfcs/unresolved-analysis-recovery-and-replacement-2026-10-18.md)
   records approved planning: bounded recovery UX belongs to current native
   integration acceptance; explicit replacement remains a separate gated

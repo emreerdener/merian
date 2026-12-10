@@ -204,6 +204,114 @@ class LocalBuildTests(unittest.TestCase):
         self.assertEqual(kill.call_count, 2)
 
 
+class DisposableSimulatorTests(unittest.TestCase):
+    reference = '10000000-0000-4000-8000-000000000001'
+    disposable = '10000000-0000-4000-8000-000000000002'
+    runtime = 'com.apple.CoreSimulator.SimRuntime.iOS-27-0'
+    model = 'com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro'
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        self.workspace = build.Workspace(root)
+        self.draft = root / 'existing-draft.sqlite'
+        self.draft.write_text('saved draft')
+        self.device_data = root / self.disposable
+        self.devices = {self.reference: self.device(self.reference, 'Manual simulator', 'Booted')}
+        self.actions = []
+        self.create_error = None
+
+    def device(self, identifier, name, state):
+        return dict(udid=identifier, name=name, state=state, isAvailable=True, deviceTypeIdentifier=self.model)
+
+    def simctl(self, action, *args):
+        if action == 'list':
+            return json.dumps({'devices': {self.runtime: list(self.devices.values())}})
+        self.actions.append((action, *args))
+        if action == 'create':
+            name, model, runtime = args
+            self.assertEqual((model, runtime), (self.model, self.runtime))
+            self.devices[self.disposable] = self.device(self.disposable, name, 'Shutdown')
+            self.device_data.mkdir()
+            if self.create_error:
+                raise self.create_error
+            return self.disposable
+        self.assertEqual(args, (self.disposable,))
+        if action == 'shutdown':
+            self.devices[self.disposable]['state'] = 'Shutdown'
+        elif action == 'delete':
+            self.assertEqual(self.devices[self.disposable]['state'], 'Shutdown')
+            del self.devices[self.disposable]
+            shutil.rmtree(self.device_data)
+        else:
+            self.fail(f'Unexpected simctl action: {action}')
+
+    def run_test(self, child, args=None):
+        if args is None:
+            args = ['test-without-building', '-destination', f'platform=iOS Simulator,id={self.reference}',
+                    '-only-testing:merianTests/MigrationPlanTests']
+        with patch.object(build, 'ensure_no_xcodebuild'), patch.object(build, 'check_space'), \
+             patch.object(build, 'simctl', side_effect=self.simctl), patch.object(build, 'run_child', side_effect=child):
+            return self.workspace.run('simulator', False, args, disposable=True)
+
+    def child(self, command, _):
+        self.assertNotIn(self.reference, ' '.join(command))
+        self.assertIn(f'platform=iOS Simulator,id={self.disposable}', command)
+        parallel = command.index('-parallel-testing-enabled')
+        self.assertEqual(command[parallel + 1], 'NO')
+        self.assertIn('-only-testing:merianTests/MigrationPlanTests', command)
+        self.devices[self.disposable]['state'] = 'Booted'
+        for name in ('test.sqlite', 'test.sqlite-wal', 'fixture.tmp'):
+            (self.device_data / name).touch()
+        self.workspace.last_report.mkdir()
+
+    def assert_cleaned(self):
+        self.assertFalse(self.device_data.exists())
+        self.assertEqual(list(self.devices), [self.reference])
+        self.assertEqual(self.devices[self.reference]['state'], 'Booted')
+        self.assertEqual(self.draft.read_text(), 'saved draft')
+
+    def test_success_and_failure_remove_fixtures_but_keep_result_bundle(self):
+        for status in (0, 65):
+            with self.subTest(status=status):
+                def child(*args):
+                    self.child(*args)
+                    return status
+
+                self.assertEqual(self.run_test(child), status)
+                self.assertEqual([action[0] for action in self.actions[-3:]], ['create', 'shutdown', 'delete'])
+                self.assertTrue(self.workspace.last_report.is_dir())
+                self.assert_cleaned()
+
+    def test_cleanup_after_interrupted_test(self):
+        def interrupt(*args):
+            self.child(*args)
+            raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_test(interrupt)
+        self.assert_cleaned()
+
+    def test_cleanup_after_interrupted_create(self):
+        self.create_error = KeyboardInterrupt()
+        child = Mock()
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_test(child)
+        child.assert_not_called()
+        self.assertEqual([action[0] for action in self.actions], ['create', 'delete'])
+        self.assert_cleaned()
+
+    def test_ambiguous_destination_and_parallel_clones_fail_before_create(self):
+        destination = ['-destination', f'platform=iOS Simulator,id={self.reference}']
+        for args in ([], destination * 2, ['-destination=platform=iOS Simulator,id=' + self.reference],
+                     destination + ['-parallel-testing-enabled', 'YES']):
+            with self.subTest(args=args), self.assertRaises(RuntimeError):
+                self.run_test(Mock(), ['test', *args])
+        self.assertEqual(self.actions, [])
+        self.assert_cleaned()
+
+
 class AuditBuildTests(unittest.TestCase):
     def test_environment_uses_stable_model_runtime_and_hardware_not_udid(self):
         workspace = build.Workspace(Path('/tmp'))

@@ -19,11 +19,11 @@ const projectSkills = [
 
 const projectAgents = {
   merian_contract_auditor: {
-    model: "gpt-5.6-terra",
-    effort: "high",
+    model: "gpt-6.2-sol",
+    effort: "xhigh",
   },
-  merian_explorer: { model: "gpt-5.6-terra", effort: "medium" },
-  merian_reviewer: { model: "gpt-5.6", effort: "high" },
+  merian_explorer: { model: "gpt-6.2-sol", effort: "high" },
+  merian_reviewer: { model: "gpt-6.2-astra", effort: "xhigh" },
 } as const;
 
 const suites = new Set([

@@ -1,3 +1,12 @@
+## December 4 — still capture stays in the viewfinder
+
+Still-camera capture stages the retained original and leaves the camera ready
+for another shot when the tray has room. The user taps the staged thumbnail to
+open Review. The one-second shutter-to-next-shot target requires physical iPhone
+measurement. See the
+[staged Capture contract](../features-and-hardware/29-staged-capture-review.md)
+for the current still path.
+
 ## November 26 — capture completion opens review
 
 User clarification: all successful media capture types (photo, audio, video)

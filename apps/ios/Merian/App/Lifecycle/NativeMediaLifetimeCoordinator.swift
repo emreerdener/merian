@@ -40,12 +40,12 @@ final class NativeMediaLifetimeCoordinator {
     }
 
     /// Retains preparation/review files; UI replacement must release the lease first.
-    func captureDraftPresentation(session: CaptureInitialDraftSession, savedStill: CaptureInitialDraftPresentation.SavedStill? = nil) async throws
+    func captureDraftPresentation(session: CaptureInitialDraftSession) async throws
         -> CaptureInitialDraftWorkHost.Retained<CaptureInitialDraftPresentation> {
         let (host, current) = try captureDraftWorkAdmission(ownerID: session.identity.ownerID)
         let resources = CaptureDraftPresentationResources()
         return try await host.runRetained(requireCurrent: current,
-            operation: { try await session.reviewPresentation(resources: resources, savedStill: savedStill) },
+            operation: { try await session.reviewPresentation(resources: resources) },
             cleanup: { await resources.discard() })
     }
 

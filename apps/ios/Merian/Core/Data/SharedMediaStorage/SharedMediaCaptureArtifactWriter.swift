@@ -33,7 +33,9 @@ enum SharedMediaCaptureArtifactWriter {
                              pending: SharedMediaCaptureDraftJournal, ready: SharedMediaCaptureDraftJournal,
                              replacing expected: SharedMediaCaptureDraftJournalReceipt.Snapshot?,
                              container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
-                             files: SharedMediaCaptureArtifactFiles, availableBytes: () throws -> Int64,
+                             files: SharedMediaCaptureArtifactFiles,
+                             readCheckpoint: @escaping () throws -> SharedMediaNativeAppEligibility.Header,
+                             availableBytes: () throws -> Int64,
                              journalBoundary: JournalBoundary, artifactBoundary: Boundary,
                              didSavePending: (SharedMediaCaptureDraftJournalReceipt.Snapshot) -> Void) async throws
         -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
@@ -50,30 +52,38 @@ enum SharedMediaCaptureArtifactWriter {
             throw SharedMediaStorageFailure.conflict
         }
         let header = try authority.header(container)
-        var totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority,
-            files: files, verifyAdmissionGraph: true)
+        var totals = try await SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoBudget) {
+            try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files,
+                verifyAdmissionGraph: true, readCheckpoint: readCheckpoint)
+        }
         let checked = StillWriteBudget(value: totals, header: header, files: files)
         let pendingHeader = try SharedMediaNativeAppMetadataFacts.successor(header)
         let request = try SharedMediaCaptureArtifactRequest(source: input, profile: authority.profile,
             writerEpoch: authority.writerEpoch, rootBindingSHA256: files.rootBindingSHA256,
             inventoryRevision: pendingHeader.inventory.revision, allocationID: UUID(), referenceID: UUID(), leaseID: UUID())
-        try await CaptureArtifactContentValidator().validate(bytes, request: request)
+        try await SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoValidate) {
+            try await CaptureArtifactContentValidator().validate(bytes, request: request)
+        }
         if expected == nil { try SharedMediaCaptureDraftJournalStore.includeNewJournal(scanID: input.scanID, totals: &totals) }
         let liability = try SharedMediaCaptureBudget.unboundPackageBytes(request)
         var reservation = totals
         try reservation.include(.init(packageID: input.scanID, pool: .durable, materialized: 0, reserved: liability))
         try reservation.checkAvailable(availableBytes())
-        let saved = try await SharedMediaCaptureDraftJournalStore.saveEditing(pending, replacing: expected,
-            container: container, authority: authority, files: files, availableBytes: availableBytes,
-            boundary: journalBoundary, checkedBudget: checked)
+        let saved = try await SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoPendingJournal) {
+            try await SharedMediaCaptureDraftJournalStore.saveEditing(pending, replacing: expected,
+                container: container, authority: authority, files: files, availableBytes: availableBytes,
+                boundary: journalBoundary, checkedBudget: checked)
+        }
         didSavePending(saved)
         try Task.checkCancellation()
         guard try authority.header(container) == pendingHeader else { throw SharedMediaStorageFailure.stale }
         try reservation.checkAvailable(availableBytes())
-        try reserve(request, container: container, authority: authority, boundary: artifactBoundary)
-        let reserved = try read(request, container: container, files: files)
-        let original = try await writeReserved(reserved, bytes: bytes, container: container, authority: authority,
-            files: files, boundary: artifactBoundary)
+        let original = try await SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoOriginalWrite) {
+            try reserve(request, container: container, authority: authority, boundary: artifactBoundary)
+            let reserved = try read(request, container: container, files: files)
+            return try await writeReserved(reserved, bytes: bytes, container: container, authority: authority,
+                files: files, boundary: artifactBoundary)
+        }
         var readyHeader = pendingHeader
         for _ in 0..<3 { readyHeader = try SharedMediaNativeAppMetadataFacts.successor(readyHeader) }
         guard original.phase == .ready, original.stage?.inventoryRevision == readyHeader.inventory.revision else {
@@ -82,9 +92,11 @@ enum SharedMediaCaptureArtifactWriter {
         try totals.include(.init(packageID: input.scanID, pool: .durable, materialized: request.byteCount,
             reserved: liability - request.byteCount))
         try Task.checkCancellation()
-        return try await SharedMediaCaptureDraftJournalStore.saveEditing(ready, replacing: saved,
-            container: container, authority: authority, files: files, availableBytes: availableBytes,
-            boundary: journalBoundary, checkedBudget: .init(value: totals, header: readyHeader, files: files))
+        return try await SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoReadyJournal) {
+            try await SharedMediaCaptureDraftJournalStore.saveEditing(ready, replacing: saved,
+                container: container, authority: authority, files: files, availableBytes: availableBytes,
+                boundary: journalBoundary, checkedBudget: .init(value: totals, header: readyHeader, files: files))
+        }
     }
 
     static func materializeSource(_ input: SharedMediaCaptureDraftSourceInput, bytes: Data,

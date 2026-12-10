@@ -1576,9 +1576,11 @@ app-wide ceilings use the same measurement.
 
 ## Tests
 
-Use `make ios-local-build` for local command-line validation so simulator and
-device builds reuse checkout-local caches. Use `make ios-build-storage` to
-inspect disk use and `make ios-clean-build-cache` to preview cleanup. The
+Use `make ios-local-test` for routine simulator tests on a fresh device that is
+removed after each run. Use `make ios-local-build` to compile with
+checkout-local caches or to test on a dedicated simulator whose state you need
+to keep. Use `make ios-build-storage` to inspect disk use and
+`make ios-clean-build-cache` to preview cleanup. The
 [local build storage procedure](../../docs/development-guides/08-testing-strategy.md#local-ios-build-storage)
 defines commands, isolated checks, disk thresholds, and retained test evidence.
 

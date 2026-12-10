@@ -78,11 +78,13 @@ recovery toolbar or empty add-media slots. Once preparation succeeds, the normal
 review toolbar presents the media. Existing staged content and frozen-request
 controls keep their established behavior. If the pending photo reserves the last
 slot, the shutter continues showing preparation progress with capture actions
-disabled until review opens or staging reports a failure.
+disabled until the original and thumbnail are staged or an error is reported.
 
 Initial photo staging records local elapsed timings for draft load, shutter,
-location, original retention, Camera Roll saving, draft notes, and review
-preparation. Timing records omit media and account details.
+thumbnail preparation, the original-save steps, draft notes, and the optional
+Camera Roll export. It also records the total time until staging finishes and
+whether the tray has room for another shot. Timing records omit media and
+account details.
 
 Opening or recovering the native Capture root synchronizes its control files.
 While that root stays locked, ledger verification checks the published control
@@ -91,12 +93,15 @@ Original writes retain their file, directory, and journal durability checks.
 
 A new original runs the full admission graph and capacity calculation within one
 verified storage scope. A new camera still saves the pending journal, original,
-and ready journal under one native storage lock. The save carries the original
-and metadata charges through the exact ledger and journal revisions. The app
-prepares the new photo's disposable Review preview during the save and uses it
-only when its digest and recipe match the ready source. Review relies on that
-exact receipt. Root qualification runs when the next consumer needs it, and
-submission still derives evidence from the retained original.
+and ready journal under one native storage lock. Read-only audit pages check the
+held store identity and exact header. Full readiness checks bracket the audit
+and gate the writes. The save carries the original and metadata charges through
+the exact ledger and journal revisions. The app prepares the thumbnail and
+bounded Review pixels during the save, then adds only the new tile when its
+digest and recipe match the ready source. It reuses the earlier tiles. Camera
+Roll export runs after staging. Submission derives its inference and display
+encodings from the retained originals, and root qualification runs when the next
+consumer needs it.
 
 Ready replays still audit the entire root once. The saved-observations list
 audits the root before paging through journals in the same locked operation.
@@ -366,10 +371,11 @@ the existing capacity policy; users tap again to add media. The upgrade node
 never grants additional admission capacity, changes reanalysis capacity, or
 reveals the tray outside its existing staged-review visibility rules.
 
-Successful photo, audio, and video capture stages the new item and automatically
-opens its shared media review. Users can return through Add media; reviewing
-every item is not a submission prerequisite. This November 26 clarification
-supersedes older statements that recording completion stays on the root tray.
+Successful still-camera capture stages the photo and leaves the live viewfinder
+open. Tapping its staged thumbnail opens Review. Capture remains available when
+the tray has room. Audio and video recording completion and photo imports
+continue to open the newly staged item's review. Reviewing every item is
+optional before submission.
 
 Staged review is the default on new and existing installations. Workspace's
 **Identify automatically** uses the `autoSubmitScans` key, registered as
@@ -520,8 +526,9 @@ label, submission hint, disabled state, and Large Content Viewer label.
 Native Liquid Glass on iOS 26+ and material on earlier versions respect the
 existing Expedition, thermal, and Reduce Transparency policies. Populated nodes
 use an opaque primary system background and a solid border. Empty media and
-notes nodes use transparent backgrounds and dashed borders. Icons use adaptive
-primary contrast. Audio remains a playback-review action, subject to the shared
+notes nodes use transparent backgrounds, with a dashed border when unselected
+and a single solid blue border when selected. Icons use adaptive primary
+contrast. Audio remains a playback-review action, subject to the shared
 draft/admission locks. The once-per-install note tooltip remains; the separate
 submit tooltip appears for four seconds when physical capacity is full and
 submission is ready, after the note tooltip has finished.

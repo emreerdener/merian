@@ -2,7 +2,7 @@
 
 SUPABASE_WORKDIR := services
 
-.PHONY: ios-local-build ios-build-storage ios-clean-build-cache test-ios-local-build ios-fast-preflight test-ios-fast-preflight
+.PHONY: ios-local-build ios-local-test ios-build-storage ios-clean-build-cache test-ios-local-build ios-fast-preflight test-ios-fast-preflight
 
 help:
 	@printf "Available targets:\n"
@@ -11,6 +11,7 @@ help:
 	@printf "  make validate-agent-assets            Validate Codex skills, agents, pointers, and eval infrastructure\n"
 	@printf "  make xcodegen                         Regenerate Merian.xcodeproj from project.yml\n"
 	@printf "  make ios-local-build ARGS='...'       Run local validation with reusable build caches\n"
+	@printf "  make ios-local-test ARGS='...'        Run local tests on a disposable simulator\n"
 	@printf "  make ios-build-storage                Report free space and largest build/report folders\n"
 	@printf "  make ios-clean-build-cache            Preview managed build cleanup (ARGS=--apply to delete)\n"
 	@printf "  iOS release: Product > Archive, then Organizer > Distribute App\n"
@@ -55,6 +56,9 @@ test-ios-fast-preflight:
 
 ios-local-build:
 	python3 scripts/local-ios-build.py $(if $(filter audit,$(firstword $(ARGS))),,run) $(ARGS)
+
+ios-local-test:
+	python3 scripts/local-ios-build.py run --disposable-simulator simulator -- $(ARGS)
 
 ios-build-storage:
 	python3 scripts/local-ios-build.py report

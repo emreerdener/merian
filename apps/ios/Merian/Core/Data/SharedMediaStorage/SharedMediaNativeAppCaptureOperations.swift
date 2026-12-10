@@ -19,6 +19,7 @@ final class SharedMediaNativeAppCaptureOperations {
         let container: ModelContainer
         let capture: SharedMediaCaptureArtifactFiles
         let authority: SharedMediaNativeAppOperationAuthority
+        private let auditRead: () throws -> SharedMediaNativeAppEligibility.Header
         let availableBytes: () throws -> Int64
         let qualifyRoot: () async throws -> Void
         let hooks: Hooks
@@ -31,14 +32,22 @@ final class SharedMediaNativeAppCaptureOperations {
 
         init(container: ModelContainer, capture: SharedMediaCaptureArtifactFiles,
              authority: SharedMediaNativeAppOperationAuthority,
+             auditRead: @escaping () throws -> SharedMediaNativeAppEligibility.Header,
              availableBytes: @escaping () throws -> Int64,
              qualifyRoot: @escaping () async throws -> Void, hooks: Hooks) {
             self.container = container; self.capture = capture; self.authority = authority
+            self.auditRead = auditRead
             self.availableBytes = availableBytes; self.qualifyRoot = qualifyRoot; self.hooks = hooks
         }
         func validate() throws {
             guard !closed else { throw SharedMediaStorageFailure.closed }
             _ = try authority.header(container); try capture.check()
+        }
+        /// Page reads are fenced by the held borrow. Writes still use validate().
+        func readAuditHeader() throws -> SharedMediaNativeAppEligibility.Header {
+            guard running, !closed else { throw SharedMediaStorageFailure.closed }
+            try Task.checkCancellation()
+            return try auditRead()
         }
         func enter() throws {
             try validate()
@@ -60,11 +69,13 @@ final class SharedMediaNativeAppCaptureOperations {
     static func withValidatedFiles<T: Sendable>(
         container: ModelContainer,
         capture: SharedMediaCaptureArtifactFiles, authority: SharedMediaNativeAppOperationAuthority,
+        auditRead: @escaping () throws -> SharedMediaNativeAppEligibility.Header,
         availableBytes: @escaping () throws -> Int64, qualifyRoot: @escaping () async throws -> Void,
         hooks: Hooks, revoke: () -> Void,
         body: @MainActor (SharedMediaNativeAppCaptureOperations) async throws -> T
     ) async throws -> T {
         let scope = Borrow(container: container, capture: capture, authority: authority,
+            auditRead: auditRead,
             availableBytes: availableBytes, qualifyRoot: qualifyRoot, hooks: hooks)
         try scope.validate()
         let result: T
@@ -391,7 +402,7 @@ final class SharedMediaNativeAppCaptureOperations {
             #endif
             return try await SharedMediaCaptureArtifactWriter.saveNewStill(input, bytes: bytes, pending: pending, ready: ready,
                 replacing: expected, container: scope.container, authority: authority, files: capture,
-                availableBytes: scope.availableBytes, journalBoundary: { point in
+                readCheckpoint: scope.readAuditHeader, availableBytes: scope.availableBytes, journalBoundary: { point in
                     #if DEBUG
                     try scope.debug?.captureDraftJournalFault?(point)
                     #endif

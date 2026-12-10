@@ -9,15 +9,16 @@ enum SharedMediaOpeningDiagnostics {
         case retainedDraftOwner, retainedDraftDiscovery, retainedDraftSelection, retainedDraftOpen, retainedDraftReview
         case initialVideoStage, initialVideoPresentation, retainedDraftRetry
         case photoDraftWork, photoDraftLoad, photoDraftCurrent, photoDraftFrozen, photoDraftSourcesPending, photoDraftFull
-        case photoShutter, photoOriginalRetention, photoDraftNotes, photoReview
+        case photoShutter, photoOriginalRetention, photoDraftNotes, photoTray
         case captureDraftOwnerAdmission, captureDraftJournalSave, captureDraftOriginalWrite
         case startupContainerUnavailable, startupAdmissionUnavailable, startupConfiguration, captureExecutionOpen
         case nativeIdentity, nativeRepository, nativeInspection, captureRootResume, mainContextClean
     }
 
     enum CaptureStage: String {
-        case initialPhotoDraftLoad, initialPhotoShutter, initialPhotoLocation
-        case initialPhotoRetention, initialPhotoCameraRoll, initialPhotoNotes, initialPhotoReview
+        case initialPhotoDraftLoad, initialPhotoShutter, initialPhotoPreview
+        case initialPhotoRetention, initialPhotoCameraRoll, initialPhotoNotes
+        case initialPhotoBudget, initialPhotoValidate, initialPhotoPendingJournal, initialPhotoOriginalWrite, initialPhotoReadyJournal
         case sourceRecovery, evidencePreparation, acceptance, presentationRelease
         case fundingDrain, executionDrain, historyDrain, executionPage, executionClaim, executionDispatch, executionRecovery
     }
@@ -107,6 +108,11 @@ enum SharedMediaOpeningDiagnostics {
 
     static func captureCheckpointPassed(_ stage: Stage) {
         if echoCaptureCheckpoints { print("CAPTURE_CHECK stage=\(stage.rawValue) outcome=passed") }
+    }
+
+    static func initialStillFinished(started: TimeInterval, staged: Bool, nextShotAvailable: Bool) {
+        let milliseconds = Int((ProcessInfo.processInfo.systemUptime - started) * 1_000)
+        MerianLog.data.notice("camera-still staged=\(staged, privacy: .public) next_shot_available=\(nextShotAvailable, privacy: .public) elapsed_ms=\(milliseconds, privacy: .public)")
     }
 
     static func captureRootClosed(activeOperation: Bool) -> SharedMediaStorageFailure {

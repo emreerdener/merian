@@ -46,30 +46,38 @@ struct CaptureInitialDraftRecoveryTests {
         #expect(await cold.invalidateAndAwaitForAccountTransition())
     }
 
-    @Test func cameraStillSavesOriginalAndProjectsUsableReview() async throws {
+    @Test func consecutiveCameraStillsStageFromTheirReadyReceiptsAndSurviveReopen() async throws {
         let store = try await Store(), owner = try await store.open()
         let session = makeSession(store, owner: owner)
-        let clock = ContinuousClock(), start = clock.now
-        let still = cameraStill()
-        async let pixels = CaptureInitialPhotoPresentation().prepareStill(still.request.bytes, recipe: still.recipe)
-        let saved = try await session.retainSources([still.request], coalesceNewStill: true)
-        let input = try #require(saved.first)
+        let clock = ContinuousClock()
+        let photos = [cameraStill(), cameraStill()]
+        var originals: [SharedMediaCaptureDraftSourceInput] = []
+        for still in photos {
+            let start = clock.now
+            async let pixels = CaptureInitialPhotoPresentation().prepareStill(still.request.bytes, recipe: still.recipe)
+            let saved = try await session.retainSources([still.request], coalesceNewStill: true)
+            let input = try #require(saved.first)
+            let receipt = try #require(session.journal)
+            let image = try await CaptureInitialDraftPresentation.cameraStill(itemID: still.request.itemID, input: input,
+                prepared: pixels, receipt: receipt)
+            print("Synthetic ready original and tray projection: \(start.duration(to: clock.now))")
+            #expect(receipt.value.sources.count == originals.count + 1)
+            #expect(receipt.value.sources.allSatisfy { $0.state == .ready })
+            #expect(image.original.id == still.request.itemID)
+            #expect(image.original.allowsReframing)
+            #expect(image.compressedData.isEmpty && image.displayData.isEmpty)
+            #expect(image.uiImage.size.width > 0)
+            originals.append(input)
+        }
         let receipt = try #require(session.journal)
-        let preview = try await CaptureInitialDraftPresentation.make(journal: receipt.value,
-            savedStill: .init(input: input, prepared: pixels)) { _ in throw SharedMediaStorageFailure.unavailable }
-        print("Synthetic single still save and Review: \(start.duration(to: clock.now))")
-        #expect(receipt.value.sources.first?.state == .ready)
         try await session.updateReview(items: receipt.value.items)
         #expect(owner.requiresCaptureRecovery && !owner.isReadyForCaptureDispatch)
-        let image = try #require(preview.capture.images.first)
-        #expect(image.original.id == still.request.itemID)
-        #expect(!image.compressedData.isEmpty && !image.displayData.isEmpty)
-        #expect(await preview.discard())
+        let still = photos[0]
         // PNG decoders ignore a suffix, but those bytes are a different original.
         let different = try await CaptureInitialPhotoPresentation().prepareStill(still.request.bytes + Data([0]), recipe: still.recipe)
-        await #expect(throws: SharedMediaStorageFailure.unavailable) {
-            _ = try await CaptureInitialDraftPresentation.make(journal: receipt.value,
-                savedStill: .init(input: input, prepared: different)) { _ in throw SharedMediaStorageFailure.unavailable }
+        #expect(throws: SharedMediaStorageFailure.conflict) {
+            _ = try CaptureInitialDraftPresentation.cameraStill(itemID: still.request.itemID, input: originals[0],
+                prepared: different, receipt: receipt)
         }
         try await owner.resumeAppCaptureRoot(waitForDraftSlot: true)
         #expect(owner.isReadyForCaptureDraft)
@@ -79,8 +87,10 @@ struct CaptureInitialDraftRecoveryTests {
         let restored = try await CaptureInitialDraftSession.discover(owner: cold, ownerID: store.base.ownerID,
             requireCurrent: {}, resolveOwner: { cold })
         #expect(restored.journal == receipt)
-        #expect(try await restored.read(input) == still.request.bytes)
-        #expect(try store.rows().count == 1)
+        for (input, photo) in zip(originals, photos) {
+            #expect(try await restored.read(input) == photo.request.bytes)
+        }
+        #expect(try store.rows().count == photos.count)
         #expect(await cold.invalidateAndAwaitForAccountTransition())
     }
 
@@ -108,6 +118,29 @@ struct CaptureInitialDraftRecoveryTests {
         #expect(try await recovered.read(input) == still.request.bytes)
         #expect(try store.rows().count == 1)
         #expect(await cold.invalidateAndAwaitForAccountTransition())
+    }
+
+    @Test func nextCameraStillRejectsChangedRetainedBytesBeforeSavingAnotherJournal() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let session = makeSession(store, owner: owner)
+        let first = cameraStill()
+        _ = try await session.retainSources([first.request], coalesceNewStill: true)
+        let receipt = try #require(session.journal)
+        let row = try #require(try store.rows().first)
+        let saved = try SharedMediaCaptureArtifactLedger.receipt(row)
+        let original = store.directory.appendingPathComponent(saved.request.finalName)
+        var changed = first.request.bytes
+        changed[0] ^= 1
+        try changed.write(to: original)
+
+        let next = cameraStill()
+        await #expect(throws: (any Error).self) {
+            _ = try await session.retainSources([next.request], coalesceNewStill: true)
+        }
+        #expect(session.journal == receipt)
+        #expect(try store.rows().count == 1)
+        #expect(try Data(contentsOf: original) == changed)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
     }
 
     private func makeSession(_ store: Store, owner: SharedMediaNativeOriginalOwner) -> CaptureInitialDraftSession {

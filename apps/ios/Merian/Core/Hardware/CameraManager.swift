@@ -466,6 +466,7 @@ import UIKit
         #else
         let flashStatus = self.isFlashEnabled
         let settings = AVCapturePhotoSettings()
+        settings.photoQualityPrioritization = .speed
         let requestId = settings.uniqueID
         let captureCoordinator = photoCaptureCoordinator
 

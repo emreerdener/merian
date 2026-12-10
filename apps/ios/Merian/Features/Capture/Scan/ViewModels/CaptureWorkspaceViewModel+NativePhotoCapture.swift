@@ -40,7 +40,7 @@ extension CaptureWorkspaceViewModel {
                 capturedBytes = nil
                 nativePhotoImportTask = nil
                 finishStillCaptureUI(for: generation)
-                completeDraftOperation(operation, succeeded: succeeded)
+                completeDraftOperation(operation, succeeded: succeeded, opensMediaReview: false)
             }
             do {
                 let (reference, preview) = try await session.acquire(itemID: itemID, kind: .camera) { @MainActor in

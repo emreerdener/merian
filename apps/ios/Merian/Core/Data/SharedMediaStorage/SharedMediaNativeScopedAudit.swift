@@ -115,9 +115,10 @@ struct SharedMediaNativeScopedAudit {
 
     static func verifyCaptureAdmission(container: ModelContainer, profile: SharedMediaNativeAppProfile,
                                        header: @escaping () throws -> SharedMediaNativeAppEligibility.Header,
+                                       readCheckpoint: (() throws -> SharedMediaNativeAppEligibility.Header)? = nil,
                                        ordinary: SharedMediaOrdinaryInspection) async throws {
         _ = try await runAppRead(container: container, profile: { profile }, header: header,
-            betweenPages: { await Task.yield() }, configure: { _ in }, ordinary: ordinary)
+            readCheckpoint: readCheckpoint, betweenPages: { await Task.yield() }, configure: { _ in }, ordinary: ordinary)
     }
 
     private static func runAppRead(container: ModelContainer, profile: () throws -> SharedMediaNativeAppProfile,

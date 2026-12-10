@@ -241,14 +241,13 @@ final class CaptureInitialDraftSession {
         return bytes
     }
 
-    func editingPresentation(resources: CaptureDraftPresentationResources? = nil,
-                             savedStill: CaptureInitialDraftPresentation.SavedStill? = nil) async throws -> CaptureInitialDraftPresentation {
+    func editingPresentation(resources: CaptureDraftPresentationResources? = nil) async throws -> CaptureInitialDraftPresentation {
         try requireEditable()
         let resources = resources ?? CaptureDraftPresentationResources()
         guard let journal else { return .init(capture: StagedCapture(), resources: resources) }
         isBusy = true; defer { isBusy = false }
         let presentation = try await CaptureInitialDraftPresentation.make(journal: journal.value,
-            resources: resources, savedStill: savedStill) { [self] input in
+            resources: resources) { [self] input in
             try await readForPreparation(input)
         }
         do {
@@ -260,9 +259,8 @@ final class CaptureInitialDraftSession {
         }
     }
 
-    func reviewPresentation(resources: CaptureDraftPresentationResources,
-                            savedStill: CaptureInitialDraftPresentation.SavedStill? = nil) async throws -> CaptureInitialDraftPresentation {
-        if frozenPlan == nil { return try await editingPresentation(resources: resources, savedStill: savedStill) }
+    func reviewPresentation(resources: CaptureDraftPresentationResources) async throws -> CaptureInitialDraftPresentation {
+        if frozenPlan == nil { return try await editingPresentation(resources: resources) }
         try requireCurrent(); try Task.checkCancellation()
         guard !isBusy, abortRecovery == nil, let journal, let frozenPlan,
               (journal.value.frozenObservation ?? journal.value.preparation?.observation)?.bytes == (try frozenPlan.encoded()) else {

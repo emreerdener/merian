@@ -6,7 +6,7 @@ import hashlib
 import importlib.util
 import json
 import platform as host_platform
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import fcntl
 import os
 from pathlib import Path
@@ -30,7 +30,8 @@ OWNED_SETTINGS = {
     'SHARED_PRECOMPS_DIR', 'CLANG_MODULE_CACHE_PATH', 'SWIFT_MODULE_CACHE_PATH',
     'CODE_SIGNING_ALLOWED', 'CODE_SIGN_IDENTITY',
 }
-ACTIONS = {'build', 'build-for-testing', 'test', 'test-without-building'}
+TEST_ACTIONS = {'test', 'test-without-building'}
+ACTIONS = {'build', 'build-for-testing'} | TEST_ACTIONS
 
 
 def check_space(root):
@@ -84,6 +85,102 @@ def run_child(command, root):
         raise
 
 
+def simctl(*args):
+    try:
+        return subprocess.check_output(['xcrun', 'simctl', *args], text=True, timeout=45).strip()
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError(f'CoreSimulator {args[0]} failed: {error}') from error
+
+
+def simulator_inventory():
+    try:
+        devices = json.loads(simctl('list', 'devices', '-j'))['devices']
+        return {str(uuid.UUID(device['udid'])).upper(): (runtime, device)
+                for runtime, group in devices.items() for device in group}
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        raise RuntimeError('Could not read the CoreSimulator device inventory.') from error
+
+
+def disposable_destination(platform, args):
+    if platform != 'simulator' or args[0] not in TEST_ACTIONS:
+        raise RuntimeError('A disposable simulator requires test or test-without-building on iOS Simulator.')
+    destinations = [i for i, arg in enumerate(args) if arg.split('=', 1)[0] == '-destination']
+    prefix = 'platform=iOS Simulator,id='
+    if len(destinations) == 1:
+        index = destinations[0]
+        if args[index] == '-destination' and args[index + 1:index + 2]:
+            value = args[index + 1]
+            if value.startswith(prefix):
+                reference = value[len(prefix):].upper()
+                try:
+                    if str(uuid.UUID(reference)).upper() == reference:
+                        return index + 1, reference
+                except ValueError:
+                    pass
+    raise RuntimeError('Supply one -destination "platform=iOS Simulator,id=SIMULATOR_UDID" as the model and runtime reference.')
+
+
+@contextmanager
+def disposable_simulator(reference):
+    before = simulator_inventory()
+    runtime, template = before.get(reference, ('', {}))
+    model = template.get('deviceTypeIdentifier')
+    if not runtime.startswith('com.apple.CoreSimulator.SimRuntime.iOS-') or not template.get('isAvailable') or not model:
+        raise RuntimeError('The reference must be an available iOS simulator with an installed model and runtime.')
+    # The reference supplies device type and runtime. simctl create starts with fresh data.
+    name = f'Merian Local Test {uuid.uuid4()}'
+    verified_id = None
+
+    def owned_device():
+        matches = [(device_id, device) for device_id, (device_runtime, device) in simulator_inventory().items()
+                   if device_id not in before and device_runtime == runtime
+                   and (verified_id is None or device_id == verified_id)
+                   and device.get('name') == name and device.get('deviceTypeIdentifier') == model]
+        if len(matches) > 1:
+            raise RuntimeError(f'Cannot determine ownership of disposable simulator {name}.')
+        return next(iter(matches), (None, {}))
+
+    try:
+        print(f'Creating disposable simulator: {name}', flush=True)
+        created = str(uuid.UUID(simctl('create', name, model, runtime))).upper()
+        device_id, _ = owned_device()
+        if device_id is None or device_id != created:
+            raise RuntimeError(f'Could not verify the newly created simulator {name}.')
+        verified_id = device_id
+        print(f'Disposable simulator: {name} ({device_id})', flush=True)
+        yield device_id
+    finally:
+        # Also resolve by this invocation's unique name if create was interrupted.
+        # Never shut down or delete a device that existed before this invocation.
+        device_id, device = owned_device()
+        if device_id is not None:
+            if device.get('state') != 'Shutdown':
+                try:
+                    simctl('shutdown', device_id)
+                except RuntimeError:
+                    if owned_device()[1].get('state') != 'Shutdown':
+                        raise
+            simctl('delete', device_id)
+            print(f'Removed disposable simulator: {device_id}', flush=True)
+
+
+@contextmanager
+def disposable_test_args(args, destination):
+    index, reference = destination
+    # Xcode's parallel testing can create extra simulator clones. Keep ownership
+    # to one device for this run, while preserving all selectors and other settings.
+    keys = [arg.split('=', 1)[0] for arg in args]
+    parallel = [i for i, key in enumerate(keys) if key == '-parallel-testing-enabled']
+    if parallel and (len(parallel) != 1 or args[parallel[0]:parallel[0] + 2] != ['-parallel-testing-enabled', 'NO']):
+        raise RuntimeError('Disposable simulator testing requires -parallel-testing-enabled NO.')
+    with disposable_simulator(reference) as device_id:
+        run_args = list(args)
+        run_args[index] = f'platform=iOS Simulator,id={device_id}'
+        if not parallel:
+            run_args.extend(['-parallel-testing-enabled', 'NO'])
+        yield run_args
+
+
 class Workspace:
     def __init__(self, root):
         self.root = root.resolve()
@@ -114,12 +211,13 @@ class Workspace:
         finally:
             os.close(fd)
 
-    def run(self, platform, isolated, args):
+    def run(self, platform, isolated, args, *, disposable=False):
         validate_args(args)
+        destination = disposable_destination(platform, args) if disposable else None
         with self.lock():
-            return self.run_locked(platform, isolated, args)
+            return self.run_locked(platform, isolated, args, disposable_test=destination)
 
-    def run_locked(self, platform, isolated, args):
+    def run_locked(self, platform, isolated, args, *, disposable_test=None):
         check_space(self.root)
         ensure_no_xcodebuild()
         for path in (self.cache, self.reports):
@@ -147,11 +245,12 @@ class Workspace:
             '-disablePackageRepositoryCache',
             '-onlyUsePackageVersionsFromResolvedFile', '-disableAutomaticPackageResolution',
             '-resultBundlePath', str(report),
-            *args, *signing,
         ]
         print(f'Build cache: {derived}\nResult bundle: {report}', flush=True)
         try:
-            return run_child(command, self.root)
+            argument_scope = disposable_test_args(args, disposable_test) if disposable_test else nullcontext(args)
+            with argument_scope as run_args:
+                return run_child([*command, *run_args, *signing], self.root)
         finally:
             if scratch is not None:
                 shutil.rmtree(self.checked(scratch))
@@ -358,6 +457,7 @@ def main():
     run = commands.add_parser('run', help='Run local Xcode validation with ad-hoc simulator signing or unsigned device compilation')
     run.add_argument('platform', choices=['simulator', 'device'])
     run.add_argument('--isolated', action='store_true')
+    run.add_argument('--disposable-simulator', action='store_true', help='Run simulator tests on a fresh device and delete it after testing')
     run.add_argument('xcode_args', nargs=argparse.REMAINDER)
     audit = commands.add_parser('audit', help='Build once, run acceptance and separate measurements')
     audit.add_argument('--destination', required=True)
@@ -376,7 +476,7 @@ def main():
             xcode_args = args.xcode_args
             if xcode_args[:1] == ['--']:
                 xcode_args = xcode_args[1:]
-            return workspace.run(args.platform, args.isolated, xcode_args)
+            return workspace.run(args.platform, args.isolated, xcode_args, disposable=args.disposable_simulator)
         if args.command == 'audit':
             return workspace.audit(args.destination, args.environment_label, args.baseline)
         if args.command == 'clean':

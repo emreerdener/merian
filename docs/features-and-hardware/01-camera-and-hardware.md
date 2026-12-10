@@ -211,15 +211,19 @@ lowest-level integration with the iPhone optics.
   `@MainActor`. `CaptureWorkspaceViewModel.executeCapture` uses its observable
   `isCapturing` gate to prevent rapid double taps and a separately owned
   still-capture generation to reject non-cooperative completion after lifecycle
-  cancellation. Scene inactivity, a mode or presentation handoff, and workspace
-  teardown also cancel video work that has not reached recording; an active
-  video retains graceful stop-and-stage behavior. Explicit workspace/reset
-  clearing cancels both pending and active visual work so cleared state cannot
-  be repopulated. To prevent `.paywall` overrides from
-  `AVCaptureEventInteraction` false positives during inference,
-  `handleInferenceProcessingChange` defers `.insight` assignment into
-  `DispatchQueue.main.async`, allowing the `UIWindow` to stabilize the hardware
-  shutter button state.
+  cancellation. Still settings prioritize speed and keep the configured photo
+  dimensions. On the retained-original path, the camera uses the latest
+  authorized location already available at shutter time and stages the saved
+  original with a thumbnail. The next shot can start without opening Review or
+  waiting for a Camera Roll export when the tray has room. Scene inactivity, a
+  mode or presentation handoff, and workspace teardown also cancel video work
+  that has not reached recording; an active video retains graceful
+  stop-and-stage behavior. Explicit workspace/reset clearing cancels both
+  pending and active visual work so cleared state cannot be repopulated. To
+  prevent `.paywall` overrides from `AVCaptureEventInteraction` false positives
+  during inference, `handleInferenceProcessingChange` defers `.insight`
+  assignment into `DispatchQueue.main.async`, allowing the `UIWindow` to
+  stabilize the hardware shutter button state.
 - Reads the LiDAR depth vector `subjectDistanceInMeters` at the exact moment of
   shutter capture. Deferring this read to `handleCropCompletion` would return
   floor data or `nil` after the user pans away, so `capturedDistance` is
