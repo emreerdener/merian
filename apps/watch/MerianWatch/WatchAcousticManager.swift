@@ -19,7 +19,6 @@ class WatchAcousticManager: NSObject, ObservableObject, AVAudioRecorderDelegate,
     private var locationManager = CLLocationManager()
     private var currentLocation: CLLocation?
     private var currentWeather: Weather?
-    private var recordingURL: URL?
     private var session: WCSession?
     private var isRequestingRecordPermission: Bool = false
     
@@ -91,7 +90,6 @@ class WatchAcousticManager: NSObject, ObservableObject, AVAudioRecorderDelegate,
             let tempDir = FileManager.default.temporaryDirectory
             let fileName = "\(UUID().uuidString).m4a"
             let url = tempDir.appendingPathComponent(fileName)
-            self.recordingURL = url
             
             let settings: [String: Any] = [
                 AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
@@ -100,12 +98,16 @@ class WatchAcousticManager: NSObject, ObservableObject, AVAudioRecorderDelegate,
                 AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue
             ]
             
-            audioRecorder = try AVAudioRecorder(url: url, settings: settings)
-            audioRecorder?.delegate = self
-            
-            // Capture a 15-second acoustic window for bird/insect calls
-            audioRecorder?.record(forDuration: 15.0)
-            
+            let recorder = try AVAudioRecorder(url: url, settings: settings)
+            recorder.delegate = self
+            guard recorder.record(forDuration: 15.0) else {
+                recorder.delegate = nil
+                _ = recorder.deleteRecording()
+                locationManager.stopUpdatingLocation()
+                try? session.setActive(false)
+                return
+            }
+            audioRecorder = recorder
             isRecording = true
             
             // Provide physical watchOS feedback to indicate recording start
@@ -118,15 +120,18 @@ class WatchAcousticManager: NSObject, ObservableObject, AVAudioRecorderDelegate,
     }
     
     nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
+        let completedURL = recorder.url
         Task { @MainActor in
+            guard self.audioRecorder?.url == completedURL else { return }
+            self.audioRecorder = nil
             self.isRecording = false
-            guard flag, let url = self.recordingURL else { return }
-            
+            guard flag else { return }
+
             // Provide success thump alerting user audio is complete
             WKInterfaceDevice.current().play(.success)
             self.isProcessing = true
             
-            await self.processPayload(fileURL: url)
+            await self.processPayload(fileURL: completedURL)
         }
     }
     
