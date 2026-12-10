@@ -2,6 +2,35 @@
 
 **December 9, 2026 · Proposed recovery work**
 
+## Recovery handoff · December 10
+
+- **Candidate.** `codex/recovery-20261209` at
+  `96cebfc29a4fa908e4ed83c92a79179b6c090923`, in
+  `/private/tmp/merian-recovery-20261209`. The original checkout retains the
+  incoming work. Removing the 11 approved idle caches reclaimed 7.73 GiB.
+- **App flow.** Ten simulator UI checks passed on iOS 27.0. A synthetic photo
+  and recording each reached an identification and History across relaunch.
+  Reanalysis, prior identification selection and Undo passed. Future saved
+  Identify requests resume through the offline queue. The December 3 warning
+  predates the December 4 upload. Capture on the installed build 279 and iOS
+  27.2.1 still needs a current phone observation.
+- **Feedback loop.** Matched warm Xcode activity fell from 17.216 s to 15.980
+  and 16.040 s. Two ownership checks fell from 53.370 to 2.151 s and 49.367 to
+  2.270 s. Six additional checks had a median of 81.129 s before and 3.120 s
+  after a reviewed test patch on the Mac.
+- **Verification.** The unsigned Release build, 266 Startup Safety methods, 122
+  additional ownership methods and the first 1,600 ordinary methods passed on
+  this candidate. The superseded second group stopped with 1,666 passes, one
+  unsupported receiver test, one cancelled method and 177 unexecuted. The
+  session did acknowledge shutdown. Its measured transfer flag was false on iOS
+  27.0. Both arguments passed on the same binary on the admitted 26.5 guest.
+  Hosted iOS 27.2 and the disposable SQL bridge have separate prerequisites.
+- **Integration batch.** Apply the reviewed Profile Close, Watch recorder and
+  ownership-check repairs. In a 128-scan synthetic library, delaying the
+  per-scan note-authority query until an import was possible took both passes
+  from 256 lookups to 3. Include the scoped change and run the candidate gates.
+  Keep the interrupted-draft pre-save physical audit.
+
 ## Decision summary
 
 Reclaim space for development, reproduce the current app failure, and restore a
@@ -20,11 +49,11 @@ This audit covers the locally observed storage and development costs, the
 historical change from Scan ID History, and the paths most relevant to recovery.
 The review matrix below defines the remaining whole-app investigation. The
 baseline was collected by inspecting Git, local directories, build and test
-records, and repository contracts. Runtime reproduction and fresh performance
-measurements remain open. Preserve the uncommitted Capture and build-tooling
-work in the current checkout. Keep release and production operations subject to
-their existing authorization and evidence requirements.
-[Project guidance](../../AGENTS.md) ·
+records, and repository contracts. The December 9 baseline preceded runtime
+reproduction and fresh performance measurements. Preserve the uncommitted
+Capture and build-tooling work in the current checkout. Keep release and
+production operations subject to their existing authorization and evidence
+requirements. [Project guidance](../../AGENTS.md) ·
 [Behavioral and visual parity](../development-guides/19-code-ownership-and-refactoring.md#behavioral-and-visual-parity)
 
 ## Findings
@@ -413,7 +442,7 @@ cache conditions differ. These are measurements of developer workloads, not a
 speedup attributable to the one-line repair. Results are under
 `.artifacts/local-ios/` in the implementation worktree.
 
-**Last verified app flow.** On the repaired products, a managed
+**First repair app flow.** On the repaired products, a managed
 `test-without-building` run took 490.757 seconds. XCResult
 `3fa9fc9df0b143daa434ebb17663c769` contains seven passed methods. The four UI
 methods cover synthetic photo and audio results and History after relaunch,
@@ -454,9 +483,9 @@ preparation has no durable funding context. Selecting it retains the saved
 observation and cannot submit it. Current typed recovery requires a single
 unfinished draft.
 
-**Current local candidate.** Baseline `1bf295b6e` includes the incoming working
-copy and approved agent settings. `db46365d4` restores note ordering and cold
-saved-draft admission and speeds up the fingerprint build phase.
+**Interrupted Identify candidate.** Baseline `1bf295b6e` includes the incoming
+working copy and approved agent settings. `db46365d4` restores note ordering and
+cold saved-draft admission and speeds up the fingerprint build phase.
 `f15f566672f9b58766faaf3e0adda8fc9aa2ac93` records future Identify requests
 before submission rendering and resumes them through the existing offline queue
 on relaunch. It retains the original sources, crop recipes, ordered notes, goal
@@ -549,16 +578,6 @@ worsened the projection on independent passing run `46173288223` by 5.95 min.
 Keep the existing weights. The native photo role allocation suite accounted for
 99.37 of 100.62 min in the separate requalification run.
 
-**Next batch.** Verify the repaired History lookup on both installed runtimes,
-then reconcile Startup Safety and ordinary units with the compiled inventory.
-The installed iOS 27.0 simulator also supports the seven Foundation parser
-checks. The hosted runtime-identity receipt still requires iOS 27.2 build
-24B8117. For Watch, check `WatchAcousticManager` after a refused recorder start.
-The paired Watch and current iPhone flows still require a hardware check.
-Inspect the recovery sheet's dismissal in `LibraryAccountAccessView` before
-changing the Retry interaction. Preserve the widget fallback assets, public web
-audio component and separate Favorites, notes and History mutations.
-
 **Verification checkpoint.** Exact local implementation
 `731734cc19548cb664069b020f57f756f7652e1b`, clean product fingerprint
 `a23fce2746ab51b5ff8438bad97575a0d3920693b0df05768dcf8ae782155cc9`. Generic
@@ -591,3 +610,138 @@ one checked relative-path calculation across the ownership suites. Each suite
 keeps its existing expected owners, imports, selectors and line rules. A
 temporary symlink and a same-prefix sibling exercise both path spellings and the
 containment check.
+
+**December 10 verification.** `96cebfc29a4fa908e4ed83c92a79179b6c090923` adds
+only architecture tests and this record to `731734cc1`. The reviewer cleared
+source diff `0285436ba0c03cf9`. The generic simulator build-for-testing passed
+in `06e3841e923b4e14a79800cd0d02a63c` (195.151 s wall). The clean product
+fingerprint is
+`21518428e0894d0d3e6fc5eb91714aa646d2bde763471a0397715dda834386c2`. Fresh
+enumeration found 7,933 unit methods. All 266 Startup Safety methods passed in
+`ac62619dce2244e78f0991cf90d04e9a` (236.245 s), including 45 parameter results.
+All 122 methods across the other 23 affected source-check suites passed in
+`ff2853ab6d79471180b8e99a7c3c78cf` (167.246 s), with zero skips or missing
+methods in either run.
+
+The clean unsigned Release build passed in `b0be89a3989647f3bfd01945c8f0efe2`
+(36.737 s warm). All ten selected UI methods passed in
+`e272e39fcf95450bab50fea36730080a` (563.613 s). These cover initial photo/audio
+identification across relaunch, reanalysis, imported saved History, restore,
+Undo and the six critical smokes.
+
+The ordinary runner recorded
+`explicitInitialContinuationResumesApplicationAndPreservesHistory()` passing in
+563.780 s, versus the historical 27 min 54 s under different conditions. A
+two-second sample during that method reached the scoped store audit and
+release-state validation. It provides a location for phase timing; only matched
+reruns can attribute a speedup.
+
+The durable package-limit method also passed in 1,710.208 s. It allocates the
+complete package limit, interrupts readback after real writes, verifies
+admission refusal at capacity, then releases verified applications and admits
+the next package. Its historical November local duration was 36 min 53 s.
+
+**Ordinary test evidence.** Reconcile the four disjoint ordinary groups (7,543
+methods) against the same product. Group 0 passed all 1,600 methods and 1,465
+parameter results with zero skips or duplicate methods in
+`f37a8511aeec43709f1f95447cf0c47a` (14,802.223 s wrapper wall).
+`efc2858403e64feeb535da081fe5ca73` retained 1,668 of 1,845 methods after an
+orderly interruption (4,028.096 s wrapper wall). Of those, 1,666 passed. The
+cancelled method was `inspectionAbsenceSurvivesVerificationFailure(_:)`. The
+other failed method confirmed owned session acknowledgement and a false
+measured-transfer flag. The 32 MiB upload and mid-stream cancellation both
+reached the measured-transfer assertion on iOS 27.0 build 24A434. Its Debug
+receiver admits local iOS 26.5 build 23F77 on iPhone 17 Pro and hosted 27.2
+build 24B8117 on iPhone 18 Pro. Preserve the 27.0 failures. Both upload
+arguments passed with the same binary on iPhone 17 Pro, iOS 26.5 build 23F77.
+XCResult `f1d8618325e141059e800ad893422b5d` recorded one method, two distinct
+passing arguments and zero skips in 62.225 s wrapper wall. The next candidate
+runs all nine upload-task and eight allocation methods on 26.5 and all seven
+Foundation methods on 27.0. The independent hosted qualification still requires
+its own product and runtime receipts.
+
+Verified method receipts and the compiled inventory are also retained under
+`.artifacts/recovery-20261209/verification-96cebfc29a4f/` in the original
+checkout. Its suite lists, fresh inventory and completed result summaries are
+under `.artifacts/recovery-gate-96cebfc29a4f/` in the implementation worktree.
+Verified XCResults are retained under `.artifacts/recovery-20261209/local-ios/`
+in the original checkout. A two-second sample of the disposable test process
+reached the artifact audit during draft recovery. On a pending-to-ready
+promotion, measure the two budget evaluations separately from post-save
+qualification. An already-ready draft skips the persistence evaluation. The
+Consent ownership method took 39.07 s on the simulator. Across all 2,315 source
+files, the original Darwin Foundation word-boundary search took 57.266 and
+57.377 s for 30,095 file/token pairs. Adding a literal presence check before the
+same regex took 1.460 and 1.455 s. All pairs agreed, including all 51 positive
+matches. The six actual Swift Testing methods passed on macOS against the same
+source tree in 81.075 s before and 3.152 s after the proposed change. Three
+further interleaved runs per version gave medians of 81.129 and 3.120 s and
+slowest samples of 81.610 and 3.169 s. Consent fell from 58.639 to 2.098 s. The
+five OfflineSync suites share a matcher and read each file once per suite in the
+proposed patch. The reviewer cleared test patch `ed433593cb369b55`, retained in
+`.artifacts/recovery-20261209/source-ownership-ed433593.diff`. The app candidate
+under simulator verification still uses the previous matchers. Run the six
+methods on the simulator when integrating this next test-only batch.
+
+The native/SQL method requires its disposable database; simulator identity
+requires hosted iOS 27.2 build 24B8117. The Watch manager reported Recording and
+suppressed the next tap after the recorder returned false. Its permission, start
+and completion methods had seven failures in a controlled host fixture. Patch
+`39e90079b5e939d0` returned to idle, kept the 15-second retry, and ignored a
+late finish for the refused recorder. The fixture passed, the full source
+type-checked against the watchOS SDK and the reviewer cleared the diff. The
+patch and fixture are retained under `.artifacts/recovery-20261209/`. Integrate
+with the real companion build. Physical microphone and haptics still need a
+paired Watch observation.
+
+On the Profile Settings sheet, the native Close button was present and hittable
+but disabled when committed sign-out recovery appeared. The calibrated downward
+drag dismissed the sheet and exposed the working root Retry. XCResults
+`5f0ffe90bc7846798aa5d672b7996c9d` (27.0) and `24434fe1583047c29a01de5f93870680`
+(26.5) used a synthetic presentation state. The probe exercised the real sheet
+and gesture.
+
+A button-only change made Close appear enabled but left the sheet open on both
+guests. Enabling its containing navigation stack only while it displays the
+blocked recovery state restored direct dismissal and access to the original
+Retry. Sign-out, signed-in transfer, guest transfer and independently disabled
+provider controls all passed on 27.0 (`983f67b8c8814e6d81b437098a51a72f`, 150.55
+s wall) and 26.5 (`a7325fb4ec534efa85e0e482b31b6e19`, 159.09 s). The production
+diff is `38ed276e1e7e`. The fixture-only patch retained in
+`.artifacts/recovery-20261209/profile-recovery-controls-50b9505cb2ef.diff` can
+repeat the test without distributing the injected transitions.
+
+The generic Debug build for this probe spent 370.822 s in Xcode. Its two app
+module emissions took 103.90 s and 103.23 s, and its two unit-test module
+emissions took 45.14 s and 45.35 s. These four intervals did not overlap.
+Linking totaled 7.18 s, lint 4.80 s and provenance 4.89 s. Use the concrete
+simulator destination for edits on one guest. Keep the generic product for the
+integration inventory.
+
+For full library hydration, keep the first durable legacy staging pass and the
+separately leased drain. The reviewed change (`5137afcc553d`) consults note
+authority only when a blank projected note has a legacy value available for
+import. A populated, in-memory SwiftData fixture ran three interleaved samples
+per version on iOS 27.0. Note-authority lookups across the initial pass and the
+drain fell from 128 + 128 to 2 + 1. Median combined time fell from 47.824 ms to
+27.166 ms. Each run preserved the explicit clear, imported the tag-only scan's
+note in order, and completed the same four operations for the owner. Result
+`08e80012bfb84425ba15a4439bbd17ef` holds the action log. Production disk or
+network latency was outside this measurement.
+
+For a cold draft promotion, the first full budget audit took 0.968235 s, the
+second 0.910250 s, the save and readback 0.007403 s, and the post-save root
+qualification 1.244008 s within a 3.209062 s call. The lost-acknowledgement and
+cold-reopen tests passed in `320b8a94684f48cb99dd228d481333ff` and
+`87fc28795b6d4ec2a5e5bce062321717`. Keep the last physical audit after source
+selection. A file can change without advancing the database revision; a later
+error during root qualification cannot undo a committed ready journal. The
+0.910-second observation applies only to interrupted-original promotion.
+
+For focused capacity work, the one-package application replay took 139 s across
+two arguments, and the headroom policy case took 0.002 s. The five-package
+1,710.208 s case proves actual admission at the four-entry limit, refusal of the
+fifth clock, explicit status without a save, then release and readmission. The
+30 seconds passed to clock settlement are simulated elapsed time. The widget
+fallback assets, public web audio component, and separate Favorites, notes and
+History mutations have retained owners.
