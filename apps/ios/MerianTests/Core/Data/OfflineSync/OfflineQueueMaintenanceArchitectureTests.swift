@@ -15,15 +15,11 @@ struct OfflineQueueMaintenanceArchitectureTests {
 
         #expect(Set(maintenancePaths) == Set(Self.expectedImportsByPath.keys))
 
+        let owners = try OfflineSyncTestSupport.declarationOwners(
+            for: Array(Self.declarationOwners.keys), in: sources, relativeTo: root
+        )
         for (declaration, expectedPath) in Self.declarationOwners {
-            let owners = try sources.compactMap { file -> String? in
-                let source = try contents(of: file)
-                guard containsDeclaration(declaration, in: source) else {
-                    return nil
-                }
-                return try file.testSourcePath(relativeTo: root)
-            }
-            #expect(owners == [expectedPath])
+            #expect(owners[declaration] == [expectedPath])
         }
     }
 
@@ -261,17 +257,5 @@ struct OfflineQueueMaintenanceArchitectureTests {
             }
             return file
         }
-    }
-
-    private func containsDeclaration(
-        _ declaration: String,
-        in source: String
-    ) -> Bool {
-        let escaped = NSRegularExpression.escapedPattern(for: declaration)
-        let pattern =
-            #"(?m)^\s*(?:(?:private|fileprivate|internal|package|public|final|static|nonisolated)\s+)*"#
-            + escaped
-            + #"(?:\s*[:(<{=])"#
-        return source.range(of: pattern, options: .regularExpression) != nil
     }
 }

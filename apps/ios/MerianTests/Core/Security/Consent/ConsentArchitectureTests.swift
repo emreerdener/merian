@@ -874,6 +874,7 @@ struct ConsentArchitectureTests {
     }
 
     private func containsToken(_ token: String, in source: String) -> Bool {
+        guard source.range(of: token, options: .literal) != nil else { return false }
         let escapedToken = NSRegularExpression.escapedPattern(for: token)
         let pattern = #"\b"# + escapedToken + #"\b"#
         return source.range(of: pattern, options: .regularExpression) != nil

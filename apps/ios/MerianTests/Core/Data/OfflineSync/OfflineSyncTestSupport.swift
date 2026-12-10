@@ -43,4 +43,28 @@ enum OfflineSyncTestSupport {
             .split(whereSeparator: { $0.isWhitespace })
             .joined(separator: " ")
     }
+
+    static func declarationOwners(
+        for declarations: [String], in files: [URL], relativeTo root: URL
+    ) throws -> [String: [String]] {
+        let patterns = declarations.map { declaration in
+            let escaped = NSRegularExpression.escapedPattern(for: declaration)
+            let pattern =
+                #"(?m)^\s*(?:(?:private|fileprivate|internal|package|public|final|static|nonisolated)\s+)*"#
+                + escaped
+                + #"(?:\s*[:(<{=])"#
+            return (declaration, pattern)
+        }
+        var owners: [String: [String]] = [:]
+        for file in files {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            let path = try file.testSourcePath(relativeTo: root)
+            for (declaration, pattern) in patterns {
+                guard source.range(of: declaration, options: .literal) != nil,
+                      source.range(of: pattern, options: .regularExpression) != nil else { continue }
+                owners[declaration, default: []].append(path)
+            }
+        }
+        return owners
+    }
 }
