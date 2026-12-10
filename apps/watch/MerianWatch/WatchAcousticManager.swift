@@ -17,8 +17,14 @@ class WatchAcousticManager: NSObject, ObservableObject, AVAudioRecorderDelegate,
     
     private var audioRecorder: AVAudioRecorder?
     private var locationManager = CLLocationManager()
-    private var currentLocation: CLLocation?
-    private var currentWeather: Weather?
+    private struct LocationRequest {
+        let startedAt: Date
+        var accuracy: CLAccuracyAuthorization
+        var fix: CLLocation?
+        var weather: Weather?
+    }
+    private var awaitsLocationPermission = false
+    private var locationRequest: LocationRequest?
     private var session: WCSession?
     private var isRequestingRecordPermission: Bool = false
     
@@ -41,27 +47,82 @@ class WatchAcousticManager: NSObject, ObservableObject, AVAudioRecorderDelegate,
     }
     
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        let accuracy = manager.accuracyAuthorization
         Task { @MainActor in
-            self.authorizationState = manager.authorizationStatus
+            self.observeAuthorization(manager, status: status, accuracy: accuracy)
         }
     }
-    
+
+    private func observeAuthorization(_ manager: CLLocationManager, status: CLAuthorizationStatus, accuracy: CLAccuracyAuthorization) {
+        guard manager === locationManager else { return }
+        authorizationState = manager.authorizationStatus
+        let liveAccuracy = manager.accuracyAuthorization
+        guard awaitsLocationPermission || locationRequest != nil else { return }
+        if status == .notDetermined && awaitsLocationPermission { return }
+        guard Self.authorized(status), Self.authorized(authorizationState),
+              Self.permits(accuracy, under: liveAccuracy) else {
+            endLocationAcquisition()
+            return
+        }
+
+        if let request = locationRequest {
+            guard Self.permits(request.accuracy, under: accuracy) else {
+                endLocationAcquisition()
+                return
+            }
+            locationRequest?.accuracy = liveAccuracy
+        } else {
+            awaitsLocationPermission = false
+            locationRequest = LocationRequest(startedAt: Date(), accuracy: liveAccuracy)
+            manager.startUpdatingLocation()
+        }
+    }
+
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let location = locations.last else { return }
-        
+        let status = manager.authorizationStatus
+        let accuracy = manager.accuracyAuthorization
         Task { @MainActor in
-            self.currentLocation = location
-            // Stop updating immediately to save battery on WatchOS
-            self.locationManager.stopUpdatingLocation()
-            
+            guard self.locationManager === manager else { return }
+            self.observeAuthorization(manager, status: status, accuracy: accuracy)
+            guard let request = self.permittedRequest, request.fix == nil,
+                  let location = locations.last(where: { $0.timestamp >= request.startedAt && $0.horizontalAccuracy >= 0 }) else { return }
+            self.locationRequest?.fix = location
+            manager.stopUpdatingLocation()
             do {
-                self.currentWeather = try await WeatherService.shared.weather(for: location)
+                let weather = try await WeatherService.shared.weather(for: location)
+                guard self.locationManager === manager, self.permittedRequest?.fix === location else { return }
+                self.locationRequest?.weather = weather
             } catch {
                 print("Failed to fetch WeatherKit context for watch: \(error)")
             }
         }
     }
-    
+
+    private static func authorized(_ status: CLAuthorizationStatus) -> Bool {
+        status == .authorizedAlways || status == .authorizedWhenInUse
+    }
+
+    private static func permits(_ measured: CLAccuracyAuthorization, under current: CLAccuracyAuthorization) -> Bool {
+        switch measured {
+        case .fullAccuracy: current == .fullAccuracy
+        case .reducedAccuracy: current == .fullAccuracy || current == .reducedAccuracy
+        @unknown default: false
+        }
+    }
+
+    private var permittedRequest: LocationRequest? {
+        guard let request = locationRequest, Self.authorized(locationManager.authorizationStatus),
+              Self.permits(request.accuracy, under: locationManager.accuracyAuthorization) else { return nil }
+        return request
+    }
+
+    private func endLocationAcquisition() {
+        locationManager.stopUpdatingLocation()
+        awaitsLocationPermission = false
+        locationRequest = nil
+    }
+
     func startAcousticCapture() {
         guard !isRecording, !isProcessing, !isRequestingRecordPermission else { return }
         isRequestingRecordPermission = true
@@ -78,10 +139,15 @@ class WatchAcousticManager: NSObject, ObservableObject, AVAudioRecorderDelegate,
     }
 
     private func beginAcousticCapture() {
-        // Fetch fresh coordinates & weather for the payload
+        // A late delegate or weather response belongs to its original recording.
+        locationManager.delegate = nil
+        locationManager = CLLocationManager()
+        locationRequest = nil
+        awaitsLocationPermission = true
+        locationManager.delegate = self
         locationManager.requestWhenInUseAuthorization()
-        locationManager.startUpdatingLocation()
-        
+        observeAuthorization(locationManager, status: locationManager.authorizationStatus, accuracy: locationManager.accuracyAuthorization)
+
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.record, mode: .measurement)
@@ -103,7 +169,7 @@ class WatchAcousticManager: NSObject, ObservableObject, AVAudioRecorderDelegate,
             guard recorder.record(forDuration: 15.0) else {
                 recorder.delegate = nil
                 _ = recorder.deleteRecording()
-                locationManager.stopUpdatingLocation()
+                endLocationAcquisition()
                 try? session.setActive(false)
                 return
             }
@@ -114,6 +180,7 @@ class WatchAcousticManager: NSObject, ObservableObject, AVAudioRecorderDelegate,
             WKInterfaceDevice.current().play(.start)
             
         } catch {
+            endLocationAcquisition()
             print("Failed to initialize watchOS acoustic capture: \(error)")
             isRecording = false
         }
@@ -125,7 +192,10 @@ class WatchAcousticManager: NSObject, ObservableObject, AVAudioRecorderDelegate,
             guard self.audioRecorder?.url == completedURL else { return }
             self.audioRecorder = nil
             self.isRecording = false
-            guard flag else { return }
+            guard flag else {
+                self.endLocationAcquisition()
+                return
+            }
 
             // Provide success thump alerting user audio is complete
             WKInterfaceDevice.current().play(.success)
@@ -144,6 +214,7 @@ class WatchAcousticManager: NSObject, ObservableObject, AVAudioRecorderDelegate,
             } catch {
                 print("Failed to securely delete temporary watchOS audio memory: \(error)")
             }
+            self.endLocationAcquisition()
             self.isProcessing = false
         }
         
@@ -158,17 +229,16 @@ class WatchAcousticManager: NSObject, ObservableObject, AVAudioRecorderDelegate,
                 "deviceLocale": Locale.current.identifier
             ]
             
-            if let location = currentLocation {
-                payload["gpsLatitude"] = location.coordinate.latitude
-                payload["gpsLongitude"] = location.coordinate.longitude
-                payload["gpsElevation"] = location.altitude
+            if let request = permittedRequest, let fix = request.fix {
+                payload["gpsLatitude"] = fix.coordinate.latitude
+                payload["gpsLongitude"] = fix.coordinate.longitude
+                payload["gpsElevation"] = fix.altitude
+                if let weather = request.weather {
+                    payload["weatherCondition"] = weather.currentWeather.condition.description
+                    payload["weatherTemperatureF"] = weather.currentWeather.temperature.converted(to: .fahrenheit).value
+                }
             }
-            
-            if let weather = currentWeather {
-                payload["weatherCondition"] = weather.currentWeather.condition.description
-                payload["weatherTemperatureF"] = weather.currentWeather.temperature.converted(to: .fahrenheit).value
-            }
-            
+
             print("Successfully encoded WatchOS Payload! Keys: \(payload.keys)")
             let sendablePayload = WatchConnectivityPayload(value: payload)
             

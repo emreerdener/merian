@@ -94,9 +94,12 @@ into Merian's current non-visual `/identify-multimodal` request shape:
 }
 ```
 
-`gpsLatitude`, `gpsLongitude`, `gpsElevation` are included only when a location
-fix was obtained. `weatherCondition` and `weatherTemperatureF` are included only
-when `WeatherKit` returned a result.
+Each recording requests its own location fix after permission is granted. The
+Watch accepts a fix measured during that acquisition and uses weather returned
+for that fix. Before the first handoff it checks the current location
+authorization and precision. If permission was revoked or precision was reduced
+during acquisition, audio still goes through with month and locale. A failed
+foreground send reuses the same envelope for background delivery.
 
 ## WatchConnectivity Delivery
 

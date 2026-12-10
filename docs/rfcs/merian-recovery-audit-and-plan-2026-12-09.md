@@ -5,31 +5,41 @@
 ## Recovery handoff · December 10
 
 - **Candidate.** `codex/recovery-20261209` at
-  `96cebfc29a4fa908e4ed83c92a79179b6c090923`, in
-  `/private/tmp/merian-recovery-20261209`. The original checkout retains the
-  incoming work. Removing the 11 approved idle caches reclaimed 7.73 GiB.
-- **App flow.** Ten simulator UI checks passed on iOS 27.0. A synthetic photo
-  and recording each reached an identification and History across relaunch.
-  Reanalysis, prior identification selection and Undo passed. Future saved
-  Identify requests resume through the offline queue. The December 3 warning
-  predates the December 4 upload. Capture on the installed build 279 and iOS
-  27.2.1 still needs a current phone observation.
-- **Feedback loop.** Matched warm Xcode activity fell from 17.216 s to 15.980
-  and 16.040 s. Two ownership checks fell from 53.370 to 2.151 s and 49.367 to
-  2.270 s. Six additional checks had a median of 81.129 s before and 3.120 s
-  after a reviewed test patch on the Mac.
-- **Verification.** The unsigned Release build, 266 Startup Safety methods, 122
-  additional ownership methods and the first 1,600 ordinary methods passed on
-  this candidate. The superseded second group stopped with 1,666 passes, one
-  unsupported receiver test, one cancelled method and 177 unexecuted. The
-  session did acknowledge shutdown. Its measured transfer flag was false on iOS
-  27.0. Both arguments passed on the same binary on the admitted 26.5 guest.
-  Hosted iOS 27.2 and the disposable SQL bridge have separate prerequisites.
-- **Integration batch.** Apply the reviewed Profile Close, Watch recorder and
-  ownership-check repairs. In a 128-scan synthetic library, delaying the
-  per-scan note-authority query until an import was possible took both passes
-  from 256 lookups to 3. Include the scoped change and run the candidate gates.
-  Keep the interrupted-draft pre-save physical audit.
+  `a7ed093a513416bd9bc0624ca862b7c71f59ec5c` in
+  `/private/tmp/merian-recovery-20261209`. The original working copy still has
+  its incoming edits. Deleting the 11 approved idle caches reclaimed 7.73 GiB.
+  The build preflight measured 37.8 GiB free.
+- **App flow.** At `a7ed093a5134` all ten iOS 27.0 UI checks passed in 560.308 s
+  (`35375424bb514fc3b81428940110ff80`). Synthetic photo and audio reached
+  identification and History across relaunch. Reanalysis, restoring a previous
+  identification and Undo passed. Future saved Identify requests resume through
+  the offline queue. The December 3 screenshot predates the December 4 upload.
+  Physical Capture on installed build 279 and iOS 27.2.1 needs a current phone
+  observation.
+- **Changes under integration.** On each of iOS 26.5 and 27.0, two Profile
+  checks confirmed that Close exposed Retry. Two more checked guest access and
+  disabled sign-in controls. The Watch recorder released a refused capture in
+  the controlled fixture. In a 128-scan synthetic library, the two legacy
+  staging passes used 3 note-authority lookups, previously 256. They completed
+  the same four operations.
+- **Build and test timings.** Matched warm Xcode activity fell from 17.216 s to
+  15.980 and 16.040 s. Two ownership checks fell from 53.370 to 2.151 s and
+  49.367 to 2.270 s. Six additional checks fell from a median 81.129 s to 3.120
+  s on the Mac. Median combined library staging and drain time fell from 47.824
+  ms to 27.166 ms in the in-memory fixture.
+- **Verification.** The reviewer cleared the integrated diff `4c43c9417fafae66`.
+  Static preflight, its 16 policy and Swift parity tests, agent asset
+  validation, project guardrails, tooling and all 15 changed Markdown files
+  passed. The generic simulator build passed in 414.097 s. Of 7,933 inventoried
+  methods, the first 465 distinct methods passed, including 266 Startup Safety
+  and 199 focused methods with 63 parameter results. The six ownership method
+  durations totaled 3.601 s, previously 52.734 s on iOS 27.0.
+- **Next batch.** The unsigned device Release build passed in 564.754 s
+  (`56874dc6d0ab4f72889879e315bac48a`) with embedded Watch, Messages, widget and
+  privacy manifest. Integrate the reviewed Watch-only context fix before
+  starting the full ordinary run. The old manager failed 11 of 18 synthetic
+  checks; the correction passed all 18. Hosted iOS 27.2, disposable SQL and
+  physical iPhone/Watch observations have separate prerequisites.
 
 ## Decision summary
 
@@ -422,6 +432,15 @@ incoming 35-file tracked patch and the RFC were verified byte for byte.
    [Hydration](../../apps/ios/Merian/Core/Data/Database/ScanRepository.swift) ·
    [Drain](../../apps/ios/Merian/Core/Data/OfflineSync/Services/LibraryDetailsSyncService.swift)
 
+   Account deletion retains the explicit Settings action and the app's
+   restart/foreground recovery marker. Both reach the same native cleanup owner.
+   Identify admission checks for pending deletion, and destruction waits for the
+   Identify worker to finish. The integrated unit inventory includes the
+   existing erasure tests for joining an active borrower, retrying after partial
+   cleanup and rejecting a changed store parent. Onboarding entry and the Field
+   Chat hosts in Insights, Explore and the species dictionary also have distinct
+   callers.
+
    The documentation index now describes V74 and the normal-OAuth Release
    composition. The selection contract records reader 18 and keeps its earlier
    protocol history. Native selection/Undo uses the authenticated selection RPC
@@ -711,6 +730,15 @@ diff is `38ed276e1e7e`. The fixture-only patch retained in
 `.artifacts/recovery-20261209/profile-recovery-controls-50b9505cb2ef.diff` can
 repeat the test without distributing the injected transitions.
 
+The clean integrated simulator build `7e875de34a974f57b96de1929f164ca2` carries
+fingerprint `b7b424bcd0364316a77fc8cfc854131e596af9c8b7b2cc59c9725427bd75b26f`.
+The fresh inventory includes 7,933 unit methods. Six focused ownership methods
+passed in `ed184cdd950a4eb4983efc0a49acaeea` on iOS 27.0. Their reported method
+durations totaled 3.601 s, versus 52.734 s for the same six inside the prior
+broader run on that guest. The standalone check took 61.512 s including
+simulator setup and teardown. The repeated Mac samples above provide the matched
+workload comparison.
+
 The generic Debug build for this probe spent 370.822 s in Xcode. Its two app
 module emissions took 103.90 s and 103.23 s, and its two unit-test module
 emissions took 45.14 s and 45.35 s. These four intervals did not overlap.
@@ -745,3 +773,18 @@ fifth clock, explicit status without a save, then release and readmission. The
 30 seconds passed to clock settlement are simulated elapsed time. The widget
 fallback assets, public web audio component, and separate Favorites, notes and
 History mutations have retained owners.
+
+The Watch context review traced the live `CLLocationManager` delegate,
+WeatherKit completion and outgoing WatchConnectivity message. The old manager
+kept its last location and weather across recordings. The controlled harness
+failed 11 of 18 assertions, including a denied second recording, delayed prior
+weather and a precision downgrade during audio encoding. A preliminary fix still
+mislabeled a precise sample when a reduced-authorization callback ran under a
+newly full grant. The final patch `726eeb980acff0f4` bound GPS acquisition to
+the live grant and rechecked the current permission before handoff. All 18
+controls passed, including a valid fresh reduced-accuracy fix, a late grant,
+refusal/retry, and replay of the original authorized envelope. The full Watch
+source type-checked with Swift 6 strict concurrency against the watchOS 27.2
+SDK. The retained fixture uses synthetic tokens for location and weather, real
+audio file reads of synthetic bytes and in-process transport. The phone receiver
+has its own unimplemented contract.
