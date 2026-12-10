@@ -121,6 +121,7 @@ struct CoreUtilitiesArchitectureTests {
         _ declaration: String,
         in source: String
     ) -> Bool {
+        guard source.range(of: declaration, options: .literal) != nil else { return false }
         let escaped = NSRegularExpression.escapedPattern(for: declaration)
         let modifiers = [
             "private", "fileprivate", "internal", "package", "public", "open",

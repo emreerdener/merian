@@ -8,6 +8,11 @@ struct PendingExternalImageImport: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     let storedFilename: String
     let receivedAt: Date
+
+    var matchesStoredFilename: Bool {
+        let name = URL(fileURLWithPath: storedFilename)
+        return storedFilename == name.lastPathComponent && name.deletingPathExtension().lastPathComponent == id.uuidString
+    }
 }
 
 enum ExternalImageImportError: LocalizedError, Equatable {
@@ -56,6 +61,9 @@ struct ExternalImageImportSecurityScope: Sendable {
 
 actor ExternalImageImportStore {
     static let shared = ExternalImageImportStore()
+
+    /// The named copy is absent in the same fenced inbox after a receipt sync failed.
+    struct CopyAlreadyRemoved: Error {}
 
     private struct Snapshot: Codable {
         var imports: [PendingExternalImageImport]
@@ -164,7 +172,7 @@ actor ExternalImageImportStore {
     }
 
     func fileURL(for pendingImport: PendingExternalImageImport) -> URL? {
-        guard let rootURL else { return nil }
+        guard pendingImport.matchesStoredFilename, let rootURL else { return nil }
         guard let rootFence = try? SharedMediaInboxLegacyFence(root: rootURL, createIfMissing: false) else { return nil }
         defer { withExtendedLifetime(rootFence) {} }
         let url = fileURL(for: pendingImport, rootURL: rootURL)
@@ -175,10 +183,33 @@ actor ExternalImageImportStore {
     /// entry until the exact, digest-verified file has been unlinked and its
     /// directory synchronized. No failure falls back to a pathname deletion.
     func retireVerified(_ item: PendingExternalImageImport, byteCount: Int64, sha256: String) throws {
-        guard let rootURL, byteCount > 0, byteCount <= PhotoPreparationPolicy.original,
-              SharedMediaAcquisitionEncoding.isHash(sha256),
-              item.storedFilename == URL(fileURLWithPath: item.storedFilename).lastPathComponent,
-              URL(fileURLWithPath: item.storedFilename).deletingPathExtension().lastPathComponent == item.id.uuidString else {
+        guard byteCount > 0, byteCount <= PhotoPreparationPolicy.original,
+              SharedMediaAcquisitionEncoding.isHash(sha256) else { throw SharedMediaStorageFailure.invalid }
+        try retire(item) { fd, size in
+            guard size == byteCount else { throw SharedMediaStorageFailure.conflict }
+            var digest = SHA256(), remaining = byteCount
+            var buffer = [UInt8](repeating: 0, count: 65_536)
+            while remaining > 0 {
+                let count = buffer.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, min($0.count, Int(remaining))) }
+                if count < 0 && errno == EINTR { continue }
+                guard count > 0 else { throw SharedMediaStorageFailure.unavailable }
+                digest.update(data: Data(buffer.prefix(count))); remaining -= Int64(count)
+            }
+            guard digest.finalize().map({ String(format: "%02x", $0) }).joined() == sha256 else {
+                throw SharedMediaStorageFailure.conflict
+            }
+        }
+    }
+
+    /// Recheck a failed bounded read while holding the manifest and the exact regular file.
+    func retireInvalidImageSize(_ item: PendingExternalImageImport) throws {
+        try retire(item) { _, size in
+            guard size == 0 || size > PhotoPreparationPolicy.original else { throw SharedMediaStorageFailure.stale }
+        }
+    }
+
+    private func retire(_ item: PendingExternalImageImport, verify: (Int32, Int64) throws -> Void) throws {
+        guard let rootURL, item.matchesStoredFilename else {
             throw SharedMediaStorageFailure.invalid
         }
         let fence = try SharedMediaInboxLegacyFence(root: rootURL, createIfMissing: false)
@@ -204,18 +235,11 @@ actor ExternalImageImportStore {
             defer { Darwin.close(fd) }
             var before = stat(), after = stat(), named = stat()
             guard fstat(fd, &before) == 0, before.st_mode & S_IFMT == S_IFREG,
-                  before.st_nlink == 1, before.st_size == byteCount else { throw SharedMediaStorageFailure.conflict }
-            var digest = SHA256(), remaining = byteCount
-            var buffer = [UInt8](repeating: 0, count: 65_536)
-            while remaining > 0 {
-                let count = buffer.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, min($0.count, Int(remaining))) }
-                if count < 0 && errno == EINTR { continue }
-                guard count > 0 else { throw SharedMediaStorageFailure.unavailable }
-                digest.update(data: Data(buffer.prefix(count))); remaining -= Int64(count)
-            }
+                  before.st_nlink == 1 else { throw SharedMediaStorageFailure.conflict }
+            try verify(fd, before.st_size)
+            try Task.checkCancellation()
             try checkRoot()
-            guard digest.finalize().map({ String(format: "%02x", $0) }).joined() == sha256,
-                  fstat(fd, &after) == 0,
+            guard fstat(fd, &after) == 0,
                   fstatat(root, item.storedFilename, &named, AT_SYMLINK_NOFOLLOW) == 0,
                   named.st_mode & S_IFMT == S_IFREG, named.st_nlink == 1,
                   before.st_dev == after.st_dev, before.st_ino == after.st_ino,
@@ -230,15 +254,22 @@ actor ExternalImageImportStore {
             // A prior successful unlink may have lost its manifest update.
             guard errno == ENOENT else { throw SharedMediaStorageFailure.conflict }
         }
-        try checkRoot()
-        guard fsync(root) == 0 else { throw SharedMediaStorageFailure.unavailable }
-        snapshot.imports.removeAll { $0.id == item.id }
-        try writeSnapshot(snapshot, rootURL: rootURL)
-        try checkRoot()
-        let manifestFD = openat(root, snapshotFilename, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
-        guard manifestFD >= 0 else { throw SharedMediaStorageFailure.unavailable }
-        defer { Darwin.close(manifestFD) }
-        guard fsync(manifestFD) == 0, fsync(root) == 0 else { throw SharedMediaStorageFailure.unavailable }
+        do {
+            try checkRoot()
+            guard fsync(root) == 0 else { throw SharedMediaStorageFailure.unavailable }
+            snapshot.imports.removeAll { $0.id == item.id }
+            try writeSnapshot(snapshot, rootURL: rootURL)
+            try checkRoot()
+            let manifestFD = openat(root, snapshotFilename, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+            guard manifestFD >= 0 else { throw SharedMediaStorageFailure.unavailable }
+            defer { Darwin.close(manifestFD) }
+            guard fsync(manifestFD) == 0, fsync(root) == 0 else { throw SharedMediaStorageFailure.unavailable }
+        } catch {
+            try checkRoot()
+            var named = stat()
+            guard fstatat(root, item.storedFilename, &named, AT_SYMLINK_NOFOLLOW) < 0, errno == ENOENT else { throw error }
+            throw CopyAlreadyRemoved()
+        }
     }
 
     func remove(_ pendingImport: PendingExternalImageImport) {

@@ -222,6 +222,10 @@
       "counter": "physical",
       "ceiling": 600
     },
+    "apps/ios/Merian/Core/Data/Images/ExternalImageImportStore.swift": {
+      "counter": "physical",
+      "ceiling": 600
+    },
     "apps/ios/Merian/Core/Data/Images/MediaPreparationActor.swift": {
       "counter": "physical",
       "ceiling": 600

@@ -11,18 +11,7 @@ struct CaptureInitialDraftPresentationTests {
         let store = try await SharedMediaCaptureArtifactWriterTests.Store(), owner = try await store.open()
         let accountID = store.base.ownerID
         var currentAccount: UUID? = accountID
-        let base = CaptureWorkspaceDependencies.live(diContainer: .preview)
-        let submission = CaptureSubmissionDependencies(context: base.submission.context,
-            admission: .init(isOnline: { false }, canStartLocally: { _ in false },
-                preview: { _ in .unavailable }, accountID: { currentAccount }),
-            deferredContext: base.submission.deferredContext)
-        let dependencies = CaptureWorkspaceDependencies(scan: base.scan, submission: submission,
-            controls: base.controls, navigation: base.navigation, stagingToolbar: base.stagingToolbar,
-            prepareImage: { _ in nil }, prepareHistoricalAudio: { _ in nil },
-            externalImageImports: base.externalImageImports, downloadRefinementImage: { _ in nil },
-            prewarmConnections: {}, sharedExplorePostId: { _ in nil }, captureGoalAccountId: { $0?.uuidString },
-            requestNotificationAuthorization: { _ in }, feedback: base.feedback)
-        let model = CaptureWorkspaceViewModel(diContainer: .preview, dependencies: dependencies, prewarmHeadersOnInit: false)
+        let model = workspace(accountID: { currentAccount })
         #expect(model.bindDraftToCurrentAccount())
         let session = CaptureInitialDraftSession(identity: .init(ownerID: accountID,
             scanID: store.input.scanID, generation: store.input.submissionGeneration), requireCurrent: {}, resolveOwner: { owner })
@@ -76,6 +65,63 @@ struct CaptureInitialDraftPresentationTests {
         #expect(model.initialDraftLifecycleTask == nil && session.journal == saved)
         #expect(try await session.read(source) == bytes)
         #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
+    private func workspace(accountID: @escaping @MainActor @Sendable () -> UUID?) -> CaptureWorkspaceViewModel {
+        let base = CaptureWorkspaceDependencies.live(diContainer: .preview)
+        let submission = CaptureSubmissionDependencies(context: base.submission.context,
+            admission: .init(isOnline: { false }, canStartLocally: { _ in false },
+                preview: { _ in .unavailable }, accountID: accountID),
+            deferredContext: base.submission.deferredContext)
+        let dependencies = CaptureWorkspaceDependencies(scan: base.scan, submission: submission,
+            controls: base.controls, navigation: base.navigation, stagingToolbar: base.stagingToolbar,
+            prepareImage: { _ in nil }, prepareHistoricalAudio: { _ in nil },
+            externalImageImports: base.externalImageImports, downloadRefinementImage: { _ in nil },
+            prewarmConnections: {}, sharedExplorePostId: { _ in nil }, captureGoalAccountId: { $0?.uuidString },
+            requestNotificationAuthorization: { _ in }, feedback: base.feedback)
+        return CaptureWorkspaceViewModel(diContainer: .preview, dependencies: dependencies, prewarmHeadersOnInit: false)
+    }
+
+    @Test func nativeImportedPhotoRequiresManualIdentifyWithAutomaticSubmissionEnabled() throws {
+        let accountID = UUID()
+        let model = workspace(accountID: { accountID })
+        let settings = model.diContainer.appSettings
+        let original = settings.autoSubmitScans
+        defer { settings.autoSubmitScans = original }
+        settings.autoSubmitScans = true
+        let operation = try #require(model.beginReviewedPhotoImport())
+        #expect(!model.isAutomaticSubmissionArmed)
+        model.completeDraftOperation(operation, succeeded: true)
+        #expect(!model.isAutomaticStagedSubmissionPending)
+    }
+
+    @Test func toolbarRetriesTheMarkedRequestWithoutRestagingFieldNotes() async throws {
+        let h = try SharedMediaNativeAppAdmissionTests.Fixture(), owner = try await h.open()
+        var currentAccount: UUID? = h.ownerID
+        let model = workspace(accountID: { currentAccount })
+        try #require(model.bindDraftToCurrentAccount())
+        let session = CaptureInitialDraftSession(identity: .init(ownerID: h.ownerID, scanID: UUID(), generation: UUID()),
+            requireCurrent: {}, resolveOwner: { owner })
+        model.initialDraftSession = session
+        _ = try await session.retain(itemID: UUID(), bytes: PhotoPreparationTestHarness.image(), role: .sourceImage,
+            contentType: "image/png", context: .init(origin: .imported, cameraVerticalCenter: nil,
+                facts: .init(addedAt: Date(), context: nil)), review: .photo(.init(format: .stillImage, isPro: false,
+                    cropDisplaySize: 1, quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0)))
+        let start = try #require(session.journal)
+        let funding = ScanFundingReservation(accountId: h.ownerID, scanId: session.identity.scanID.uuidString, source: .paidPro)
+        try await session.updateReview(items: start.value.items + [.description(id: UUID(), text: "Saved note")],
+            identifyIntent: .init(funding: funding, preferredGoal: nil))
+        let marked = try #require(session.requestedReceipt)
+        var text = ObservationContext(freeText: "Unsubmitted text")
+        #expect(model.isDraftMutationLocked && model.canRetryInitialDraft)
+        #expect(model.prepareActiveStagedSubmission(descriptionDraft: &text))
+        #expect(model.stagedCapture.observationContexts.isEmpty && text.freeText == "Unsubmitted text" && session.journal == marked)
+        model.isCheckingScanAdmission = true
+        #expect(!model.prepareActiveStagedSubmission(descriptionDraft: &text))
+        model.isCheckingScanAdmission = false
+        currentAccount = UUID()
+        #expect(!model.prepareActiveStagedSubmission(descriptionDraft: &text))
+        try #require(await h.shutdown())
     }
 
     @Test func recordedVideoRetainsOriginalAndCompanionBeforeLivePreview() async throws {

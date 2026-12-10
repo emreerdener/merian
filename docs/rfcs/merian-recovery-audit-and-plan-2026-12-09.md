@@ -454,23 +454,50 @@ preparation has no durable funding context. Selecting it retains the saved
 observation and cannot submit it. Current typed recovery requires a single
 unfinished draft.
 
-**Implementation and next batch.** Local baseline `1bf295b6e` contains the
-incoming candidate and approved setup. Reviewed checkpoint `db46365d4` contains
-the ordering fix, bounded saved-draft admission and fingerprint optimization.
-New work records the original Identify before rendering and continues it through
-the existing local queue. Legacy unmarked drafts stay manual. XCResult
-`eab2b8c41cac44e6a82f34079e12fd9e` passed the pre-render, interrupted derivative
-and explicit-cancellation cases with an untouched second draft. The legacy
-cold-open case also passed. The same run found a path comparison failure in the
-queue architecture suite in this worktree. Subsequent review added the
-lost-readback, quota, consent and exact cancellation checks. The current
-verification set also times the same cold allocation case after removing a
-duplicate full audit from its test setup.
+**Current local candidate.** Baseline `1bf295b6e` includes the incoming working
+copy and approved agent settings. `db46365d4` restores note ordering and cold
+saved-draft admission and speeds up the fingerprint build phase.
+`f15f566672f9b58766faaf3e0adda8fc9aa2ac93` records future Identify requests
+before submission rendering and resumes them through the existing offline queue
+on relaunch. It retains the original sources, crop recipes, ordered notes, goal
+and funding. A v1 journal or an interruption before the first intent save cannot
+establish that the user requested Identify. The independent reviewer cleared the
+account, funding, dispatch and UI changes. Local acceptance and known-response
+recovery have simulator evidence. The installed phone still needs a current
+capture and result.
 
-The next Capture reproducer is an unreadable first image ahead of a valid Photos
-import. Other reviewed candidates are overlapping Messages snapshot writes,
-watch recorder start failures, and an account-recovery sheet that can cover
-Retry. Preserve the established widget fallback resources, the owner's retained
-web audio component and the independent Favorites, notes and History mutation
-paths. The existing phone installation and hosted release gates still lack
-current candidate evidence.
+| Managed XCResult                   | What ran                                                                                                                                                                                                                                                                 | Wall time |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------: |
+| `892f9b07abdc4f728cd2bcaf46ae7577` | Five cold recovery cases, funding, last-slot behavior, six architecture checks and cold allocation                                                                                                                                                                       | 627.612 s |
+| `111b048fefde4f4c9846ab4e8d0971fe` | 11 passed methods, 19 executions. Six cold Identify cases include a blocked sibling resumed in the same wake. Four lost-acknowledgement cases cover reservation and acceptance. Upload stops on withdrawn permission and retains the prior receipt.                      | 707.403 s |
+| `33902166a87c48cab2ce5b41a240b727` | Both failed-save credit cases, twelve primary transport cases, sealed-completion recovery, three post-response cancellation/claim cases and network source ownership passed. The sole failing method reproduced an unreadable Photos inbox head blocking the next image. | 532.277 s |
+
+The queue declaration-owner check fell from 7.809 s to 0.711 s. All six
+queue-architecture methods passed in 0.792 s. The cold-allocation fixture fell
+from 36.755 s to 32.281 s in one matched case after removing a duplicate audit.
+The complete historical 18-case fixture has no matched after timing. The full
+local iOS CI tooling gate, project and migration guardrails, Edge DTO contract
+and project agent validation passed. Fifteen synthetic backend
+staging/completion checks passed with outbound network disabled. Hosted
+milestone gates are Production Readiness (Release archive, unit shards and
+critical UI), Startup Safety, iOS Project Guardrails and Supabase Candidate
+Validation. Local Xcode 27.2 and its iOS 26.5 simulator cannot issue the hosted
+Xcode 27.0 receipts.
+
+**Import and toolbar baseline.** `880322b5564b48e2999a052b78f4962a` (383.260 s
+wall) passed the two-receipt FIFO, admission and capacity checks. The toolbar
+test reproduced an enabled Identify action rejecting the saved request at
+preparation. The prefilter baselines for the policy and utilities
+declaration-owner methods were 53.370 s and 49.367 s respectively. Existing UI
+checks still cover the earlier product. On the latest backend source, 1,815
+files passed Deno lint and 605 migration-contract tests passed.
+
+**Next batch.** Run the four journey selectors, six critical UI checks and
+Startup Safety on the integration candidate. For Messages, pause an older image
+download in a disposable root, publish an updated two-row snapshot and then
+finish the original request. Check the latest caption and both image files. For
+Watch, check `WatchAcousticManager` after a refused recorder start. The paired
+Watch and current iPhone flows still require a hardware check. Inspect the
+recovery sheet's dismissal in `LibraryAccountAccessView` before changing the
+Retry interaction. Preserve the widget fallback assets, public web audio
+component and separate Favorites, notes and History mutations.

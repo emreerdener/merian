@@ -107,6 +107,7 @@ struct CorePolicyOwnershipArchitectureTests {
         _ declaration: String,
         in source: String
     ) -> Bool {
+        guard source.range(of: declaration, options: .literal) != nil else { return false }
         let escapedDeclaration = NSRegularExpression.escapedPattern(
             for: declaration
         )

@@ -93,19 +93,22 @@ extension CaptureWorkspaceViewModel {
 
             let importStore = self.dependencies.externalImageImports
             let hasTerminalFailure = await importStore.consumeTerminalFailure()
-            let hasPendingImport = !(await importStore.pendingImports()).isEmpty
-            if hasTerminalFailure || hasPendingImport {
+            let first = await importStore.pendingImports().first
+            if hasTerminalFailure || first != nil {
                 let didDismissSheet = self.prepareForExternalImageImportPresentation()
                 if hasTerminalFailure {
                     self.offlineToastMessage = .error("Naturebook couldn’t import that photo.")
                 }
-                if hasPendingImport {
+                if let first {
                     if didDismissSheet {
                         self.operationState
                             .deferExternalImageImportUntilSheetDismissal()
                         return
                     }
-                    _ = await self.importNextPendingExternalImage()
+                    if await self.importPendingExternalImage(first) == .terminalFailure,
+                       let next = await importStore.pendingImports().first, next.id != first.id {
+                        self.importPendingExternalImageIfPossible()
+                    }
                 }
             }
         }
@@ -113,11 +116,13 @@ extension CaptureWorkspaceViewModel {
 
     func importNextPendingExternalImage() async -> ExternalImageImportAttemptResult {
         guard !usesNativePhotoComposition else { return .temporarilyBlocked }
-        let importStore = dependencies.externalImageImports
-        guard let pendingImport = await importStore.pendingImports().first else {
-            return .noPendingImport
-        }
+        guard let first = await dependencies.externalImageImports.pendingImports().first else { return .noPendingImport }
+        return await importPendingExternalImage(first)
+    }
 
+    private func importPendingExternalImage(_ pendingImport: PendingExternalImageImport) async -> ExternalImageImportAttemptResult {
+        guard !usesNativePhotoComposition else { return .temporarilyBlocked }
+        let importStore = dependencies.externalImageImports
         if usesInitialDraftComposition {
             return await importInitialExternalImage(pendingImport)
         }
@@ -247,6 +252,10 @@ extension CaptureWorkspaceViewModel {
         outcome: String
     ) async {
         await dependencies.externalImageImports.remove(pendingImport)
+        reportExternalImageImportFailure(pendingImport, outcome: outcome)
+    }
+
+    func reportExternalImageImportFailure(_ pendingImport: PendingExternalImageImport, outcome: String) {
         operationState.clearExternalImportPresentationHistory(
             for: pendingImport.id
         )

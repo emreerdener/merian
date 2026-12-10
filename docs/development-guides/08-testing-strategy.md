@@ -5533,11 +5533,14 @@ before release.
   boundary without UI automation. `AppURLRoutingTests` locks
   Google/deep-link/file/Supabase URL precedence; the store suite proves security
   scope begins before validation, verifies the inbox survives a new store
-  instance, recover committed orphan copies, remove interrupted copies, persist
-  onboarding-safe terminal feedback, and exercise real ImageIO plus dictionary
-  fixtures for date/GPS, date-only, coordinate-only, absent, incomplete, and
-  malformed metadata. Telemetry tests prove a gallery item never falls back to
-  the current device location.
+  instance, and checks orphan recovery, interrupted copies and onboarding-safe
+  terminal feedback. Native import tests keep provider originals while retiring
+  an exact invalid inbox copy, including a lost receipt write after unlink. Its
+  preflight entry matches the image owner’s existing 600 physical-line ceiling.
+  Metadata tests exercise real ImageIO plus dictionary fixtures for date/GPS,
+  date-only, coordinate-only, absent, incomplete, and malformed metadata.
+  Telemetry tests prove a gallery item never falls back to the current device
+  location.
 - **`QueuedScanExtractionTests` gallery replay cases**: Persist gallery
   provenance in the existing visual-media manifest and prove offline replay
   keeps embedded dates while omitting a queue bookkeeping timestamp when the

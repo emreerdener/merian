@@ -83,9 +83,8 @@ unfinished onboarding. Terminal intake feedback is journaled as well, so an
 unsupported file or provider-copy failure received during onboarding is shown
 once the Capture workspace exists. A pending file is retained while import is
 temporarily blocked and is removed only after successful staging or a terminal
-missing/unreadable-image failure. Once the image is staged, the normal staging
-and crop lifecycle owns it; cancelling the required crop removes the staged item
-and does not restore the inbox receipt.
+missing/unreadable-image failure. When the image is staged, closing review keeps
+it in the draft. Removing it requires the existing explicit removal action.
 
 ## Capture Workspace Handoff
 
@@ -134,18 +133,17 @@ the paywall with no staged image or crop. If Pro entitlement later changes, the
 workspace dismisses the paywall and waits for its matching root-sheet
 `onDismiss` before retrying the retained receipt. Admission remains blocked
 while that paywall is mounted or dismissing, preventing crop from appearing
-behind it. An allowed or offline queue-only route prepares the image through the
-shared file-backed `PreparedStagedImageLoader`, checks capacity and quota again
-after preparation, and commits exactly one item with `requiresCrop: true`.
+behind it. The native Capture path retains the original in the draft and
+verifies its identity before retiring the inbox copy. The file-backed gallery
+path rechecks capacity and quota, stages one image and opens its review.
 Submission repeats the admission preview because the entry check is advisory and
 reserves no quota.
 
-After the required crop, staged review remains the default. An attempt started
-with Auto-submit enabled in an empty draft may submit after preparation and its
-initial required crop. Turning Auto-submit on later, removing items, or
-recropping cannot arm the existing attempt. Every path uses the same durable
-queue and recipient-preflight contract; failure before durable acceptance
-preserves the source draft. See the
+Imported photos stay in review until the user taps Identify, including when
+Auto-submit is enabled. A permanently unreadable inbox copy produces the
+existing import error. Capture can then try the next receipt. Quota, capacity
+and temporary storage failures preserve the pending import. The Photos original
+stays with its provider. See the
 [capture contract](./29-staged-capture-review.md).
 
 ## Metadata and Privacy

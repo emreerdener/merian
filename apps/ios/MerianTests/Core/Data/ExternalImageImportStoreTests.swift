@@ -27,6 +27,76 @@ struct ExternalImageImportStoreTests {
         #expect(await store.pendingImports() == [])
     }
 
+    @MainActor @Test(arguments: ["unreadable", "GIF", "empty", "oversized"])
+    func nativeInboxValidationRetiresOnlyProvenInvalidBytesForTheCurrentDraft(kind: String) async throws {
+        let root = makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("source.jpg"), secondURL = root.appendingPathComponent("second.png")
+        let valid = PhotoPreparationTestHarness.image()
+        try valid.write(to: secondURL)
+        let invalid: Data
+        switch kind {
+        case "GIF": invalid = try #require(Data(base64Encoded: "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="))
+        case "empty", "oversized": invalid = Data()
+        default: invalid = Data("unreadable".utf8)
+        }
+        try invalid.write(to: source)
+        if kind == "oversized" {
+            let file = try FileHandle(forWritingTo: source)
+            try file.truncate(atOffset: UInt64(PhotoPreparationPolicy.original + 1))
+            try file.close()
+        }
+        let store = ExternalImageImportStore(rootURL: root.appendingPathComponent("Inbox"))
+        let item = try await store.stageIncomingImage(at: source), second = try await store.stageIncomingImage(at: secondURL)
+        let url = try #require(await store.fileURL(for: item))
+        await #expect(throws: SharedMediaStorageFailure.closed) {
+            _ = try await CaptureInitialSourceAttempt.readInboxImage(item, inbox: store) { throw SharedMediaStorageFailure.closed }
+        }
+        let wrong = PendingExternalImageImport(id: second.id, storedFilename: item.storedFilename, receivedAt: item.receivedAt)
+        await #expect(throws: (any Error).self) {
+            _ = try await CaptureInitialSourceAttempt.readInboxImage(wrong, inbox: store, requireCurrent: {})
+        }
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        #expect(await store.pendingImports() == [item, second])
+        #expect(try await CaptureInitialSourceAttempt.readInboxImage(item, inbox: store, requireCurrent: {}) == nil)
+        let loaded = try await CaptureInitialSourceAttempt.readInboxImage(second, inbox: store, requireCurrent: {})
+        #expect(loaded?.bytes == valid && loaded?.contentType == "image/png")
+        #expect(await store.pendingImports() == [second])
+        #expect(FileManager.default.fileExists(atPath: source.path) && FileManager.default.fileExists(atPath: secondURL.path))
+    }
+
+    @MainActor @Test func invalidCopyRemovedBeforeReceiptFailureAdvancesToNextImage() async throws {
+        let root = makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = FailingSnapshotManager()
+        let store = ExternalImageImportStore(fileManager: manager, rootURL: root.appendingPathComponent("Inbox"))
+        let original = root.appendingPathComponent("invalid.png"), valid = root.appendingPathComponent("valid.png")
+        let bytes = Data("invalid image".utf8)
+        try bytes.write(to: original)
+        try PhotoPreparationTestHarness.image().write(to: valid)
+        let first = try await store.stageIncomingImage(at: original), next = try await store.stageIncomingImage(at: valid)
+        let copy = try #require(await store.fileURL(for: first))
+        manager.failNextDirectoryPreparation()
+        #expect(try await CaptureInitialSourceAttempt.readInboxImage(first, inbox: store, requireCurrent: {}) == nil)
+        #expect(!FileManager.default.fileExists(atPath: copy.path))
+        #expect(try Data(contentsOf: original) == bytes)
+        #expect(await store.pendingImports() == [next])
+        #expect(try await CaptureInitialSourceAttempt.readInboxImage(next, inbox: store, requireCurrent: {})?.contentType == "image/png")
+    }
+
+    private final class FailingSnapshotManager: FileManager, @unchecked Sendable {
+        private let lock = NSLock()
+        private var shouldFail = false
+
+        func failNextDirectoryPreparation() { lock.withLock { shouldFail = true } }
+
+        override func createDirectory(at url: URL, withIntermediateDirectories intermediates: Bool,
+                                      attributes: [FileAttributeKey: Any]? = nil) throws {
+            if lock.withLock({ let fail = shouldFail; shouldFail = false; return fail }) { throw CocoaError(.fileWriteUnknown) }
+            try super.createDirectory(at: url, withIntermediateDirectories: intermediates, attributes: attributes)
+        }
+    }
+
     private final class SecurityScopeRecorder: @unchecked Sendable {
         private let lock = NSLock()
         private var active = false

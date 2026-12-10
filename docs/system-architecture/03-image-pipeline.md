@@ -119,9 +119,9 @@ focus, and framing.
 
 Camera preparation overlaps detection with display-payload preparation. Gallery
 imports are detected after bounded preparation and then recalculated from the
-confirmed square-crop bytes; required-crop auto-submit waits for that
-recalculation. Historical reanalysis uses the same file-backed prepared-image
-seam. The accepted region is attached to `IdentifyVisualMediaItem` and
+confirmed square-crop bytes before the manual Identify action uses them.
+Historical reanalysis uses the same file-backed prepared-image seam. The
+accepted region is attached to `IdentifyVisualMediaItem` and
 `ActiveScanMedia.focusRegionsBySourceIndex`, ensuring the Insight overlay and AI
 request use the same rectangle. Gemini still receives the entire post-crop
 image, so focus metadata adds context without another crop, image part, storage
@@ -234,18 +234,12 @@ through `MediaPreparationActor`. Historical GPS/weather metadata is converted
 into a `HistoricalEnvironmentContextSnapshot: Sendable` before leaving the main
 actor, and the detached task returns only `PreparedStagedImage` values (`Data` +
 sendable metadata + budget metrics). A single main-actor commit then appends the
-final `StagedImage` array entries. For user-selected photo-library imports, that
-commit passes `requiresCrop: true`; the view model tracks the staged image IDs
-in `requiredGalleryCropImageIds` and presents the square crop editor before any
-analysis submission can start. Because SwiftUI mounts the full-screen cover
-after observing that state, `shouldSuppressCaptureChromeForCrop` hides both
-bottom capture-chrome layers from the required-ID commit through crop dismissal.
-The bottom layers are hidden without adding a workspace-level transition canvas;
-`CropSheetModifier`'s `fullScreenCover` is the sole full-screen owner. This
-keeps the staged **Identify** tray out of the handoff without leaving an
-input-blocking overlay behind after a background/foreground transition. This
-preserves Swift 6 isolation rules while removing repeated `MainActor.run` hops
-during gallery imports.
+final `StagedImage` array entries. For photo-library imports,
+`presentsReview: true` revokes automatic submission and opens the staged image
+in review. Capture hides the bottom controls while the review presentation owns
+them. The matching dismissal restores those controls. In the native draft path,
+Capture saves the source and its review recipe before presenting the staged
+image.
 
 Photos share-sheet files join the same preparation seam through a separate
 durability boundary. `MerianApp.onOpenURL` validates that the incoming file's
@@ -258,27 +252,25 @@ historical WeatherKit/reverse-geocode path; date-only and coordinate-only files
 preserve only the available values. If Photos share Options excludes Location,
 the delivered file contains no usable GPS pair and no coordinates are added.
 
-`CaptureWorkspaceViewModel.importPendingExternalImageIfPossible()` applies the
-normal gallery quota and capacity checks before and after asynchronous
-preparation, calls the shared file-backed `PreparedStagedImageLoader`, and
-commits one image with `requiresCrop: true`. Quota- or capacity-blocked files
-remain in the inbox and retry when entitlement or staging state changes.
-Successful staging or terminal decode failure acknowledges and removes the
-durable receipt. From the crop onward, confirmation preferences, live inference,
-and offline queuing are identical to an in-app gallery pick.
+`CaptureWorkspaceViewModel.importPendingExternalImageIfPossible()` checks
+admission before the image is read. The native draft keeps its original and
+verifies the matching inbox copy before acknowledging it. The file-backed
+gallery path prepares one image and rechecks capacity and quota before
+committing it with review. A temporary block keeps the receipt for retry. An
+unusable copy can be retired so the next pending photo can enter review.
 
 The refinement path now shares that same actor-backed prepared-image staging
 helper instead of issuing an eager `Data(contentsOf:)` copy of the stored scan
 image. `startRefinementScan(from:)` builds a `PreparedStagedImageRequest`, sends
 it through the injected async `PreparedStagedImageLoader`, and then commits the
-result on the main actor without `requiresCrop`. In production the loader
-delegates to `MediaPreparationActor.prepareStillImage(fileURL:isPro:)`, so both
-the tier-sized inference payload and the 2048 px display payload pass the same
-dimension/byte-budget contract as gallery imports. Tests stub the same seam to
-verify request routing and staging state transitions without UI automation,
-while `MediaPreparationActorTests` pins the production budgets directly.
-Refinement staging must never retain the original full-size file bytes in
-`StagedImage.displayData`.
+result on the main actor for the existing refinement editor. In production the
+loader delegates to `MediaPreparationActor.prepareStillImage(fileURL:isPro:)`,
+so both the tier-sized inference payload and the 2048 px display payload pass
+the same dimension/byte-budget contract as gallery imports. Tests stub the same
+seam to verify request routing and staging state transitions without UI
+automation, while `MediaPreparationActorTests` pins the production budgets
+directly. Refinement staging must never retain the original full-size file bytes
+in `StagedImage.displayData`.
 
 Image-import admission happens before this preparation pipeline starts.
 `PhotoLibraryButton` and the staged toolbar's add-photo action await
@@ -299,22 +291,13 @@ already-decoded image instead of calling `UIImage(data:)` on the main actor
 during the final commit step.
 
 Using the already-decoded `CGImage` directly for camera captures eliminates a
-WebP round-trip decode step (encode to `Data` → decode back to `UIImage`). The
-`stagedCapture.images.count` change is what the
-`onChange(of: viewModel.stagedCapture.images.count)` observer in
-`CaptureWorkspaceView` watches to auto-trigger staged submission. The camera,
-video, and crop-confirmed commit paths first call
-`beginAutomaticStagedSubmissionIfEligible()` in the same MainActor mutation that
-adds or finalizes the media. That helper consumes attempt-bound eligibility
-created at capture entry, retaining preference-revision, full-composition,
-refinement, readiness, and required-crop checks. It cannot infer automatic
-intent from a later single-item draft or setting change. See the
+WebP round-trip decode step. When a capture completes,
+`beginAutomaticStagedSubmissionIfEligible()` checks the original attempt,
+preference revision, composition and readiness. The orchestration modifier
+observes `isAutomaticStagedSubmissionPending`. The Identify tray returns if
+admission fails and the media remains staged. Gallery imports enter manual
+review. See the
 [staged-review contract](../features-and-hardware/29-staged-capture-review.md).
-The observer consumes that explicit ownership instead of inferring intent one
-render later. `shouldPresentActiveScanToolbar` suppresses the manual
-**Identify** tray while ownership is pending, preventing a staged-control flash;
-if admission fails, the attempt releases ownership but retains the staged media
-so the toolbar becomes the explicit retry path.
 
 `CameraPhotoCaptureCoordinator` atomically claims the exact still-photo request
 before `CameraManager.photoOutput(_:didFinishProcessingPhoto:)` evaluates its
@@ -514,17 +497,15 @@ review. `CropSheetModifier` updates staged images through
 `StagedImage.replacing(...)`, which preserves the original `id` and `addedAt`
 timestamp while replacing bytes and crop metadata. That timestamp is part of the
 mixed-media timeline contract; resetting it during a crop would reorder images
-relative to audio, video, or description items before inference. For required
-photo-library crops, `CropSheetModifier` waits for the display-data crop task to
-finish before calling `completeRequiredGalleryCrop(for:)`; if the 2048 px
-display crop fails, it falls back to the confirmed inference crop bytes rather
-than leaving the original display payload in place. Only after the final
-required gallery crop is complete can the default single-image flow auto-submit.
-`ImageCropperView` places its close/delete controls in a native
-`NavigationStack` toolbar using `.topBarLeading` and `.topBarTrailing`. UIKit
-therefore owns the status-bar, Dynamic Island, rotation, and window-size safe
-area instead of trusting a full-screen cover's `GeometryProxy`, which can report
-a zero top inset while its content still begins at the physical screen edge.
+relative to audio, video, or description items before inference. In photo
+review, `finishPhotoReviewCommit` completes the pending action after the crop
+has been saved. Choosing Identify submits the reviewed composition. Closing
+review keeps the imported image staged. `ImageCropperView` places its
+close/delete controls in a native `NavigationStack` toolbar using
+`.topBarLeading` and `.topBarTrailing`. UIKit therefore owns the status-bar,
+Dynamic Island, rotation, and window-size safe area instead of trusting a
+full-screen cover's `GeometryProxy`, which can report a zero top inset while its
+content still begins at the physical screen edge.
 
 **Implementation**: Uses `CGImageSourceCreateThumbnailAtIndex` with
 `kCGImageSourceCreateThumbnailFromImageAlways: true` and

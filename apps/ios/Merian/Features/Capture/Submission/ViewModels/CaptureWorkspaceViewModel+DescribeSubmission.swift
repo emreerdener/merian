@@ -63,6 +63,9 @@ extension CaptureWorkspaceViewModel {
     /// The toolbar must not clear a rejected draft or submit evidence without it.
     /// Synchronous preparation also snapshots text before asynchronous admission begins.
     func prepareActiveStagedSubmission(descriptionDraft: inout ObservationContext) -> Bool {
+        if canRetryInitialDraft {
+            return diContainer.nativeMediaLifecycle.sceneLifecycle.isReady && isDraftReadyForSubmission
+        }
         if reanalysisEditor?.isFrozen == true {
             return isDraftReadyForSubmission && isDraftAccountCurrent
         }

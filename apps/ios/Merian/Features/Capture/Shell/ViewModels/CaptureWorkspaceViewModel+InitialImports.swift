@@ -3,14 +3,19 @@ import PhotosUI
 import SwiftUI
 
 extension CaptureWorkspaceViewModel {
+    func beginReviewedPhotoImport() -> CaptureDraftSession.Operation? {
+        guard let operation = beginDraftOperation() else { return nil }
+        revokeAutomaticSubmission()
+        return operation
+    }
+
     func importInitialPhotoItems(_ items: [PhotosPickerItem]) {
         guard initialDraftMutationTask == nil, let account = dependencies.submission.admission.accountID(),
-              let operation = beginDraftOperation() else { return }
+              let operation = beginReviewedPhotoImport() else { return }
         let generation = draftSession.generation
         let isPro = dependencies.scan.canStartProScan()
         let selected = items.prefix(availableStagedCaptureSlots).map { (UUID(), $0) }
         selectedPhotoItems.removeAll()
-        revokeAutomaticSubmission()
         initialDraftMutationTask = Task { @MainActor [self] in
             var succeeded = false
             defer {

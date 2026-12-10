@@ -459,6 +459,32 @@ extension CaptureWorkspaceViewModelRefinementTests {
         XCTAssertTrue(remainingImports.isEmpty)
     }
 
+    func testUnreadableHeadDoesNotBlockNextExternalImport() async throws {
+        enableUnlimitedFreeScansForTest()
+        defer { restoreFreeScanLimitForTest() }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let bad = root.appendingPathComponent("unreadable.jpg"), good = root.appendingPathComponent("valid.png")
+        try Data("invalid image".utf8).write(to: bad)
+        try makePNGData().write(to: good)
+        let store = ExternalImageImportStore(rootURL: root.appendingPathComponent("Inbox"))
+        let first = try await store.stageIncomingImage(at: bad)
+        _ = try await store.stageIncomingImage(at: good)
+        let prepared = makePreparedStagedImage()
+        let viewModel = CaptureWorkspaceViewModel(diContainer: .preview, preparedImageLoader: { request in
+            if request.fileURL.lastPathComponent == first.storedFilename { throw MediaPreparationError.unreadableImage }
+            return prepared
+        }, prewarmHeadersOnInit: false, externalImageImportStore: store)
+        viewModel.importPendingExternalImageIfPossible()
+        try await waitUntil { viewModel.imageToCrop != nil && !viewModel.draftSession.hasUnresolvedWork }
+        XCTAssertEqual(viewModel.stagedCapture.images.count, 1)
+        XCTAssertEqual(viewModel.imageToCrop?.id, viewModel.stagedCapture.images.first?.original.id)
+        let remaining = await store.pendingImports()
+        XCTAssertTrue(remaining.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: bad.path) && FileManager.default.fileExists(atPath: good.path))
+    }
+
     func testServerDeniedExternalImageImportIsRetainedBeforePreparationAndCrop() async throws {
         enableUnlimitedFreeScansForTest()
         ScanAdmissionManager.shared.overridingPreview = { _ in
