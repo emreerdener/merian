@@ -64,7 +64,7 @@ struct RevenueCatArchitectureTests {
 
         let actualPaths = try Set(
             swiftFiles(below: revenueCatRoot).map {
-                String($0.path.dropFirst(revenueCatRoot.path.count + 1))
+                try $0.testSourcePath(relativeTo: revenueCatRoot)
             }
         )
         #expect(actualPaths == Self.ownerPaths)

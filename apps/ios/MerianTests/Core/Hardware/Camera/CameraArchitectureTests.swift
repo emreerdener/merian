@@ -317,7 +317,7 @@ struct CameraArchitectureTests {
         var sources: [(relativePath: String, contents: String)] = []
 
         for case let file as URL in enumerator where file.pathExtension == "swift" {
-            let relativePath = String(file.path.dropFirst(root.path.count + 1))
+            let relativePath = try file.testSourcePath(relativeTo: root)
             sources.append((
                 relativePath,
                 try String(contentsOf: file, encoding: .utf8)

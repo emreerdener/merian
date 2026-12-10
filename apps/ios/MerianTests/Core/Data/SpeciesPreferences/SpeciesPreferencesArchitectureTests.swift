@@ -6,17 +6,14 @@ struct SpeciesPreferencesArchitectureTests {
     @Test func productionInventoryAndImportsAreExact() throws {
         let root = try speciesPreferencesRoot()
         let actualPaths = try Set(swiftFiles(below: root).map {
-            $0.path.replacingOccurrences(of: root.path + "/", with: "")
+            try $0.testSourcePath(relativeTo: root)
         })
 
         #expect(actualPaths == Self.expectedProductionPaths)
         #expect(Set(Self.expectedImportsByPath.keys) == actualPaths)
 
         for file in try swiftFiles(below: root) {
-            let relativePath = file.path.replacingOccurrences(
-                of: root.path + "/",
-                with: ""
-            )
+            let relativePath = try file.testSourcePath(relativeTo: root)
             let source = try contents(of: file)
             let imports = Set(
                 source.split(separator: "\n")
@@ -42,10 +39,7 @@ struct SpeciesPreferencesArchitectureTests {
             let owners = try coreSources.compactMap { file -> String? in
                 let source = try contents(of: file)
                 guard source.contains(declaration) else { return nil }
-                return file.path.replacingOccurrences(
-                    of: repositoryRoot.path + "/",
-                    with: ""
-                )
+                return try file.testSourcePath(relativeTo: repositoryRoot)
             }
             #expect(owners == [expectedPath])
         }
@@ -67,10 +61,7 @@ struct SpeciesPreferencesArchitectureTests {
     @Test func filesStayBoundedAndSupabaseResolutionStaysInClient() throws {
         let root = try speciesPreferencesRoot()
         for file in try swiftFiles(below: root) {
-            let relativePath = file.path.replacingOccurrences(
-                of: root.path + "/",
-                with: ""
-            )
+            let relativePath = try file.testSourcePath(relativeTo: root)
             let source = try contents(of: file)
             #expect(
                 lineCount(of: source) <= 600,

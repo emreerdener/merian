@@ -127,7 +127,7 @@ struct PurchasePrincipalArchitectureTests {
 
         let actualPaths = try Set(
             swiftFiles(below: purchaseRoot).map {
-                String($0.path.dropFirst(purchaseRoot.path.count + 1))
+                try $0.testSourcePath(relativeTo: purchaseRoot)
             }
         )
         #expect(actualPaths == Self.ownerPaths)

@@ -67,13 +67,18 @@ final class StoreRecoveryArchitectureTests: XCTestCase {
     }
 
     func testStoreRecoveryProductionFilesStayWithinReviewGuard() throws {
-        try assertFilesStayWithinReviewGuard(productionSwiftSources())
+        let root = try DatabaseActorTestSupport.repositoryRoot()
+        let policy = try IOSSourceSizePolicy.load(root: root)
+        let productionRoot = root.appendingPathComponent(policy.productionRoot)
+        try assertFilesStayWithinReviewGuard(productionSwiftSources()) { source in
+            policy.productionRule(for: try source.testSourcePath(relativeTo: productionRoot))
+        }
     }
 
     func testStoreRecoveryTestFilesStayWithinReviewGuard() throws {
-        try assertFilesStayWithinReviewGuard(
-            swiftSources(under: testSourceRoot)
-        )
+        try assertFilesStayWithinReviewGuard(swiftSources(under: testSourceRoot)) { _ in
+            .init(counter: .segments, ceiling: 600)
+        }
     }
 
     func testPureStoreRecoveryLayersDoNotOwnEffects() throws {
@@ -222,16 +227,11 @@ final class StoreRecoveryArchitectureTests: XCTestCase {
     }
 
     private func assertFilesStayWithinReviewGuard(
-        _ sourceURLs: [URL]
+        _ sourceURLs: [URL], ruleFor: (URL) throws -> IOSSourceSizePolicy.Rule
     ) throws {
-        let root = try DatabaseActorTestSupport.repositoryRoot()
-        let policy = try IOSSourceSizePolicy.load(root: root)
-        let productionRoot = root.appendingPathComponent(policy.productionRoot).path + "/"
         for sourceURL in sourceURLs {
             let source = try String(contentsOf: sourceURL, encoding: .utf8)
-            let rule = sourceURL.path.hasPrefix(productionRoot)
-                ? policy.productionRule(for: String(sourceURL.path.dropFirst(productionRoot.count)))
-                : IOSSourceSizePolicy.Rule(counter: .segments, ceiling: 600)
+            let rule = try ruleFor(sourceURL)
             let lineCount = rule.count(source)
 
             XCTAssertLessThanOrEqual(

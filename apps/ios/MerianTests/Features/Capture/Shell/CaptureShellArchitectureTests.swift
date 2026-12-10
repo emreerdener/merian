@@ -90,9 +90,9 @@ final class CaptureShellArchitectureTests: XCTestCase {
         let productionRoot = repository.appendingPathComponent(
             "apps/ios/Merian"
         )
-        let controlsPrefix = controlsRoot.path + "/"
+        let controlsPrefix = try controlsRoot.testSourcePath(relativeTo: productionRoot) + "/"
         for file in try swiftFiles(in: productionRoot)
-            where !file.path.hasPrefix(controlsPrefix) {
+            where try !file.testSourcePath(relativeTo: productionRoot).hasPrefix(controlsPrefix) {
             let contents = try String(contentsOf: file, encoding: .utf8)
             for leafControlType in leafControlTypes {
                 XCTAssertFalse(

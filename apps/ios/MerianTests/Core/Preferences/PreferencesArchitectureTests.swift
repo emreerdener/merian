@@ -6,7 +6,7 @@ struct PreferencesArchitectureTests {
     @Test func extractedOwnerInventoryIsExact() throws {
         let root = try preferencesRoot()
         let actualPaths = try Set(swiftFiles(below: root).map {
-            $0.path.replacingOccurrences(of: root.path + "/", with: "")
+            try $0.testSourcePath(relativeTo: root)
         })
 
         #expect(actualPaths == Self.expectedProductionPaths)
@@ -25,10 +25,7 @@ struct PreferencesArchitectureTests {
             let owners = try coreSources.compactMap { file -> String? in
                 let source = try contents(of: file)
                 guard source.contains(declaration) else { return nil }
-                return file.path.replacingOccurrences(
-                    of: repositoryRoot.path + "/",
-                    with: ""
-                )
+                return try file.testSourcePath(relativeTo: repositoryRoot)
             }
             #expect(owners == [expectedPath])
         }
@@ -43,10 +40,7 @@ struct PreferencesArchitectureTests {
         let root = try preferencesRoot()
         for file in try swiftFiles(below: root) {
             let source = try contents(of: file)
-            let relativePath = file.path.replacingOccurrences(
-                of: root.path + "/",
-                with: ""
-            )
+            let relativePath = try file.testSourcePath(relativeTo: root)
             let lineCount = source.split(
                 separator: "\n",
                 omittingEmptySubsequences: false

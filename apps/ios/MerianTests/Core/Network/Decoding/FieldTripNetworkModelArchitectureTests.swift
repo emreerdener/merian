@@ -36,10 +36,7 @@ struct FieldTripNetworkModelArchitectureTests {
         )
         let sources = try Dictionary(uniqueKeysWithValues: swiftFiles(below: productionRoot).map {
             (
-                $0.path.replacingOccurrences(
-                    of: productionRoot.path + "/",
-                    with: ""
-                ),
+                try $0.testSourcePath(relativeTo: productionRoot),
                 try String(contentsOf: $0, encoding: .utf8)
             )
         })

@@ -53,10 +53,7 @@ struct OnboardingArchitectureTests {
         ]
 
         for file in try swiftFiles(in: root) {
-            let relativePath = file.path.replacingOccurrences(
-                of: root.path + "/",
-                with: ""
-            )
+            let relativePath = try file.testSourcePath(relativeTo: root)
             let isAllowedOwner = relativePath.contains("/Services/")
                 || relativePath.hasPrefix("Permissions/Location/")
             guard !isAllowedOwner else { continue }

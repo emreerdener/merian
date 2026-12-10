@@ -7,7 +7,7 @@ struct ConsentArchitectureTests {
         let consentRoot = try securityRoot().appendingPathComponent("Consent")
         let actualPaths = try Set(
             swiftFiles(below: consentRoot).map {
-                String($0.path.dropFirst(consentRoot.path.count + 1))
+                try $0.testSourcePath(relativeTo: consentRoot)
             }
         )
         #expect(actualPaths == Self.extractedOwnerPaths)
@@ -604,9 +604,7 @@ struct ConsentArchitectureTests {
                 lineCount(source) <= 600,
                 "\(file.lastPathComponent) exceeded the Consent review ceiling"
             )
-            let relativePath = String(
-                file.path.dropFirst(consentRoot.path.count + 1)
-            )
+            let relativePath = try file.testSourcePath(relativeTo: consentRoot)
             guard relativePath.hasPrefix("Models/")
                 || relativePath.hasPrefix("Policies/") else {
                 continue
@@ -802,9 +800,7 @@ struct ConsentArchitectureTests {
         ]
 
         for file in try swiftFiles(below: applicationRoot) {
-            let relativePath = String(
-                file.path.dropFirst(applicationRoot.path.count + 1)
-            )
+            let relativePath = try file.testSourcePath(relativeTo: applicationRoot)
             let source = try String(contentsOf: file, encoding: .utf8)
             for (policyName, allowedPaths) in policyAllowedPaths
             where !allowedPaths.contains(relativePath) {

@@ -7,10 +7,10 @@ struct CoreUIArchitectureTests {
     func productionFilesStayBounded() throws {
         let root = try repositoryRoot()
         let policy = try IOSSourceSizePolicy.load(root: root)
-        let productionRoot = root.appendingPathComponent(policy.productionRoot).path + "/"
+        let productionRoot = root.appendingPathComponent(policy.productionRoot)
         for file in try swiftFiles(in: coreUIRoot()) {
             let source = try contents(of: file)
-            let rule = policy.productionRule(for: String(file.path.dropFirst(productionRoot.count)))
+            let rule = policy.productionRule(for: try file.testSourcePath(relativeTo: productionRoot))
             #expect(
                 rule.count(source) <= rule.ceiling,
                 "\(file.lastPathComponent) exceeds its \(rule.ceiling)-line review ceiling"
@@ -37,7 +37,7 @@ struct CoreUIArchitectureTests {
         let root = try repositoryRoot()
         let sources = try swiftFiles(in: coreUIRoot()).map { file in
             (
-                path: String(file.path.dropFirst(root.path.count + 1)),
+                path: try file.testSourcePath(relativeTo: root),
                 contents: try contents(of: file)
             )
         }
@@ -100,7 +100,7 @@ struct CoreUIArchitectureTests {
         let productionRoot = root.appendingPathComponent("apps/ios/Merian")
         let sources = try swiftFiles(in: productionRoot).map { file in
             (
-                path: String(file.path.dropFirst(root.path.count + 1)),
+                path: try file.testSourcePath(relativeTo: root),
                 contents: try contents(of: file)
             )
         }

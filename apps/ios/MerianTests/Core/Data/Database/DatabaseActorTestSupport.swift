@@ -72,3 +72,15 @@ enum DatabaseActorTestSupport {
             }
     }
 }
+
+extension URL {
+    /// Directory enumeration can spell the checkout differently from the compiler's #filePath.
+    func testSourcePath(relativeTo directory: URL) throws -> String {
+        let root = directory.resolvingSymlinksInPath().pathComponents
+        let file = resolvingSymlinksInPath().pathComponents
+        guard file.count > root.count, file.starts(with: root) else {
+            throw CocoaError(.fileReadInvalidFileName)
+        }
+        return file.dropFirst(root.count).joined(separator: "/")
+    }
+}

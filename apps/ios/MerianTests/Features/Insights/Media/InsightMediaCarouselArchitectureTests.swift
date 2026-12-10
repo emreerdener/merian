@@ -251,10 +251,10 @@ final class InsightMediaCarouselArchitectureTests: XCTestCase {
         }
 
         let policy = try IOSSourceSizePolicy.load(root: repositoryRoot)
-        let productionRoot = repositoryRoot.appendingPathComponent(policy.productionRoot).path + "/"
+        let productionRoot = repositoryRoot.appendingPathComponent(policy.productionRoot)
         for file in try swiftFiles(in: coreRoot) {
             let source = try contents(of: file)
-            let rule = policy.productionRule(for: String(file.path.dropFirst(productionRoot.count)))
+            let rule = policy.productionRule(for: try file.testSourcePath(relativeTo: productionRoot))
             let lineCount = rule.count(source)
             XCTAssertLessThanOrEqual(
                 lineCount,

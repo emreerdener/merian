@@ -6,8 +6,8 @@ struct OfflineQueueSyncArchitectureTests {
     @Test func serviceFilesAndDeclarationsHaveExactOwners() throws {
         let root = try offlineSyncRoot()
         let sources = try swiftFiles(below: root)
-        let actualPaths = Set(sources.map {
-            relativePath(of: $0, below: root)
+        let actualPaths = try Set(sources.map {
+            try $0.testSourcePath(relativeTo: root)
         }.filter { path in
             Self.syncServiceDirectories.contains { directory in
                 path.hasPrefix("Services/\(directory)/")
@@ -29,7 +29,7 @@ struct OfflineQueueSyncArchitectureTests {
                 guard containsDeclaration(declaration, in: source) else {
                     return nil
                 }
-                return relativePath(of: file, below: root)
+                return try file.testSourcePath(relativeTo: root)
             }
             #expect(owners == [expectedPath])
         }
@@ -526,10 +526,6 @@ struct OfflineQueueSyncArchitectureTests {
             separator: "\n",
             omittingEmptySubsequences: false
         ).count
-    }
-
-    private func relativePath(of file: URL, below root: URL) -> String {
-        file.path.replacingOccurrences(of: root.path + "/", with: "")
     }
 
     private func swiftFiles(below root: URL) throws -> [URL] {

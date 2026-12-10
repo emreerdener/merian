@@ -6,8 +6,8 @@ struct OfflineQueueAdmissionArchitectureTests {
     @Test func focusedFilesAndDeclarationsHaveExactOwners() throws {
         let root = try offlineSyncRoot()
         let sources = try swiftFiles(below: root)
-        let actualPaths = Set(sources.map {
-            relativePath(of: $0, below: root)
+        let actualPaths = try Set(sources.map {
+            try $0.testSourcePath(relativeTo: root)
         }.filter { path in
             Self.serviceDirectories.contains { directory in
                 path.hasPrefix("Services/\(directory)/")
@@ -23,7 +23,7 @@ struct OfflineQueueAdmissionArchitectureTests {
             )
         )
 
-        let sourceFiles = try sources.map { (path: relativePath(of: $0, below: root), text: try contents(of: $0)) }
+        let sourceFiles = try sources.map { (path: try $0.testSourcePath(relativeTo: root), text: try contents(of: $0)) }
         for (declaration, expectedPath) in Self.declarationOwners {
             let owners = sourceFiles.compactMap { file -> String? in
                 let source = file.text
@@ -220,7 +220,7 @@ struct OfflineQueueAdmissionArchitectureTests {
             guard candidate.contains("OfflineCaptureFileStore") else {
                 return nil
             }
-            return relativePath(of: file, below: root)
+            return try file.testSourcePath(relativeTo: root)
         }
         #expect(Set(fileStoreConsumers) == Self.expectedFileStoreConsumers)
 
@@ -571,12 +571,6 @@ struct OfflineQueueAdmissionArchitectureTests {
     private func normalizedSource(_ source: String) -> String {
         source.split(whereSeparator: { $0.isWhitespace })
             .joined(separator: " ")
-    }
-
-    private func relativePath(of file: URL, below root: URL) -> String {
-        let path = file.resolvingSymlinksInPath().standardizedFileURL.path
-        let prefix = root.resolvingSymlinksInPath().standardizedFileURL.path + "/"
-        return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
     }
 
     private func swiftFiles(below root: URL) throws -> [URL] {

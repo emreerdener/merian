@@ -150,9 +150,7 @@ struct FeatureFlagsArchitectureTests {
 
         return try files.sorted { $0.path < $1.path }.map { file in
             SwiftSource(
-                relativePath: String(
-                    file.path.dropFirst(sourceRoot.path.count + 1)
-                ),
+                relativePath: try file.testSourcePath(relativeTo: sourceRoot),
                 contents: try String(contentsOf: file, encoding: .utf8)
             )
         }

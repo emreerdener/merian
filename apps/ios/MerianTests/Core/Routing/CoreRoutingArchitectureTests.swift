@@ -6,12 +6,12 @@ struct CoreRoutingArchitectureTests {
     @Test func ownerInventoryAndImportsAreExact() throws {
         let root = try routingRoot()
         let files = try swiftFiles(below: root)
-        let actualPaths = Set(files.map { relativePath(of: $0, below: root) })
+        let actualPaths = try Set(files.map { try $0.testSourcePath(relativeTo: root) })
 
         #expect(actualPaths == Set(Self.expectedImportsByPath.keys))
 
         for file in files {
-            let path = relativePath(of: file, below: root)
+            let path = try file.testSourcePath(relativeTo: root)
             let source = try contents(of: file)
             #expect(imports(in: source) == Self.expectedImportsByPath[path])
             #expect(
@@ -42,7 +42,7 @@ struct CoreRoutingArchitectureTests {
         let root = try routingRoot()
         var sources: [String: String] = [:]
         for file in try swiftFiles(below: root) {
-            sources[relativePath(of: file, below: root)] = try contents(
+            sources[try file.testSourcePath(relativeTo: root)] = try contents(
                 of: file
             )
         }
@@ -142,10 +142,6 @@ struct CoreRoutingArchitectureTests {
             else { return nil }
             return file
         }
-    }
-
-    private func relativePath(of file: URL, below root: URL) -> String {
-        file.path.replacingOccurrences(of: root.path + "/", with: "")
     }
 
     private func contents(of file: URL) throws -> String {

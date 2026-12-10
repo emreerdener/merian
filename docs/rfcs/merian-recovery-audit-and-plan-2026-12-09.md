@@ -558,3 +558,36 @@ The paired Watch and current iPhone flows still require a hardware check.
 Inspect the recovery sheet's dismissal in `LibraryAccountAccessView` before
 changing the Retry interaction. Preserve the widget fallback assets, public web
 audio component and separate Favorites, notes and History mutations.
+
+**Verification checkpoint.** Exact local implementation
+`731734cc19548cb664069b020f57f756f7652e1b`, clean product fingerprint
+`a23fce2746ab51b5ff8438bad97575a0d3920693b0df05768dcf8ae782155cc9`. Generic
+build-for-testing passed in `6167943bfc914fc1825c44f20cf94b1a` (487.840 s wall);
+switching from the concrete simulator rebuilt both architectures. Saved History,
+prior identification selection and Undo also passed on the exact product on iOS
+26.5 in `e42cc183848c44afbac4f6fcdb47ec31` (147.735 s wall). The compiled
+inventory has 7,932 unit methods. Startup Safety owns 266 of them across 23
+suites. The 7,664 remaining ordinary methods form four disjoint local groups.
+The native/SQL bridge and hosted simulator identity need separately qualified
+environments. The local Docker daemon did not answer its health request. All ten
+selected iOS 27.0 UI methods passed in `72beb6cd6037467c8600cda9e3a14495`
+(580.547 s wall). Synthetic photo and audio reached an identification across
+relaunch. Reanalysis, imported saved History, selection, and Undo retained both
+identifications. Startup Safety ran all 266 methods in
+`7ad7534d2ff94e4586e1a0a5de6e3ed5` (261.805 s wall). One source guard classified
+the 611-line persistent store factory as a test file because Foundation returned
+a different spelling of the checkout path. The production rule allows 611
+physical lines. Resolving both paths matched all 2,315 production Swift files in
+0.067 s. The guard had counted 612 newline segments against a 600-segment test
+limit. The unsigned device Release build passed in
+`e9bcc6faea35410b9801bccbfe6766e2` (660.366 s wall). The app had the expected
+clean source revision and fingerprint, privacy manifest, embedded Watch app,
+Messages extension and Explore widget.
+
+Four additional source checks reproduced the alias failure in
+`6c32a69890ee4e858d436fc739ad3299` (88.639 s wall), covering Core Network, Core
+UI, Species Preferences and Capture controls. The test-only correction shares
+one checked relative-path calculation across the ownership suites. Each suite
+keeps its existing expected owners, imports, selectors and line rules. A
+temporary symlink and a same-prefix sibling exercise both path spellings and the
+containment check.

@@ -10,7 +10,7 @@ struct OfflineQueueMaintenanceArchitectureTests {
             "Services/QueueMaintenance"
         )
         let maintenancePaths = try swiftFiles(below: maintenanceRoot).map {
-            relativePath(of: $0, below: root)
+            try $0.testSourcePath(relativeTo: root)
         }
 
         #expect(Set(maintenancePaths) == Set(Self.expectedImportsByPath.keys))
@@ -21,7 +21,7 @@ struct OfflineQueueMaintenanceArchitectureTests {
                 guard containsDeclaration(declaration, in: source) else {
                     return nil
                 }
-                return relativePath(of: file, below: root)
+                return try file.testSourcePath(relativeTo: root)
             }
             #expect(owners == [expectedPath])
         }
@@ -242,10 +242,6 @@ struct OfflineQueueMaintenanceArchitectureTests {
     private func normalizedSource(_ source: String) -> String {
         source.split(whereSeparator: { $0.isWhitespace })
             .joined(separator: " ")
-    }
-
-    private func relativePath(of file: URL, below root: URL) -> String {
-        file.path.replacingOccurrences(of: root.path + "/", with: "")
     }
 
     private func swiftFiles(below root: URL) throws -> [URL] {

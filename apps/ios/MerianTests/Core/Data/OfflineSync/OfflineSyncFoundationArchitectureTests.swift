@@ -13,7 +13,7 @@ struct OfflineSyncFoundationArchitectureTests {
                 guard containsDeclaration(declaration, in: source) else {
                     return nil
                 }
-                return relativePath(of: file, below: root)
+                return try file.testSourcePath(relativeTo: root)
             }
             #expect(owners == [expectedPath], "\(declaration) has unexpected owners")
         }
@@ -42,7 +42,7 @@ struct OfflineSyncFoundationArchitectureTests {
         }
 
         let focusedOwnerPaths = try swiftFiles(below: root).compactMap { file -> String? in
-            let path = relativePath(of: file, below: root)
+            let path = try file.testSourcePath(relativeTo: root)
             let components = path.split(separator: "/")
             guard components.count == 2,
                   let directory = components.first,
@@ -184,21 +184,21 @@ struct OfflineSyncFoundationArchitectureTests {
         let preferredGoalConsumers = try sources.compactMap { file -> String? in
             let source = try contents(of: file)
             guard source.contains("preferredGoalHint") else { return nil }
-            return relativePath(of: file, below: root)
+            return try file.testSourcePath(relativeTo: root)
         }
         #expect(Set(preferredGoalConsumers) == Self.preferredGoalHintConsumers)
 
         let extractionConsumers = try sources.compactMap { file -> String? in
             let source = try contents(of: file)
             guard source.contains("buildExtractedScanData") else { return nil }
-            return relativePath(of: file, below: root)
+            return try file.testSourcePath(relativeTo: root)
         }
         #expect(Set(extractionConsumers) == Self.queuedScanExtractionConsumers)
 
         let snapshotConsumers = try sources.compactMap { file -> String? in
             let source = try contents(of: file)
             guard source.contains("extractedQueuedScanData") else { return nil }
-            return relativePath(of: file, below: root)
+            return try file.testSourcePath(relativeTo: root)
         }
         #expect(Set(snapshotConsumers) == Self.queuedScanSnapshotConsumers)
     }
@@ -590,10 +590,6 @@ struct OfflineSyncFoundationArchitectureTests {
             separator: "\n",
             omittingEmptySubsequences: false
         ).count
-    }
-
-    private func relativePath(of file: URL, below root: URL) -> String {
-        file.path.replacingOccurrences(of: root.path + "/", with: "")
     }
 
     private func swiftFiles(below root: URL) throws -> [URL] {

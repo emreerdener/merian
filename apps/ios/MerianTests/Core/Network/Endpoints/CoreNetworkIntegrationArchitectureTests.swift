@@ -64,10 +64,9 @@ struct CoreNetworkIntegrationArchitectureTests {
 
     @Test func authFoundationHasFocusedOwnersAndRehomedTests() throws {
         let authRoot = try networkRoot().appendingPathComponent("Auth")
-        let prefix = authRoot.path + "/"
         let authFiles = try swiftFiles(below: authRoot)
-        let actualPaths = Set(authFiles.map {
-            String($0.path.dropFirst(prefix.count))
+        let actualPaths = try Set(authFiles.map {
+            try $0.testSourcePath(relativeTo: authRoot)
         })
         #expect(actualPaths == Self.authFoundationPaths)
         let allNetworkSources = try networkSources()
@@ -3326,9 +3325,8 @@ struct CoreNetworkIntegrationArchitectureTests {
         let ghostMergeRoot = try repositoryRoot().appendingPathComponent(
             "apps/ios/Merian/Core/Security/GhostProfileMerge"
         )
-        let prefix = ghostMergeRoot.path + "/"
         let actualPaths = try Set(swiftFiles(below: ghostMergeRoot).map {
-            String($0.path.dropFirst(prefix.count))
+            try $0.testSourcePath(relativeTo: ghostMergeRoot)
         })
         let models = try source(
             "apps/ios/Merian/Core/Security/GhostProfileMerge/Models/GhostProfileMergeModels.swift"
@@ -4840,8 +4838,7 @@ struct CoreNetworkIntegrationArchitectureTests {
     private func networkSources() throws -> [String: String] {
         let root = try networkRoot()
         return try Dictionary(uniqueKeysWithValues: swiftFiles(below: root).map {
-            let prefix = root.path + "/"
-            let path = String($0.path.dropFirst(prefix.count))
+            let path = try $0.testSourcePath(relativeTo: root)
             return (path, try String(contentsOf: $0, encoding: .utf8))
         })
     }

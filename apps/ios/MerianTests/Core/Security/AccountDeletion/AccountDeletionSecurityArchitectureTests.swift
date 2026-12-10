@@ -6,12 +6,12 @@ struct AccountDeletionSecurityArchitectureTests {
     @Test func productionInventoryAndImportsAreExact() throws {
         let root = try accountDeletionRoot()
         let files = try swiftFiles(below: root)
-        let actualPaths = Set(files.map { relativePath(of: $0, below: root) })
+        let actualPaths = try Set(files.map { try $0.testSourcePath(relativeTo: root) })
 
         #expect(actualPaths == Set(Self.expectedImportsByPath.keys))
 
         for file in files {
-            let path = relativePath(of: file, below: root)
+            let path = try file.testSourcePath(relativeTo: root)
             let source = try contents(of: file)
             #expect(imports(in: source) == Self.expectedImportsByPath[path])
             #expect(
@@ -28,7 +28,7 @@ struct AccountDeletionSecurityArchitectureTests {
             below: coreRoot
         ).map { file in
             (
-                relativePath(of: file, below: root),
+                try file.testSourcePath(relativeTo: root),
                 try contents(of: file)
             )
         })
@@ -104,7 +104,7 @@ struct AccountDeletionSecurityArchitectureTests {
             "apps/ios/MerianTests/Core/Security/AccountDeletion"
         )
         let actualTestPaths = try Set(swiftFiles(below: testRoot).map {
-            relativePath(of: $0, below: testRoot)
+            try $0.testSourcePath(relativeTo: testRoot)
         })
         #expect(actualTestPaths == Self.expectedTestPaths)
     }
@@ -207,10 +207,6 @@ struct AccountDeletionSecurityArchitectureTests {
             separator: "\n",
             omittingEmptySubsequences: false
         ).count
-    }
-
-    private func relativePath(of file: URL, below root: URL) -> String {
-        file.path.replacingOccurrences(of: root.path + "/", with: "")
     }
 
     private func swiftFiles(below root: URL) throws -> [URL] {

@@ -10,7 +10,7 @@ struct BackgroundTransferArchitectureTests {
             "Services/BackgroundTransfer"
         )
         let transferPaths = try swiftFiles(below: transferRoot).map {
-            relativePath(of: $0, below: root)
+            try $0.testSourcePath(relativeTo: root)
         }
 
         #expect(Set(transferPaths) == Set(Self.expectedImportsByPath.keys))
@@ -21,7 +21,7 @@ struct BackgroundTransferArchitectureTests {
                 guard containsDeclaration(declaration, in: source) else {
                     return nil
                 }
-                return relativePath(of: file, below: root)
+                return try file.testSourcePath(relativeTo: root)
             }
             #expect(owners == [expectedPath])
         }
@@ -549,10 +549,6 @@ struct BackgroundTransferArchitectureTests {
             .joined(separator: " ")
     }
 
-    private func relativePath(of file: URL, below root: URL) -> String {
-        file.path.replacingOccurrences(of: root.path + "/", with: "")
-    }
-
     private func consumers(
         of token: String,
         in sources: [URL],
@@ -560,7 +556,7 @@ struct BackgroundTransferArchitectureTests {
     ) throws -> Set<String> {
         try Set(sources.compactMap { file -> String? in
             guard try contents(of: file).contains(token) else { return nil }
-            return relativePath(of: file, below: root)
+            return try file.testSourcePath(relativeTo: root)
         })
     }
 
