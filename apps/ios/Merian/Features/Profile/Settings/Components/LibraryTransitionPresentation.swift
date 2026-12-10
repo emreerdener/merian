@@ -71,6 +71,9 @@ struct LibraryAccountAccessView<Content: View>: View {
                     }
                 }
             }
+            .transformEnvironment(\.isEnabled) { [transitionBlocksLibrary] enabled in
+                enabled = enabled || transitionBlocksLibrary
+            }
         } else {
             content()
         }
