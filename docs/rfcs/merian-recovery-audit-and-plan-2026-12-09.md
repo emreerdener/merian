@@ -492,12 +492,34 @@ declaration-owner methods were 53.370 s and 49.367 s respectively. Existing UI
 checks still cover the earlier product. On the latest backend source, 1,815
 files passed Deno lint and 605 migration-contract tests passed.
 
+**Messages ordering.** Capture repair `e7cdb41f2514ef35057c2d37631e83c225aa39af`
+has independent review and the verified simulator cases above. An older Messages
+writer restored an earlier location after a private snapshot in
+`1c8053ba21d14c1893474fb4de1ee4b6`. Revision ordering alone passed the original
+8-method suite. Two stronger checks then failed three assertions in
+`f9c7b54b892b45acb65e42420298e4a4`. A cancelled producer claimed a later
+revision, and a newer renderer reused the earlier writer’s unpublished JPEG.
+Both Capture refresh callers remain live. The extension resolves filenames from
+its open snapshot. A prototype using unique filenames risked losing the
+attachment for an already-open Messages row after a same-scan refresh. The
+candidate instead keeps stable filenames and stages encoded JPEGs privately
+until the current refresh can publish them. The complete local backend tooling
+gate passed after the synthetic launcher tests received pseudo-terminal access.
+
+The independent reviewer cleared the eventual Messages patch `3f4473b63e6794e3`.
+Its complete 11-method suite passed in `1b594f54eea54dbcb86130605786182c`
+(278.401 s wall). This includes the two writer orderings, cancelled callers,
+legacy file reuse, an already-open row, and retaining a published attachment
+through a staging-write failure while applying a private location setting. One
+unlinked temporary file per renderer holds the current refresh’s encoded JPEGs.
+A newer refresh releases that file immediately.
+
 **Next batch.** Run the four journey selectors, six critical UI checks and
-Startup Safety on the integration candidate. For Messages, pause an older image
-download in a disposable root, publish an updated two-row snapshot and then
-finish the original request. Check the latest caption and both image files. For
-Watch, check `WatchAcousticManager` after a refused recorder start. The paired
-Watch and current iPhone flows still require a hardware check. Inspect the
-recovery sheet's dismissal in `LibraryAccountAccessView` before changing the
-Retry interaction. Preserve the widget fallback assets, public web audio
-component and separate Favorites, notes and History mutations.
+Startup Safety on the integration candidate. The installed iOS 27.0 simulator
+also supports the seven Foundation parser checks. The hosted runtime-identity
+receipt still requires iOS 27.2 build 24B8117. For Watch, check
+`WatchAcousticManager` after a refused recorder start. The paired Watch and
+current iPhone flows still require a hardware check. Inspect the recovery
+sheet's dismissal in `LibraryAccountAccessView` before changing the Retry
+interaction. Preserve the widget fallback assets, public web audio component and
+separate Favorites, notes and History mutations.

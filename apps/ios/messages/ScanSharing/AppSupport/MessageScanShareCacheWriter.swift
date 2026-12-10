@@ -16,15 +16,20 @@ enum MessageScanShareCacheWriter {
         let imageURL: URL?
     }
 
+    private static var refreshRevision: UInt64 = 0
+
     static func refresh(
         records: [LocalScanRecord],
         defaultGeoprivacy: String,
         fileManager: FileManager = .default
     ) async {
-        guard let rootURL = MessageScanShareCacheStore.appGroupRootURL(fileManager: fileManager) else {
+        guard !Task.isCancelled, let rootURL = MessageScanShareCacheStore.appGroupRootURL(fileManager: fileManager) else {
             return
         }
 
+        // Issue the revision on the main actor before the renderer can suspend.
+        refreshRevision += 1
+        let revision = refreshRevision
         let sources = records
             .filter(\.isBiological)
             .sorted { $0.timestamp > $1.timestamp }
@@ -33,6 +38,7 @@ enum MessageScanShareCacheWriter {
 
         await MessageScanShareCacheRenderActor.shared.writeCache(
             sources: Array(sources),
+            revision: revision,
             rootURL: rootURL,
             fileManager: fileManager
         )
@@ -116,12 +122,26 @@ enum MessageScanShareCacheWriter {
 
 actor MessageScanShareCacheRenderActor {
     static let shared = MessageScanShareCacheRenderActor()
+    typealias Download = @Sendable (URL, FileManager) async -> URL?
+    private var latestRevision: UInt64 = 0
+    private var stagingFile: FileHandle?
+    private let download: Download
+
+    init(download: @escaping Download = MessageScanShareCacheRenderActor.downloadRemoteImage) {
+        self.download = download
+    }
 
     func writeCache(
         sources: [MessageScanShareCacheWriter.Source],
+        revision: UInt64,
         rootURL: URL,
         fileManager: FileManager
     ) async {
+        guard revision > latestRevision else { return }
+        latestRevision = revision
+        // Superseded downloads may stay suspended. Their staged bytes can be released now.
+        stagingFile = nil
+        defer { if latestRevision == revision { stagingFile = nil } }
         do {
             try fileManager.createDirectory(
                 at: MessageScanShareCacheStore.thumbnailDirectoryURL(rootURL: rootURL),
@@ -132,24 +152,25 @@ actor MessageScanShareCacheRenderActor {
                 withIntermediateDirectories: true
             )
 
-            var records: [MessageScanShareCacheRecord] = []
-            records.reserveCapacity(sources.count)
-
+            var images: [(thumbnail: PreparedImage?, attachment: PreparedImage?)] = []
             for source in sources {
-                let filenames = await renderImages(for: source, rootURL: rootURL, fileManager: fileManager)
-                let record = MessageScanShareCacheRecord(
-                    id: source.id,
-                    commonName: source.commonName,
-                    scientificName: source.scientificName,
-                    timestamp: source.timestamp,
-                    locationName: source.locationName,
-                    confidenceScore: source.confidenceScore,
-                    thumbnailFilename: filenames.thumbnail,
-                    attachmentFilename: filenames.attachment,
-                    publicExplorePostId: source.publicExplorePostId,
-                    fieldNotes: source.fieldNotes
+                let pair = await renderImages(for: source, revision: revision, rootURL: rootURL, fileManager: fileManager)
+                guard revision == latestRevision else { return }
+                images.append(pair)
+            }
+
+            // No actor suspension between publishing the images, snapshot and prune.
+            let previous = MessageScanShareCacheStore.loadSnapshot(fileManager: fileManager, rootURL: rootURL)
+            let published = Dictionary((previous?.records ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let records = zip(sources, images).map { source, pair in
+                let prior = published[source.id]
+                return MessageScanShareCacheRecord(
+                    id: source.id, commonName: source.commonName, scientificName: source.scientificName,
+                    timestamp: source.timestamp, locationName: source.locationName, confidenceScore: source.confidenceScore,
+                    thumbnailFilename: publish(pair.thumbnail, previous: prior?.thumbnailFilename, fileManager: fileManager),
+                    attachmentFilename: publish(pair.attachment, previous: prior?.attachmentFilename, fileManager: fileManager),
+                    publicExplorePostId: source.publicExplorePostId, fieldNotes: source.fieldNotes
                 )
-                records.append(record)
             }
 
             let snapshot = MessageScanShareCacheSnapshot(generatedAt: Date(), records: records)
@@ -168,12 +189,69 @@ actor MessageScanShareCacheRenderActor {
         }
     }
 
+    private struct PreparedImage {
+        let destination: URL
+        enum Content {
+            case existing, staged(Range<UInt64>), stagingFailed
+        }
+        var content: Content = .existing
+    }
+
+    // Keep at most one downloaded original and one encoded JPEG in memory at a
+    // time. The anonymous file is released even if the app dies during a download.
+    private func stage(_ data: Data, for destination: URL, fileManager: FileManager) throws -> PreparedImage {
+        if stagingFile == nil {
+            let temporary = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try Data().write(to: temporary, options: .withoutOverwriting)
+            do {
+                let opened = try FileHandle(forUpdating: temporary)
+                try fileManager.removeItem(at: temporary)
+                stagingFile = opened
+            } catch {
+                try? fileManager.removeItem(at: temporary)
+                throw error
+            }
+        }
+        guard let file = stagingFile else { throw CocoaError(.fileWriteUnknown) }
+        let offset = try file.offset()
+        try file.write(contentsOf: data)
+        return PreparedImage(destination: destination, content: .staged(offset..<(offset + UInt64(data.count))))
+    }
+
+    private func publish(_ image: PreparedImage?, previous: String?, fileManager: FileManager) -> String? {
+        guard let image else { return nil }
+        let filename = image.destination.lastPathComponent
+        switch image.content {
+        case .existing:
+            return filename
+        case .staged(let range):
+            do {
+                guard let file = stagingFile else { throw CocoaError(.fileReadUnknown) }
+                try file.seek(toOffset: range.lowerBound)
+                guard let data = try file.read(upToCount: range.count), data.count == range.count else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                try data.write(to: image.destination, options: .atomic)
+                return filename
+            } catch {
+                MerianLog.general.error("Failed to publish Messages share image: \(error.localizedDescription, privacy: .private)")
+            }
+        case .stagingFailed:
+            break
+        }
+        // Preserve a published same-scan attachment if staging or replacement
+        // failed. The newest record still supplies the current privacy projection.
+        guard previous == filename, fileManager.fileExists(atPath: image.destination.path) else { return nil }
+        return previous
+    }
+
     private func renderImages(
         for source: MessageScanShareCacheWriter.Source,
+        revision: UInt64,
         rootURL: URL,
         fileManager: FileManager
-    ) async -> (thumbnail: String?, attachment: String?) {
-        guard let imageURL = source.imageURL else {
+    ) async -> (thumbnail: PreparedImage?, attachment: PreparedImage?) {
+        guard revision == latestRevision, let imageURL = source.imageURL else {
             return (nil, nil)
         }
 
@@ -189,14 +267,14 @@ actor MessageScanShareCacheRenderActor {
         if !imageURL.isFileURL,
            fileManager.fileExists(atPath: thumbnailURL.path),
            fileManager.fileExists(atPath: attachmentURL.path) {
-            return (thumbnailFilename, attachmentFilename)
+            return (PreparedImage(destination: thumbnailURL), PreparedImage(destination: attachmentURL))
         }
 
         let temporaryDownloadURL: URL?
         if imageURL.isFileURL {
             temporaryDownloadURL = nil
         } else {
-            temporaryDownloadURL = await downloadRemoteImage(from: imageURL, fileManager: fileManager)
+            temporaryDownloadURL = await download(imageURL, fileManager)
         }
 
         defer {
@@ -205,18 +283,19 @@ actor MessageScanShareCacheRenderActor {
             }
         }
 
-        guard let renderSourceURL = temporaryDownloadURL ?? (imageURL.isFileURL ? imageURL : nil) else {
+        guard revision == latestRevision,
+              let renderSourceURL = temporaryDownloadURL ?? (imageURL.isFileURL ? imageURL : nil) else {
             return (nil, nil)
         }
 
-        let thumbnailWasWritten = writeJPEG(
+        let thumbnail = prepareJPEG(
             sourceURL: renderSourceURL,
             originalSourceURL: imageURL,
             destinationURL: thumbnailURL,
             maxDimension: CGFloat(MessageScanShareCacheConstants.thumbnailMaxDimension),
             fileManager: fileManager
         )
-        let attachmentWasWritten = writeJPEG(
+        let attachment = prepareJPEG(
             sourceURL: renderSourceURL,
             originalSourceURL: imageURL,
             destinationURL: attachmentURL,
@@ -224,19 +303,16 @@ actor MessageScanShareCacheRenderActor {
             fileManager: fileManager
         )
 
-        return (
-            thumbnailWasWritten ? thumbnailFilename : nil,
-            attachmentWasWritten ? attachmentFilename : nil
-        )
+        return (thumbnail, attachment)
     }
 
-    private func writeJPEG(
+    private func prepareJPEG(
         sourceURL: URL,
         originalSourceURL: URL,
         destinationURL: URL,
         maxDimension: CGFloat,
         fileManager: FileManager
-    ) -> Bool {
+    ) -> PreparedImage? {
         if originalSourceURL.isFileURL,
            fileManager.fileExists(atPath: destinationURL.path),
            let sourceAttributes = try? fileManager.attributesOfItem(atPath: sourceURL.path),
@@ -244,7 +320,7 @@ actor MessageScanShareCacheRenderActor {
            let sourceModifiedAt = sourceAttributes[.modificationDate] as? Date,
            let destinationModifiedAt = destinationAttributes[.modificationDate] as? Date,
            destinationModifiedAt >= sourceModifiedAt {
-            return true
+            return PreparedImage(destination: destinationURL)
         }
 
         guard let cgImage = ImageDownsampler.downsample(url: sourceURL, maxSize: maxDimension),
@@ -252,15 +328,14 @@ actor MessageScanShareCacheRenderActor {
               let data = UIImage(cgImage: squareImage).jpegData(
                 compressionQuality: MessageScanShareCacheConstants.imageCompressionQuality
               ) else {
-            return false
+            return nil
         }
 
         do {
-            try data.write(to: destinationURL, options: [.atomic])
-            return true
+            return try stage(data, for: destinationURL, fileManager: fileManager)
         } catch {
             MerianLog.general.error("Failed to write Messages share image: \(error.localizedDescription, privacy: .private)")
-            return false
+            return PreparedImage(destination: destinationURL, content: .stagingFailed)
         }
     }
 
@@ -279,7 +354,7 @@ actor MessageScanShareCacheRenderActor {
         return image.cropping(to: cropRect) ?? image
     }
 
-    private func downloadRemoteImage(from url: URL, fileManager: FileManager) async -> URL? {
+    static func downloadRemoteImage(from url: URL, fileManager: FileManager) async -> URL? {
         do {
             let (temporaryURL, response) = try await URLSession.shared.download(from: url)
             guard let httpResponse = response as? HTTPURLResponse,
