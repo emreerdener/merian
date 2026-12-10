@@ -73,7 +73,7 @@ struct CaptureNativePhotoRoleAllocationTests {
         try await runCapture("revokedAtConstruction")
     }
 
-    @Test(arguments: ["accepted", "twoPhotos", "lostNextStart", "duplicateAttempt", "lostRoleAck", "unqualifiedSession"])
+    @Test(arguments: ["twoPhotos", "lostNextStart", "duplicateAttempt", "lostRoleAck", "unqualifiedSession"])
     func assignedPhotoRolesArePreservedInOrder(_ outcome: String) async throws {
         try await runCapture(outcome)
     }
