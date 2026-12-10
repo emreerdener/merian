@@ -70,6 +70,10 @@
     }
   },
   "fileRules": {
+    "apps/ios/Merian/Core/Data/OfflineSync/Services/LibraryDetailsSyncService.swift": {
+      "counter": "segments",
+      "ceiling": 600
+    },
     "apps/ios/Merian/Core/Data/OfflineSync/Services/CaptureAdmission/CaptureFundingAdmission.swift": {
       "counter": "segments",
       "ceiling": 600

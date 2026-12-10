@@ -398,6 +398,9 @@ the global inventory check to UsageManager. The dedicated requested-Identify
 recovery suite exercises relaunch and interruption with two on-disk drafts. Use
 it in the focused loop and retain ordinary native suite coverage at integration.
 
+The preflight checks `LibraryDetailsSyncService.swift` against the same 600
+newline-segment ceiling as `OfflineSyncFoundationArchitectureTests`.
+
 The exact `Configuration/TestExecutionCoordinator.swift` preflight rule mirrors
 `FeatureFlagsArchitectureTests.configurationSwiftFilesStayBounded`: 600 newline
 segments, with no coverage implied for other Configuration files. Its process

@@ -134,10 +134,9 @@ enum LibraryDetailsSyncService {
                 job.status == .complete && job.id.hasPrefix("library-details:baseline:") && mutation.fieldNotes == record.fieldNotes
             }
             var importedLegacyNotes = false
-            let hasNotesAuthority = try hasAuthoritativeNotes(record.fieldNotes, scanID: record.id, ownerID: ownerID, context: context)
-            if !hasRestoredNotes, !hasNotesAuthority,
-               record.fieldNotes?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true,
-               let legacyNotes = FieldNotesStore.fieldNotes(for: record.id, userDefaults: userDefaults) {
+            if !hasRestoredNotes, record.fieldNotes?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true,
+               let legacyNotes = FieldNotesStore.fieldNotes(for: record.id, userDefaults: userDefaults),
+               try !hasAuthoritativeNotes(record.fieldNotes, scanID: record.id, ownerID: ownerID, context: context) {
                 record.fieldNotes = latestDesired?.fieldNotes ?? legacyNotes
                 importedLegacyNotes = true
             }

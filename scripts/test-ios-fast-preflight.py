@@ -133,6 +133,7 @@ class PolicyTests(unittest.TestCase):
         expected.update({
             'apps/ios/Merian/Core/Data/AnalysisHistory/ObservationAnalysisReviewTicket.swift': dict(counter='physical', ceiling=600),
             'apps/ios/Merian/Core/Network/Transport/ObservationHistoryMutationTransport.swift': dict(counter='physical', ceiling=600),
+            'apps/ios/Merian/Core/Data/OfflineSync/Services/LibraryDetailsSyncService.swift': dict(counter='segments', ceiling=600),
             'apps/ios/Merian/Core/Hardware/EnvironmentContext/Services/EnvironmentLocationController.swift': dict(counter='segments', ceiling=375),
             'apps/ios/Merian/Core/Data/Database/FileIOActor.swift': dict(counter='physical', ceiling=600),
             'apps/ios/Merian/Core/AppDIContainer.swift': dict(counter='physical', ceiling=600),
