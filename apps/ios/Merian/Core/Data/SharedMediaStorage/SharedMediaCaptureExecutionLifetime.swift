@@ -7,7 +7,7 @@ enum SharedMediaCaptureExecutionLifetime {
                      account: PhotoOriginalPreparationOwner.AccountAccess,
                      network: MerianNetworkClient,
                      isCurrent: @escaping @MainActor () -> Bool,
-                     canUseNetwork: @escaping @MainActor () -> Bool,
+                     canUseNetwork: @escaping @MainActor @Sendable () -> Bool,
                      didComplete: @escaping @MainActor () -> Void = {}) -> SharedMediaCaptureExecutionDrain {
         SharedMediaCaptureExecutionDrain(dependencies: .init(begin: {
             guard isCurrent() else { throw SharedMediaStorageFailure.closed }

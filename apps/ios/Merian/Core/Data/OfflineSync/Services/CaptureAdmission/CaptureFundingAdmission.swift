@@ -12,7 +12,7 @@ enum CaptureFundingAdmission {
     }
 
     static func claimFundingAdmission(
-        scanId: String, flashFallbackEligible: Bool, consumeLocalMeter: Bool = true, queue: OfflineQueueManager = .shared) -> ScanFundingReservation? {
+        scanId: String, flashFallbackEligible: Bool, consumeLocalMeter: Bool = true, queue: OfflineQueueManager? = nil) -> ScanFundingReservation? {
         let existing = EntitlementManager.shared.fundingReservation(scanId: scanId)
         guard let funding = EntitlementManager.shared.claimFunding(
             scanId: scanId,
@@ -23,7 +23,7 @@ enum CaptureFundingAdmission {
         }
         if funding.source == .immediateFlash ||
             funding.source == .deferredFlash {
-            guard let holds = try? queue.otherPendingFlashRequests(for: funding) else {
+            guard let holds = try? (queue ?? .shared).otherPendingFlashRequests(for: funding) else {
                 if existing == nil { EntitlementManager.shared.releaseFundingAfterProvenLocalFailure(scanId: funding.scanId) }
                 return nil
             }

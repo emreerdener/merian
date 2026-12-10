@@ -127,7 +127,9 @@ actor MessageScanShareCacheRenderActor {
     private var stagingFile: FileHandle?
     private let download: Download
 
-    init(download: @escaping Download = MessageScanShareCacheRenderActor.downloadRemoteImage) {
+    init(download: @escaping Download = { url, fileManager in
+        await MessageScanShareCacheRenderActor.downloadRemoteImage(from: url, fileManager: fileManager)
+    }) {
         self.download = download
     }
 

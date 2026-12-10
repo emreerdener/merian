@@ -86,7 +86,7 @@ import XCTest
         XCTAssertTrue(identification.waitForExistence(timeout: 10), "The saved scan must finish binding before opening its actions.")
         let menu = app.buttons["InsightTopMenu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 10)); menu.tap()
-        let entry = app.buttons["IdentificationMenu"]
+        let entry = UITestAppLauncher.identificationMenuEntry(app)
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
         capture(app, "Insights menu")
         entry.tap()
@@ -159,7 +159,7 @@ import XCTest
         XCTAssertFalse(app.otherElements["IdentificationHistorySheet"].exists)
     }
     private func openIdentificationFromMenu(_ app: XCUIApplication) {
-        let entry = app.buttons["IdentificationMenu"]
+        let entry = UITestAppLauncher.identificationMenuEntry(app)
         XCTAssertTrue(entry.waitForExistence(timeout: 5)); entry.tap()
         let actions = app.buttons["IdentificationActionsMenu"]
         XCTAssertTrue(actions.waitForExistence(timeout: 5)); actions.tap()

@@ -9,10 +9,16 @@ import XCTest
 
 enum UITestAppLauncher {
     @MainActor
+    static func identificationMenuEntry(_ app: XCUIApplication) -> XCUIElement {
+        // The system menu on iOS 27 exposes the grouped action by its label.
+        app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", "IdentificationMenu", "Identification")).firstMatch
+    }
+
+    @MainActor
     static func openIdentification(_ app: XCUIApplication, history: Bool = false, actions: Bool = false) {
         let menu = app.buttons["InsightTopMenu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 10)); menu.tap()
-        let entry = app.buttons["IdentificationMenu"]
+        let entry = UITestAppLauncher.identificationMenuEntry(app)
         XCTAssertTrue(entry.waitForExistence(timeout: 5)); entry.tap()
         let overflow = app.buttons["IdentificationActionsMenu"]
         XCTAssertTrue(overflow.waitForExistence(timeout: 5))

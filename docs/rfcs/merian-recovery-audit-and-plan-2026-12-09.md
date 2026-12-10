@@ -514,12 +514,47 @@ through a staging-write failure while applying a private location setting. One
 unlinked temporary file per renderer holds the current refresh’s encoded JPEGs.
 A newer refresh releases that file immediately.
 
-**Next batch.** Run the four journey selectors, six critical UI checks and
-Startup Safety on the integration candidate. The installed iOS 27.0 simulator
-also supports the seven Foundation parser checks. The hosted runtime-identity
-receipt still requires iOS 27.2 build 24B8117. For Watch, check
-`WatchAcousticManager` after a refused recorder start. The paired Watch and
-current iPhone flows still require a hardware check. Inspect the recovery
-sheet's dismissal in `LibraryAccountAccessView` before changing the Retry
-interaction. Preserve the widget fallback assets, public web audio component and
-separate Favorites, notes and History mutations.
+**Integration baseline.** On clean `58c5d448575a14bbd1b3417c9a57aa51be72bbde`,
+generic simulator build-for-testing took 511.245 s of Xcode activity with both
+simulator architectures. Result `9da5b958e8144813a479646b49eda820` records 482
+compiler tasks and 3,777.224 aggregate compiler seconds. This is a different
+workload from the single-architecture warm samples. On iOS 27.0, the six
+critical UI checks, photo and audio identification across relaunch, and
+reanalysis with History and Undo passed. Imported saved History stopped at a
+test lookup in `f775d17ccaa94d138cb2668d26952137` (537.820 s wall for ten
+methods). The expanded menu's accessibility tree showed the “Identification”
+button with its real label and no identifier. The same product passed this
+journey on iOS 26.5 in `f5626a20a1f44755861ec751a1ebda05` (124.278 s wall). The
+reviewed test correction accepts both exposed names and still requires the
+Identification sheet, saved entries, restore and Undo. The candidate also
+resolves four compiler warnings about actor isolation and sendable closures. The
+22-method iOS 27.0 retest passed with zero skips in
+`aff28631ad8840ce8bcde977b75a52e4` (468.850 s wall including compilation). It
+covers restored History and Undo, eleven Messages methods, all seven Foundation
+parser cases, twelve primary transport inputs and the saved-funding
+acknowledgement cases. The four changed-source warnings cleared.
+
+**Hosted timing reference.** The November 24–25 run `45460754856` at
+`88ee71ef48fd` took 13 h 44 m 38 s from scope start to its failed readiness
+result. Its test builder took 2 h 58 m 35 s, including 67 m 05 s of compilation
+and 100 m 37 s of separate requalification. The 16 shards then took 9 h 16 m 01
+s with up to four running together. Median times per shard were 93 s for guest
+preparation, 4 m 20 s for guest identity, 10 s for product download, and 37 s
+for digest and unpacking. The November 27–28 run `46083108083` also ended with
+failed readiness after 13 h 32 m 12 s. Its shard phase took 8 h 51 m 17 s.
+Neither run measures this candidate's full suite or the savings from local
+fixture and source-check improvements. Retuning weights on 1,073 ordinary suites
+improved a four-runner scheduling projection on the training run by 6.33 min. It
+worsened the projection on independent passing run `46173288223` by 5.95 min.
+Keep the existing weights. The native photo role allocation suite accounted for
+99.37 of 100.62 min in the separate requalification run.
+
+**Next batch.** Verify the repaired History lookup on both installed runtimes,
+then reconcile Startup Safety and ordinary units with the compiled inventory.
+The installed iOS 27.0 simulator also supports the seven Foundation parser
+checks. The hosted runtime-identity receipt still requires iOS 27.2 build
+24B8117. For Watch, check `WatchAcousticManager` after a refused recorder start.
+The paired Watch and current iPhone flows still require a hardware check.
+Inspect the recovery sheet's dismissal in `LibraryAccountAccessView` before
+changing the Retry interaction. Preserve the widget fallback assets, public web
+audio component and separate Favorites, notes and History mutations.
