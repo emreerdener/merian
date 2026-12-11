@@ -8,8 +8,8 @@ import Testing
 struct SavedIdentificationDisplayBaselineTests {
     let support = ObservationHistoryStateSyncTests()
 
-    func container() throws -> ModelContainer {
-        let container = try support.container()
+    func container(url: URL? = nil) throws -> ModelContainer {
+        let container = try support.container(url: url)
         try support.update(container) { scan, _ in
             scan.speciesId = ""
             scan.confidenceScore = 0.75

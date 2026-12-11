@@ -146,6 +146,8 @@ class PolicyTests(unittest.TestCase):
             'apps/ios/Merian/Core/Data/AnalysisHistory/ObservationReanalysisInputLedger.swift': dict(counter='physical', ceiling=600),
             'apps/ios/Merian/Core/Data/AnalysisHistory/ObservationReanalysisInputPersistence.swift': dict(counter='physical', ceiling=600),
             'apps/ios/Merian/Core/Data/AnalysisHistory/ObservationReanalysisErasureOwner.swift': dict(counter='physical', ceiling=600),
+            'apps/ios/Merian/Core/Data/AnalysisHistory/ProtectedInsightChatPersistence.swift': dict(counter='physical', ceiling=600),
+            'apps/ios/Merian/Core/Network/Caching/SpeciesDictionaryRequestCoordinator.swift': dict(counter='segments', ceiling=600),
             'apps/ios/Merian/Core/Data/StoreRecovery/Services/ModelContainerBootstrapper.swift': dict(counter='segments', ceiling=600),
             'apps/ios/Merian/Core/Network/Auth/Coordinators/AuthSessionRecoveryCoordinator.swift': dict(counter='physical', ceiling=600),
             'apps/ios/Merian/Core/Network/Auth/Models/LibraryTransitionIssue.swift': dict(counter='physical', ceiling=600),

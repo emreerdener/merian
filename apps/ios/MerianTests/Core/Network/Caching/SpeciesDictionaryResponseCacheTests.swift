@@ -7,6 +7,24 @@ import Testing
 struct SpeciesDictionaryResponseCacheTests {
     private typealias Fixtures = SpeciesDictionaryNetworkFixtures
 
+    @Test func cancelledFinalViewerCheckLeavesColdEntryUncached() async throws {
+        let cache = SpeciesDictionaryResponseCache(), viewer = UUID()
+        let entry = Fixtures.dictionaryEntry()
+        let task = Task {
+            var viewerChecks = 0
+            return try await SpeciesDictionaryRequestCoordinator.loadEntry(cache: cache,
+                requestedSpeciesId: entry.id, requestedScientificName: nil, currentViewerID: {
+                    viewerChecks += 1
+                    if viewerChecks == 2 { withUnsafeCurrentTask { $0?.cancel() } }
+                    return viewer
+                }, loadResponse: { _ in .init(schemaVersion: 1, data: entry) })
+        }
+        await #expect(throws: CancellationError.self) { _ = try await task.value }
+        let scope = "\(viewer.uuidString):\(cache.dictionaryGeneration)"
+        #expect(cache.dictionaryEntry(speciesId: entry.id, scientificName: nil, scope: scope) == nil)
+        #expect(cache.dictionaryEntry(speciesId: nil, scientificName: entry.scientificName, scope: scope) == nil)
+    }
+
     @Test func dictionaryVisibilityInvalidationAndAccountScopesAreIndependentOfStats() {
         let cache = SpeciesDictionaryResponseCache()
         let entry = Fixtures.dictionaryEntry()

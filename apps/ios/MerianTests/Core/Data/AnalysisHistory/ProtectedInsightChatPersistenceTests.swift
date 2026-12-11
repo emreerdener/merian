@@ -9,8 +9,8 @@ struct ProtectedInsightChatPersistenceTests {
     typealias Store = ProtectedInsightChatPersistence
     let source = ObservationHistoryStateSyncTests()
 
-    func seed() async throws -> (ModelContainer, ProtectedInsightChatTicket) {
-        let container = try SavedIdentificationDisplayBaselineTests().container()
+    func seed(url: URL? = nil) async throws -> (ModelContainer, ProtectedInsightChatTicket) {
+        let container = try SavedIdentificationDisplayBaselineTests().container(url: url)
         _ = try await source.service(data: source.fixture(revision: 10)).syncSelected(observationID: source.support.observation, container: container)
         let context = ModelContext(container)
         let scan = try ObservationHistorySyncService.enrolledScan(source.support.observation, context: context)

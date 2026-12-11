@@ -308,6 +308,11 @@ Store Recovery architecture ceiling, and covers
 ceiling. Sign-out, Auth-failure cleanup and store-failure preservation checks
 accompany the identity change; no size or storage limit is raised.
 
+Fast preflight counts physical lines for protected Insight chat persistence and
+newline-separated segments for the Dictionary request coordinator. Both retain
+the existing 600-line ceilings. Disk-backed recovery tests cover ordering and
+receipt scope. The Dictionary cancellation fixture checks both cache aliases.
+
 The saved-reanalysis recovery sidecar store has an exact 600-physical-line
 preflight rule matching the global production ceiling. Its focused persistence
 suite covers sidecar CAS, save ambiguity, restart, accounting and removal; it

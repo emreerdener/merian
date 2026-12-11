@@ -56,6 +56,7 @@ enum SpeciesDictionaryRequestCoordinator {
               cache.dictionaryGeneration == generation else {
             throw CancellationError()
         }
+        try Task.checkCancellation()
         cache.storeDictionaryEntry(entry, scope: scope)
         return entry
     }

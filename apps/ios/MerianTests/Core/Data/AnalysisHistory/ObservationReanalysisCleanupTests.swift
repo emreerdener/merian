@@ -163,19 +163,33 @@ struct ObservationReanalysisCleanupTests {
     }
 
     @Test func malformedFirstPageCannotStarveLaterValidReceipt() async throws {
-        let container = try fixture.fixture.container(), expected = try receipt(container), context = ModelContext(container)
-        for index in 0..<65 {
+        let root = try ObservationReanalysisFileStoreTests().directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        // Core Data may keep WAL handles alive until the test process exits.
+        let storeURL = FileManager.default.temporaryDirectory.appendingPathComponent("erasure-" + UUID().uuidString + ".store")
+        let container = try fixture.fixture.container(url: storeURL)
+        let expected = try receipt(container), context = ModelContext(container)
+        for index in 0..<63 {
             context.insert(OfflineJobRecord(id: String(format: "000-invalid-%03d", index), kind: .observationReanalysisErasure,
                 status: .pending, metadataJSON: "invalid"))
         }
+        // The valid child starts with 20000000. The two malformed receipts move
+        // the 64th row to opposite sides of it under numeric and lexical ordering.
+        let malformed = ["3aaaaaaa-0000-4000-8000-000000000000", "19999999-0000-4000-8000-000000000000"]
+        for subject in malformed {
+            let id = try #require(UUID(uuidString: subject))
+            context.insert(OfflineJobRecord(id: ObservationReanalysisErasureReceipt.jobID(id), kind: .observationReanalysisErasure,
+                subjectId: subject, status: .pending, metadataJSON: "invalid"))
+        }
         try context.save()
-        let root = try ObservationReanalysisFileStoreTests().directory()
-        defer { try? FileManager.default.removeItem(at: root) }
         let child = try write(root, child: expected.childID)
+        let other = try write(root, child: #require(UUID(uuidString: malformed[0])))
         await ObservationReanalysisErasureOwner(files: .init(documents: root)).drain(container: container, isCurrent: { true })
         #expect(try status(container) == .complete)
         #expect(try FileManager.default.contentsOfDirectory(atPath: child.path).isEmpty)
-        #expect(try ModelContext(container).fetchCount(FetchDescriptor<OfflineJobRecord>()) == 66)
+        #expect(try Data(contentsOf: other.appendingPathComponent("photo.jpg")) == Data([1, 2, 3]))
+        let jobs = try ModelContext(container).fetch(FetchDescriptor<OfflineJobRecord>())
+        #expect(jobs.count == 66 && jobs.filter { $0.status == .pending }.count == 65)
     }
     /// Persist a real input under original startup authority, then drop only its
     /// runtime lease. This models restart without claiming that storage was erased.

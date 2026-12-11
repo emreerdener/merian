@@ -13,8 +13,9 @@ struct ProtectedInsightChatStatusTests {
         try Store.status(ownerID: ticket.ownerID, observationID: ticket.observationID, afterMessageID: after,
             container: container, isCurrent: { true })
     }
-    func insert(_ index: Int, ticket: ProtectedInsightChatTicket, context: ModelContext, complete: Bool = true) throws {
-        let id = UUID(uuidString: String(format: "00000000-0000-4000-8000-%012d", index))!
+    func insert(_ index: Int, ticket: ProtectedInsightChatTicket, context: ModelContext,
+                complete: Bool = true, prefix: String = "00000000") throws {
+        let id = try #require(UUID(uuidString: prefix + String(format: "-0000-4000-8000-%012d", index)))
         let request = try support.request(ticket, id: id)
         var intent = try ProtectedInsightChatIntent(request: request, ownerID: ticket.ownerID)
         if complete { intent = try intent.accepting(receipt(intent), at: Date(timeIntervalSince1970: 1000)) }
@@ -39,11 +40,21 @@ struct ProtectedInsightChatStatusTests {
     }
 
     @Test func pagesAreCanonicalAndStillFindUnfinishedBeyondTheirBoundary() async throws {
-        let (container, ticket) = try await support.seed(), context = ModelContext(container)
-        for index in (1...70).reversed() { try insert(index, ticket: ticket, context: context, complete: index != 70) }
+        // Keep the synthetic SQLite store through the lifetime of Core Data's WAL handles.
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("chat-" + UUID().uuidString + ".store")
+        let (container, ticket) = try await support.seed(url: url)
+        let context = ModelContext(container)
+        // The pending 12a… job follows 10a… and 11a… on the second lexical page.
+        // A numeric sort ends page one at a 2a… key and skips all three on resume.
+        let prefixes = ["10aaaaaa", "11aaaaaa"] + Array(repeating: "2aaaaaaa", count: 5) + ["12aaaaaa"]
+        for (offset, prefix) in prefixes.enumerated().reversed() {
+            try insert(63 + offset, ticket: ticket, context: context, complete: offset != prefixes.count - 1, prefix: prefix)
+        }
+        for index in (1...62).reversed() { try insert(index, ticket: ticket, context: context) }
         try context.save()
         let first = try page(ticket, container)
         #expect(first.completed.count == 20 && first.unfinished?.state == .pending)
+        #expect(first.unfinished?.intent.request.clientMessageID == UUID(uuidString: "12aaaaaa-0000-4000-8000-000000000070"))
         #expect(first.completed.first?.request.clientMessageID.uuidString.hasSuffix("000000000001") == true)
         let second = try page(ticket, container, after: first.nextAfterMessageID)
         #expect(second.completed.count == 20 && second.completed.first?.request.clientMessageID.uuidString.hasSuffix("000000000021") == true)

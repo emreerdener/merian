@@ -138,7 +138,7 @@ enum ProtectedInsightChatPersistence {
                 let after = cursor ?? "", started = cursor != nil
                 var query = FetchDescriptor<OfflineJobRecord>(predicate: #Predicate {
                     ($0.id.starts(with: scope) || $0.kindRaw == kind) && (!started || $0.id > after)
-                }, sortBy: [SortDescriptor(\OfflineJobRecord.id)])
+                }, sortBy: [SortDescriptor(\OfflineJobRecord.id, comparator: .lexical)])
                 query.fetchLimit = 64
                 let batch = try context.fetch(query)
                 for job in batch where job.id.hasPrefix(scope)

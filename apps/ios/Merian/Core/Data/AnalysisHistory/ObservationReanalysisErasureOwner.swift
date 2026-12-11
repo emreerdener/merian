@@ -189,7 +189,7 @@ final class ObservationReanalysisErasureOwner {
                 let cursor = afterID
                 var query = FetchDescriptor<OfflineJobRecord>(predicate: #Predicate {
                     $0.kindRaw == kind && $0.statusRaw == pending && $0.id > cursor
-                }, sortBy: [SortDescriptor(\.id)])
+                }, sortBy: [SortDescriptor(\.id, comparator: .lexical)])
                 query.fetchLimit = 64
                 jobs = try context.fetch(query).map { ($0.id, try? ObservationReanalysisErasureReceipt.restore($0)) }
             } catch {

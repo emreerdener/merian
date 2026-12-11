@@ -27,8 +27,8 @@ struct ObservationHistoryStateSyncTests {
         return try support.bytes(value)
     }
 
-    func container() throws -> ModelContainer {
-        let container = try support.container()
+    func container(url: URL? = nil) throws -> ModelContainer {
+        let container = try support.container(url: url)
         try update(container) { scan, _ in
             scan.selectedAnalysisID = analysisID
             scan.aiIdentificationReviewData = nil
