@@ -5,41 +5,41 @@
 ## Recovery handoff · December 10
 
 - **Candidate.** `codex/recovery-20261209` at
-  `a7ed093a513416bd9bc0624ca862b7c71f59ec5c` in
-  `/private/tmp/merian-recovery-20261209`. The original working copy still has
-  its incoming edits. Deleting the 11 approved idle caches reclaimed 7.73 GiB.
-  The build preflight measured 37.8 GiB free.
-- **App flow.** At `a7ed093a5134` all ten iOS 27.0 UI checks passed in 560.308 s
-  (`35375424bb514fc3b81428940110ff80`). Synthetic photo and audio reached
-  identification and History across relaunch. Reanalysis, restoring a previous
-  identification and Undo passed. Future saved Identify requests resume through
-  the offline queue. The December 3 screenshot predates the December 4 upload.
-  Physical Capture on installed build 279 and iOS 27.2.1 needs a current phone
-  observation.
-- **Changes under integration.** On each of iOS 26.5 and 27.0, two Profile
-  checks confirmed that Close exposed Retry. Two more checked guest access and
-  disabled sign-in controls. The Watch recorder released a refused capture in
-  the controlled fixture. In a 128-scan synthetic library, the two legacy
-  staging passes used 3 note-authority lookups, previously 256. They completed
-  the same four operations.
-- **Build and test timings.** Matched warm Xcode activity fell from 17.216 s to
-  15.980 and 16.040 s. Two ownership checks fell from 53.370 to 2.151 s and
-  49.367 to 2.270 s. Six additional checks fell from a median 81.129 s to 3.120
-  s on the Mac. Median combined library staging and drain time fell from 47.824
-  ms to 27.166 ms in the in-memory fixture.
-- **Verification.** The reviewer cleared the integrated diff `4c43c9417fafae66`.
-  Static preflight, its 16 policy and Swift parity tests, agent asset
-  validation, project guardrails, tooling and all 15 changed Markdown files
-  passed. The generic simulator build passed in 414.097 s. Of 7,933 inventoried
-  methods, the first 465 distinct methods passed, including 266 Startup Safety
-  and 199 focused methods with 63 parameter results. The six ownership method
-  durations totaled 3.601 s, previously 52.734 s on iOS 27.0.
-- **Next batch.** The unsigned device Release build passed in 564.754 s
-  (`56874dc6d0ab4f72889879e315bac48a`) with embedded Watch, Messages, widget and
-  privacy manifest. Integrate the reviewed Watch-only context fix before
-  starting the full ordinary run. The old manager failed 11 of 18 synthetic
-  checks; the correction passed all 18. Hosted iOS 27.2, disposable SQL and
-  physical iPhone/Watch observations have separate prerequisites.
+  `74675a90b676816417d540d2b3472d49d2d15e91` in
+  `/private/tmp/merian-recovery-20261209`. The original checkout retains its
+  incoming changes. The 11 approved cache deletions reclaimed 7.73 GiB.
+- **Last verified flow.** The repaired Saved observations list reopened the
+  original from a 17-record store. Both initial and resumed queries found the
+  expected background work, and all six interrupted Identify cases passed. All
+  11 iOS 27.0 simulator UI journeys passed on parent `2b9a50ec240b`. Photo,
+  audio and video reached identification and History after relaunch. Reanalysis,
+  restoring a previous identification and Undo passed. A separate 12 MP fixture
+  staged a new photo while an earlier upload or identification was held. The
+  respective times fell from 18.844 to 3.081 s and 9.225 to 2.877 s. Both
+  originals reopened intact. A current measurement on the affected iPhone 17
+  Pro, iOS 27.2.1, is still outstanding.
+- **Build and test.** Matched warm Xcode activity fell from 17.216 s to
+  15.980–16.040 s. The six measured ownership checks fell from 81.129 to 3.120
+  s. Removing the approved duplicate reduced the 17-method suite from 2,411.011
+  to 2,291.911 s. Static checks, generic simulator build-for-testing and
+  unsigned device Release passed on `2b9a50ec240b`. All 316 focused methods
+  passed, including 211 parameter results. Ordinary group 1 reported a failure
+  in the two-request cold Identify fixture. Both requests were accepted. The
+  test read the sibling receipt. The independent inventory assigned all 7,940
+  local methods exactly once. Hosted guest identity and the disposable SQL
+  bridge require separate environments.
+- **Latest verification.** In Explore and Dictionary, reopening the same
+  conversation preserves a failed question and its Retry UUID. A server
+  deletion, replacement or different unanswered question takes precedence.
+  Changing viewers closes the old sheet. The real camera shutter and paired
+  Watch still require physical observations.
+- **Next batch.** Verify the clean integration candidate through the managed
+  simulator build, recording Finish, media identification, reanalysis and
+  restore, unsigned device Release, full local unit inventory, and backend
+  source gates. The hosted runtime and real database gates have separate
+  prerequisites. The local Docker health socket timed out. Keep the optional
+  video export experiment separate pending its storage decision.
+  [December 10 measurements and review findings](#december-10-measurements-and-review-findings).
 
 ## Decision summary
 
@@ -774,6 +774,37 @@ fifth clock, explicit status without a save, then release and readmission. The
 fallback assets, public web audio component, and separate Favorites, notes and
 History mutations have retained owners.
 
+The December 3 timing build was dirty `02d2ddfbc` with fingerprint
+`65f0bebf9634975b1ed3c182c27b3eb3a44ea6e59c371ed4f32e5dfaa42ce7b3`. One
+successful photo took 5.587 s to load the draft before the shutter, 1.748 s in
+camera capture and 55.106 s in original retention. Camera Roll export took 0.172
+s, notes 0.068 s and review preparation 6.871 s. The checkpoint records model
+staging. A physical timing ends when the thumbnail is visible and can open
+Review. The reduced save and single-tile projection on the recovery branch have
+not been measured on this phone. The retained consecutive-still fixture uses a
+4-point synthetic image. Its second run measured 0.867 and 0.880 s from
+ready-save start to tray projection. For the new report, measure full-size
+synthetic images and cold owner admission. A previous accepted scan awaiting a
+transport can also hold the shared store. Compare an idle store with a held mock
+upload and a held primary request before attributing the phone delay.
+[December 3 phone timings](../../.artifacts/capture-timing-iphone-live-02.log) ·
+[Consecutive-still fixture](../../.artifacts/capture-repeat-still-native-02.log)
+
+The frozen-capture, first-PUT and assigned-role tests each call the same
+`runCapture("accepted")` with a new one-photo store. All three verify the three
+ordered PUTs, status and progress reads, corrupt-order refusal and cold replay.
+For local changes to this path, use
+`CaptureNativePhotoRoleAllocationTests/firstOriginalPutChecksExactProgressOnce(_:)`
+on the admitted iOS 26.5 guest; it adds the open-upload and lost-progress cases.
+In hosted run `46173288223`, the assigned-role positive case took 194.990 s in
+requalification and 170.626 s in its shard. The owner approved dropping that one
+repeated input. At `41838e54618c` the three accepted calls took 106.457, 106.777
+and 105.352 s in that order. Commit `cfe3216120c0` removes the third. Its two
+other callers and the assigned-role two-photo case remain. On the same iOS 26.5
+guest, every other argument identity passed again. The frozen-capture and
+first-PUT counts stay pinned by the live and historical result validators.
+[Requalification argument results](../../.artifacts/history-gemini-beta-release-20261129/native-baseline-originals/requalification/tests.json)
+
 The Watch context review traced the live `CLLocationManager` delegate,
 WeatherKit completion and outgoing WatchConnectivity message. The old manager
 kept its last location and weather across recordings. The controlled harness
@@ -788,3 +819,212 @@ source type-checked with Swift 6 strict concurrency against the watchOS 27.2
 SDK. The retained fixture uses synthetic tokens for location and weather, real
 audio file reads of synthetic bytes and in-process transport. The phone receiver
 has its own unimplemented contract.
+
+## December 10 measurements and review findings
+
+- **Candidate.** `codex/recovery-20261209` at
+  `2b9a50ec240be369a3d1164172003ee5e083952c` in
+  `/private/tmp/merian-recovery-20261209`. The original working copy still has
+  its incoming edits. Deleting the 11 approved idle caches reclaimed 7.73 GiB.
+  The most recent build preflight measured 35.2 GiB free. The reviewed candidate
+  passed its static checks and generic simulator build-for-testing (458.287 s,
+  `0703d7a230a14bd79b173d10b63a4334`). The compiled inventory contains 7,942
+  methods. The unsigned device Release passed in 596.634 s
+  (`028724bfc18d42cca85f5160ef09f6d8`) with the expected source fingerprint,
+  privacy manifest, Watch, Messages and widget. All 316 focused methods and 211
+  parameter results passed in 1,435.571 s of wrapper time
+  (`2676345a3bdf4fb3a17dd6d85a899252`). The device build reported one implicit
+  strong capture warning in `CaptureWorkspacePresentationBindings.swift`. The
+  hosted guest identity and literal native–SQL bridge require separate
+  environments.
+- **App flow.** All 11 iOS 27.0 UI journeys passed on `2b9a50ec240b`. The
+  wrapper took 597.257 s (`eb37e5404e7b44acb6a8d68237f50c12`). Synthetic photo,
+  audio and video reached identification and History across relaunch.
+  Reanalysis, restoring a previous identification and Undo passed. The prior
+  ten-case selection at `cfe3216120c0` took 570.004 s
+  (`e09d170d770e46bfa6b0f00c0203e61e`). Future saved Identify requests resume
+  through the offline queue. The December 3 screenshot predates the December 4
+  upload. Physical Capture on installed build 279 and iOS 27.2.1 needs a current
+  phone observation.
+- **Post-shutter delay.** The owner saw about two minutes on every photo. On
+  December 3 a phone recorded 1.748 s in the shutter, 55.106 s in retention and
+  6.871 s in review. On the same simulator, the first and second full-size
+  photos took 2.228 s and 4.390 s from camera bytes to tray projection at
+  `fe013cc3b`, then 1.379 s and 1.087 s at `cfe3216120c0`. Both 4032 × 3024
+  originals reopened byte-for-byte on each version. Physical screen timing on
+  the affected phone is outstanding. In a separate simulator run at the same
+  commit, the next photo took 18.844 s with an earlier upload held, and 9.225 s
+  with an earlier identification held. Neither photo was ready before the
+  corresponding response was released. At `203cc7c41fe7` the matched fixture
+  reached the tray projection in 3.081 s during upload and 2.877 s during
+  identification, with the earlier response still held in both cases. First and
+  second idle photos took 1.336 s and 1.051 s. Cold reopen verified the original
+  bytes in all three scenarios.
+  [Matched repair timings](../../.artifacts/recovery-20261209/photo-phase-times-8216a9063429473eaea663b080c3b4e4.json).
+  Both earlier requests finished and the new originals reopened. The owner
+  confirmed that new captures take priority over previous observations. The
+  repair must allow foreground media to become usable while preserving the
+  earlier request, including across account changes.
+  [Earlier timings](../../.artifacts/recovery-20261209/photo-phase-times-39f8fd117c204c50bc385b4333a9cf48.json)
+  ·
+  [Recovery timings](../../.artifacts/recovery-20261209/photo-phase-times-03eb43c808d842aca0f525d2eee94a61.json)
+  ·
+  [Held-request timings](../../.artifacts/recovery-20261209/photo-phase-times-dbf4b9eb776d46de8931154da0fa6bcb.json)
+- **Foreground capture verification.** With the earlier HTTP response held, a
+  new photo reached Review and reopened byte-for-byte. The earlier
+  identification inserted one result (`9b274e9201104f2a83473087eb1ec2d4`). A
+  subsequent simulator run proved the same foreground custody for a recording
+  and a video with its companion WAV. The earlier upload recorded both
+  acknowledgements. An unexplained inventory change prevented its
+  acknowledgement while the new originals still reopened
+  (`bf2560cab30b4d1e8f039e97c47c12fb`). These are focused methods from
+  development runs. The final five-method selection passed, including discard
+  and a new Identify request during an earlier upload, in 397.524 s
+  (`327ab96a6d7a4709ab1c60069b17445e`). The overlap test for one observation
+  also passed with the production wake-up signal
+  (`98392b8ca05f4bb49d1d2370aad5ff85`). Independent review cleared the committed
+  diff. In a separate video baseline the retained MP4 and companion WAV were
+  both ready. Staging still waited for the optional Photos callback, reproducing
+  the issue at `203cc7c41fe7` (`22788d3444314dd9882669fdde6d9e44`). A pending
+  repair let the video reach Review with Photos still held, made the shutter
+  available for the next recording, and joined the submitted write on account
+  shutdown. The native regression passed in 21.306 s
+  (`f34ac151d3164858885117adcfdbd654`). The setting remains optional. The
+  reviewer found that repeatedly recording and discarding observations can
+  accumulate waiting export files if Photos never returns. The 19-file patch is
+  retained separately pending the decision about missed Camera Roll copies when
+  temporary space fills.
+  [Video patch](../../.artifacts/recovery-20261209/retained-video-export-1608365293071372.diff).
+- **Changes under integration.** On each of iOS 26.5 and 27.0, two Profile
+  checks confirmed that Close exposed Retry. Two more checked guest access and
+  disabled sign-in controls. The Watch recorder released a refused capture in
+  the controlled fixture. In a 128-scan synthetic library, the two legacy
+  staging passes used 3 note-authority lookups, previously 256. They completed
+  the same four operations.
+- **Build and test timings.** Matched warm Xcode activity fell from 17.216 s to
+  15.980 and 16.040 s. Two ownership checks fell from 53.370 to 2.151 s and
+  49.367 to 2.270 s. Six additional checks fell from a median 81.129 s to 3.120
+  s on the Mac. Median combined library staging and drain time fell from 47.824
+  ms to 27.166 ms in the in-memory fixture.
+- **Verification.** The Watch patch passed 18 controlled recording and
+  permission checks; its predecessor failed 11. The reviewer cleared the final
+  app diff and the subsequent approved test-only change. At `cfe3216120c0` the
+  simulator test build passed in 146.378 s and the unsigned device Release in
+  38.251 s, including Watch, Messages, widget and privacy manifest. All 202
+  focused and 266 Startup Safety methods passed with 63 parameter results.
+  Project checks, locked CI tooling, agent assets, all 15 changed Markdown files
+  and recursive backend formatting passed.
+- **Test cleanup.** The 17 measured methods passed on iOS 26.5. Dropping the
+  approved duplicate input reduced the suite from 2,411.011 s to 2,291.911 s.
+  Individual argument IDs confirmed exactly which one of 47 was removed. Both
+  other one-photo success cases and all 46 remaining arguments passed.
+- **Earlier unit results and populated photo fixture.** Group 2 passed all 1,942
+  methods and 2,075 parameter cases in 9,967.927 s. Group 3 executed 2,023
+  methods in 12,725.794 s. The sole failure compared two spellings of the same
+  SizeEstimator source URL. All four analogous ownership assertions failed in
+  the focused baseline. The existing symlink containment test passed. At
+  `6eaa70ce02ec` the four corrected checks and the containment test passed,
+  including both alias directions (`d8545fa901c54edca4bdb197f4774da7`). The
+  reviewer cleared that diff. The next batch qualifies the foreground repair on
+  the complete local simulator inventory. A populated fixture also timed five
+  full-size photos in three observations, with two, two and one photo. The
+  bytes-to-tray times were 0.876, 1.256, 3.300, 1.601 and 4.203 s. All five
+  originals reopened intact. With the reviewed receipt-formatting change, the
+  same five shots took 0.999, 1.053, 2.630, 1.434 and 3.789 s. Opening a new
+  observation on an already-populated store was the slowest step in both runs. A
+  separate Mac measurement of 4,096 digest encodings fell from a median 128.525
+  ms to 4.182 ms. Fixed digest vectors, persisted receipt roundtrip and cold
+  reopening of all five originals passed. The storage audits still check earlier
+  queue entries, funding and file ownership.
+  [Populated baseline](../../.artifacts/recovery-20261209/populated-photos-f34ac151d3164858885117adcfdbd654.json)
+  ·
+  [Matched fixture](../../.artifacts/recovery-20261209/populated-photos-e1c2431c97f54767a0eb83f6282cb237.json).
+  Hosted qualification, disposable SQL and phone timing have separate
+  prerequisites.
+
+- **Two requests and saved-observation paging.** The cold Identify fixture with
+  two requested observations located the interrupted draft using the last row in
+  a database result. Both observations were accepted. The test examined the
+  sibling and failed seven assertions. The lead interrupted the group for
+  diagnosis. Of 1,707 selected methods, 1,471 passed, one failed its assertions,
+  one was cancelled during execution and 234 were still unrun
+  (`8fa498b46f5b4f85b4699b2b6fe84531`). The repair binds the assertion to the
+  intended scan and generation and uses stable IDs to exercise a deferred
+  sibling retry on every run. An independent iOS 27.0 regression showed that a
+  cold Saved observations listing could return empty with one ready original and
+  16 historical released journals (`39f546a40811469e80d7dfa0acb1f0c4`). Keyset
+  discovery now uses the same lexical comparison for sorting and its
+  continuation predicate. The registered root, receipt and source checks still
+  run, and visible list order remains date then ID. Disk-backed tests also
+  reproduced six ordering failures in execution, funding and completed History
+  recovery. With the four readers repaired, the full focused selection passed,
+  including the explicit continuation case and exact original bytes. The
+  reviewer cleared the eight-file diff. The previously interrupted paired-media
+  retirement test passed independently in 32.179 s.
+  [Cursor ordering probes](../../.artifacts/recovery-20261209/swiftdata-cursor-order-2b9a50ec.json)
+  ·
+  [Background recovery baseline](../../.artifacts/recovery-20261209/foreground-focus-5f2280fc481f4f5699097c9979f1938b.json)
+  ·
+  [Reviewed recovery result](../../.artifacts/recovery-20261209/reviewed-patch-0a9d81de3934.json).
+
+- **Whole-app follow-up.** Preserve the consent-first Onboarding route and all
+  six Dictionary navigation hosts. The next user-visible case to reproduce is an
+  Explore or Dictionary Field Chat that closes after a send fails and then
+  reopens on the same account. An empty server transcript can replace the local
+  Retry/Edit bubble. Use an injected endpoint to check the same message UUID, a
+  matching server answer, deletion and account or subject replacement. Also test
+  cancelling a cold Dictionary entry lookup during its final viewer check. Its
+  memory cache should stay empty. The old standalone Dictionary sheet has no
+  production callers. An architecture test and documentation still reference it.
+  Insight, Scans, Explore, Explore author and comment sheets, and Profile all
+  push the page content into a host-owned stack. Before removing the old shell,
+  regenerate the Xcode project and verify the architecture, Explore and Capture
+  deep-link tests and the Insight → Dictionary → lookalike → Back journey in
+  standalone and embedded Insight. Leave removal pending. Keep the local
+  compiler index and retained screenshots and failures. The managed simulator
+  index measured 285.4 MiB. An opt-in compile can measure its effect on time.
+
+- **Migration checker.** Keep the case-sensitive fixed-string checks. A proposed
+  shell shortcut passed the 85 existing fixtures but accepted a wrong-case
+  migration identifier under Bash's case-insensitive matching option. The
+  original rejected it. The full fixture took 179.610 s before and 218.832 s
+  with the shortcut during concurrent iOS qualification. This run established no
+  overall time saving.
+
+- **Private History work and Dictionary cancellation.** An interrupted private
+  question beyond the first page could disappear from the status query. A
+  malformed first page of reanalysis receipts could also starve a valid cleanup
+  receipt on a later page. Disk-backed tests failed on both readers. Matching
+  their sort comparator to their continuation predicate restored the expected
+  rows. The existing damage, original-owner and changed-container checks still
+  passed. A separate Dictionary lookup now checks cancellation after awaiting
+  its final viewer lookup and before updating its memory cache. All eight checks
+  passed in 1.650 s of test execution, 274.479 s including the wrapper. The 16
+  preflight parity checks passed in 27.108 s when run sequentially with the
+  native build.
+  [Verified candidate](../../.artifacts/recovery-20261209/reviewed-patch-3e2cf872ec22.json).
+
+- **Physical shutter timing.** The simulator camera implementation throws before
+  delivering photo bytes. Existing simulator checks can measure receipt-to-tray
+  staging and the next capture while previous work is held. The remaining device
+  check starts at each tap of **Take photo** and ends at **Review photo 1** or
+  **Review photo 2**, then reopens both originals from Saved observations. It
+  needs an approved device installation or an observation on the affected build.
+  On the audio path, finishing a recording can rebuild an earlier photo preview.
+  Measure the cost with a mixed photo/WAV draft before changing the owner of the
+  disposable playback copy.
+
+- **Explore and Dictionary chat.** Reopening the same conversation after a
+  failed send cleared the question and its Retry/Edit controls in both public
+  hosts. Preserve the private pending question for that viewer and subject.
+  Match the canonical request and conversation IDs against the server before
+  restoring it. A confirmed deletion, replacement, answer or different
+  unanswered question takes precedence. The sheet closes on an account change,
+  and protected transport binds load, send and delete to the viewer. Returning
+  an explicit deletion acknowledgement let the single production caller and its
+  test use the same method. The old forwarding method had no other callers.
+  During a pending deletion the send controls expose their disabled state. The
+  focused selection exercised late responses, account switching, edited text,
+  transport routing and visual fixtures. All 14 methods passed in 282.62 s
+  including the wrapper.
+  [Reviewed repair](../../.artifacts/recovery-20261209/reviewed-patch-74675a90b676.json).
