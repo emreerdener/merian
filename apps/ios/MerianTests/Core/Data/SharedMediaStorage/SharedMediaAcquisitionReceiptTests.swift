@@ -6,6 +6,17 @@ import Testing
 @Suite("Native acquisition receipt codec")
 @MainActor
 struct SharedMediaAcquisitionReceiptTests {
+    @Test func persistedDigestFormattingMatchesKnownSHA256Values() {
+        let fixtures = [
+            (Data(), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+            (Data("abc".utf8), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        ]
+        for (bytes, expected) in fixtures {
+            #expect(SharedMediaAcquisitionEncoding.digest(bytes) == expected)
+            #expect(SharedMediaNativeBootstrapCodec.digest(bytes) == expected)
+        }
+    }
+
     @Test func canonicalIntentAndResultRoundtrip() throws {
         let request = intent(), result = try completion(request)
         let bytes = try request.encoded()

@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import Foundation
 
@@ -48,7 +47,7 @@ enum SharedMediaNativeBootstrapCodec {
         let value = try JSONDecoder().decode(type, from: bytes)
         guard try encode(value) == bytes else { throw SharedMediaStorageFailure.conflict }; return value
     }
-    static func digest(_ bytes: Data) -> String { SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() }
+    static func digest(_ bytes: Data) -> String { SharedMediaAcquisitionEncoding.digest(bytes) }
     static func identity(_ value: String) -> Bool {
         let parts = value.split(separator: ":", omittingEmptySubsequences: false)
         return parts.count == 2 && parts.allSatisfy { part in

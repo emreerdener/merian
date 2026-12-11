@@ -122,8 +122,16 @@ enum SharedMediaAcquisitionEncoding {
         return try JSONDecoder().decode(T.self, from: bytes)
     }
 
+    private static let hexadecimalDigits = Array("0123456789abcdef")
+
     static func digest(_ bytes: Data) -> String {
-        SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        var encoded = ""
+        encoded.reserveCapacity(SHA256.Digest.byteCount * 2)
+        for byte in SHA256.hash(data: bytes) {
+            encoded.append(hexadecimalDigits[Int(byte >> 4)])
+            encoded.append(hexadecimalDigits[Int(byte & 15)])
+        }
+        return encoded
     }
 
     static func isHash(_ value: String) -> Bool {
