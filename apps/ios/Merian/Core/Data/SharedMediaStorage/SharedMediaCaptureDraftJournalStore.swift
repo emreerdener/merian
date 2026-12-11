@@ -189,7 +189,7 @@ enum SharedMediaCaptureDraftJournalStore {
             return saved
         }
         do {
-            try context.save(); try boundary(.afterSave); try boundary(.beforeReadback)
+            try SharedMediaCaptureStageRevision.save(context, scanID: next.scanID, authority: authority); try boundary(.afterSave); try boundary(.beforeReadback)
             return try readback()
         } catch {
             let failure = error; context.rollback()

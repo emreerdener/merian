@@ -76,12 +76,14 @@ Still-photo failures also report their checkpoint between draft admission,
 shutter, original retention, and review. Capture-root admission reports when an
 operation is already active. Both logs use fixed names and error categories.
 
-Capture draft discovery, staging, and review queue for the next exclusive
-storage slot. Pending draft operations take their turn before new background
-work, while any admitted operation runs to completion. The wait holds no account
-lease and can be cancelled on lifecycle or account changes. Account, lifetime,
-and file checks run again when a draft operation enters. Capture shows progress
-while the user reopens a selected observation.
+A new photo, recording or video takes priority over earlier observations. A
+previous upload or identification keeps its account and scan assignment while
+the shared media store is available for the next capture. New media appears in
+Review after its original, any required companion, and the ready journal are
+saved. Each local save finishes before the next writer enters. Pending Identify
+recovery yields to new captures at those boundaries. An account change closes
+admission and waits for active storage and network work to finish. Capture shows
+progress while the user reopens a selected observation.
 
 Capture opens with an empty editor and the live camera. Opening Capture or
 returning to it does not discover or render another observation. The shutter

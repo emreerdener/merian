@@ -1,14 +1,14 @@
 import Foundation
 import SwiftData
 
-/// Post-upload acknowledgement commit. The registered operation retains the
-/// account/root fence across transport and this save; a saved acknowledgement
+/// Post-upload acknowledgement commit. The registered account operation reacquires
+/// the root and validates the captured target before this save. Its acknowledgement
 /// never replaces the local acceptance or proves final inference completion.
 @MainActor
 enum SharedMediaCaptureRemoteStageWriter {
     static func bind(_ receipt: CaptureStageReceipt, artifactID: UUID, container: ModelContainer,
                      authority: SharedMediaNativeAppOperationAuthority, files: SharedMediaCaptureArtifactFiles,
-                     availableBytes: () throws -> Int64,
+                     availableBytes: () throws -> Int64, requireTarget: () throws -> Void = {},
                      boundary: (SharedMediaCaptureReservationBoundary) throws -> Void = { _ in }) async throws -> SharedMediaCaptureRemoteStage {
         let before = try authority.header(container)
         let totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
@@ -44,6 +44,7 @@ enum SharedMediaCaptureRemoteStageWriter {
         row.acceptanceData = encoded; row.acceptanceSHA256 = SharedMediaAcquisitionEncoding.digest(encoded)
         row.revision = 3; inventory.revision = revision
         try boundary(.beforeSave)
+        try requireTarget()
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
         try files.check(); try context.save()
         try boundary(.afterSave)

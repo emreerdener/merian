@@ -7,8 +7,11 @@ durable dispatch reservation after Auth, then rechecks consent, cancellation and
 attempt identity immediately before transport. Failure after reservation retains
 recovery-only state. The collector joins actual task termination and preserves a
 complete response that won before cancellation; the native owner independently
-checks account/root/claim before local settlement. Focused native validation is
-in progress.
+checks account/root/claim before local settlement. The accepted scan retains its
+account lease throughout transport. It releases the shared storage slot during
+the network wait so another observation can save media. Before sending or
+binding a response, the owner reacquires storage and checks the scan, attempt,
+funding and retained files.
 
 Expected-account header requests now propagate token-load failure rather than
 starting anonymous bootstrap. SDK refresh of the same session remains allowed;

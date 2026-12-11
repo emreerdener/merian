@@ -27,7 +27,7 @@ struct CaptureInitialSubmissionAccess {
             wake()
         }, prepare: { owner in
             queue.restoreFundingReservationsForCurrentAccount()
-            try await owner.restoreCaptureAdmissionFunding()
+            try await owner.restoreCaptureAdmissionFunding(forDraft: true)
         })
     }
 }
@@ -58,9 +58,11 @@ enum CaptureRequestedIdentification {
         }
         await drain(container: container, ownerID: ownerID, queue: queue, requireCurrent: current) { saved in
             try await lifecycle.runCaptureDraftWork(ownerID: ownerID, requestedIdentification: true) {
-                try await resume(saved, requireCurrent: current) { savedObservation in
-                    try current()
-                    return try await lifecycle.nativeMediaOwnerForCaptureDraft(forSavedObservation: savedObservation)
+                try await SharedMediaCaptureDraftAdmission.$restoringRequest.withValue(true) {
+                    try await resume(saved, requireCurrent: current) { savedObservation in
+                        try current()
+                        return try await lifecycle.nativeMediaOwnerForCaptureDraft(forSavedObservation: savedObservation)
+                    }
                 }
             }
         }

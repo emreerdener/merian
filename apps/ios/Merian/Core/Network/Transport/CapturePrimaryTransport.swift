@@ -12,7 +12,7 @@ struct CapturePrimaryTransport {
     }
 
     func submit(_ built: AuthenticatedInferenceRequest, plan: CaptureInitialEvidencePlan,
-                validate: @escaping @MainActor @Sendable () throws -> Void,
+                validate: @escaping @MainActor @Sendable () async throws -> Void,
                 reserveDispatch: @escaping @MainActor @Sendable () async throws -> Void) async throws -> Data {
         try Task.checkCancellation(); try await validate()
         let url = try EdgeFunctionRoutePolicy.endpointURL(baseURL: baseURL, function: "identify-multimodal")
@@ -25,7 +25,10 @@ struct CapturePrimaryTransport {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let result = try await dispatcher.performCapturePrimary(.init(request: request, body: body,
             onRequestBodySent: nil, authTransitionOwner: nil, expectedAuthUserID: plan.ownerID,
-            identificationAuthorization: built.identificationAuthorization, validateAttempt: validate),
+            identificationAuthorization: built.identificationAuthorization, validateAttempt: {
+                try await validate()
+                try built.identificationAuthorization?.validate()
+            }),
             reserveDispatch: reserveDispatch)
         // Settlement checks intentionally do not reuse Task cancellation as a
         // dispatch decision. The retained owner still checks the exact claim.

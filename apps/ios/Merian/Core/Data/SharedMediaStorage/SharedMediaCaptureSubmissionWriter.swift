@@ -66,7 +66,7 @@ enum SharedMediaCaptureSubmissionWriter {
         inventory.revision = try SharedMediaStoragePolicy.add(inventory.revision, 1)
         try boundary(.beforeSave)
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
-        try files.check(); try context.save()
+        try files.check(); try SharedMediaCaptureStageRevision.save(context, scanID: plan.scanID, authority: authority)
         try boundary(.afterSave)
         _ = try authority.header(container)
         _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)

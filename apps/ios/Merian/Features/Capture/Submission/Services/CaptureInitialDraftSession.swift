@@ -205,36 +205,38 @@ final class CaptureInitialDraftSession {
         let owner = try await SharedMediaOpeningDiagnostics.observeAsync(.captureDraftOwnerAdmission) {
             try await admittedOwner(allowCaptureRecovery: savesNewStill)
         }
-        try requireCurrent(); try Task.checkCancellation()
-        if savesNewStill, let request = requests.first, let index = indices.first, let member = journalSources.indices.last {
-            let input = sources[index].input
-            journal = try await owner.saveAppCaptureStill(input, bytes: request.bytes, replacing: journal,
-                sources: journalSources, items: reviewItems, didSavePending: { self.journal = $0 })
-            journalSources[member].state = .ready
-            sources[index].ready = true
+        return try await owner.whileRetainingCapture(scanID: identity.scanID) {
             try requireCurrent(); try Task.checkCancellation()
-            return [input]
-        }
-        // The writer will audit this pending journal before claiming any bytes.
-        // Publish the root's readiness after the ready journal is saved.
-        try await SharedMediaOpeningDiagnostics.observeAsync(.captureDraftJournalSave) { try await saveJournal(owner, publishRoot: false) }
-        for (request, index) in zip(requests, indices) {
-            let input = sources[index].input
-            let saved = try await SharedMediaOpeningDiagnostics.observeAsync(.captureDraftOriginalWrite) {
-                try await owner.materializeAppCaptureSource(input, bytes: request.bytes)
+            if savesNewStill, let request = requests.first, let index = indices.first, let member = journalSources.indices.last {
+                let input = sources[index].input
+                journal = try await owner.saveAppCaptureStill(input, bytes: request.bytes, replacing: journal,
+                    sources: journalSources, items: reviewItems, didSavePending: { self.journal = $0 })
+                journalSources[member].state = .ready
+                sources[index].ready = true
+                try requireCurrent(); try Task.checkCancellation()
+                return [input]
             }
-            guard saved.request.profile.ownerID == identity.ownerID,
-                  try SharedMediaCaptureDraftSourceInput(retained: saved.request) == input,
-                  saved.phase == .ready, saved.retirement == nil,
-                  let member = journalSources.firstIndex(where: { $0.input == input }) else {
-                throw SharedMediaStorageFailure.conflict
+            // The writer will audit this pending journal before claiming any bytes.
+            // Publish the root's readiness after the ready journal is saved.
+            try await SharedMediaOpeningDiagnostics.observeAsync(.captureDraftJournalSave) { try await saveJournal(owner, publishRoot: false) }
+            for (request, index) in zip(requests, indices) {
+                let input = sources[index].input
+                let saved = try await SharedMediaOpeningDiagnostics.observeAsync(.captureDraftOriginalWrite) {
+                    try await owner.materializeAppCaptureSource(input, bytes: request.bytes)
+                }
+                guard saved.request.profile.ownerID == identity.ownerID,
+                      try SharedMediaCaptureDraftSourceInput(retained: saved.request) == input,
+                      saved.phase == .ready, saved.retirement == nil,
+                      let member = journalSources.firstIndex(where: { $0.input == input }) else {
+                    throw SharedMediaStorageFailure.conflict
+                }
+                journalSources[member].state = .ready
+                try await SharedMediaOpeningDiagnostics.observeAsync(.captureDraftJournalSave) { try await saveJournal(owner) }
+                sources[index].ready = true
+                try requireCurrent(); try Task.checkCancellation()
             }
-            journalSources[member].state = .ready
-            try await SharedMediaOpeningDiagnostics.observeAsync(.captureDraftJournalSave) { try await saveJournal(owner) }
-            sources[index].ready = true
-            try requireCurrent(); try Task.checkCancellation()
+            return indices.map { sources[$0].input }
         }
-        return indices.map { sources[$0].input }
     }
 
     func read(_ input: SharedMediaCaptureDraftSourceInput) async throws -> Data {

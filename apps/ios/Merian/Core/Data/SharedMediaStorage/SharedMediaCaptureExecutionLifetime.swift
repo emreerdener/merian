@@ -30,8 +30,7 @@ enum SharedMediaCaptureExecutionLifetime {
             try await restoreFunding(candidate, owner: owner, scope: scope)
             try scope.validate()
             guard canUseNetwork() else { throw SharedMediaStorageFailure.closed }
-            _ = try await owner.stageAppCaptureSubmission(scanID: candidate.scanID,
-                generation: candidate.generation, transport: network.captureStageTransport {
+            _ = try await owner.stageAppCaptureSubmission(candidate, transport: network.captureStageTransport {
                     try scope.validate()
                     guard canUseNetwork() else { throw SharedMediaStorageFailure.closed }
                 })

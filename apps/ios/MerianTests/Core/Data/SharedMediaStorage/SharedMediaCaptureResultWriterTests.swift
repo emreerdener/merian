@@ -20,10 +20,12 @@ struct SharedMediaCaptureResultWriterTests {
         return plan
     }
 
-    func stage(_ plan: CaptureInitialEvidencePlan, owner: SharedMediaNativeOriginalOwner) async throws {
+    func stage(_ plan: CaptureInitialEvidencePlan, owner: SharedMediaNativeOriginalOwner, claim: SharedMediaCaptureExecutionRecovery.Candidate? = nil,
+               beforeReply: @escaping @Sendable () throws -> Void = {}) async throws {
         let fixture = try ObservationSourceTransportTests.Fixture(); defer { fixture.close() }
         fixture.dispatcher.overridingAuthUserID = plan.ownerID
         fixture.mock.register(path: "/upload-capture-stage") { request in
+            try beforeReply()
             let body = try #require(MockURLProtocol.bodyData(for: request))
             let size = body.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
             let metadata = try #require(JSONSerialization.jsonObject(with: body.subdata(in: 4..<(4 + size))) as? [String: Any])
@@ -34,8 +36,12 @@ struct SharedMediaCaptureResultWriterTests {
             return (try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
                 headerFields: ["Content-Type": "application/json"])), reply)
         }
-        _ = try await owner.stageAppCaptureSubmission(scanID: plan.scanID, generation: plan.generation,
-            transport: .init(baseURL: "https://example.supabase.co", dispatcher: fixture.dispatcher))
+        let transport = CaptureStageTransport(baseURL: "https://example.supabase.co", dispatcher: fixture.dispatcher)
+        if let claim {
+            _ = try await owner.stageAppCaptureSubmission(claim, transport: transport)
+        } else {
+            _ = try await owner.stageAppCaptureSubmission(scanID: plan.scanID, generation: plan.generation, transport: transport)
+        }
     }
 
     func response(_ plan: CaptureInitialEvidencePlan, generation: UUID? = nil, name: String = "Monarch") throws -> Data {

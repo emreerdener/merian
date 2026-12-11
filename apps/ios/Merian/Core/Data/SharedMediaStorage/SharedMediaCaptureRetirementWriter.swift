@@ -49,7 +49,7 @@ enum SharedMediaCaptureRetirementWriter {
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
         // If save throws, no unlink is attempted. Retry must read the exact
         // durable intent rather than infer that an ambiguous save was absent.
-        try context.save()
+        try SharedMediaCaptureStageRevision.save(context, scanID: request.scanID, authority: authority)
         try boundary(released ? .afterReleaseSave : .afterIntentSave)
         _ = try authority.header(container)
     }

@@ -129,19 +129,36 @@ final class SharedMediaNativeAppCaptureOperations {
                 })
         }
     }
-    func stageAppCaptureSubmission(scanID: UUID, generation: UUID, transport: CaptureStageTransport) async throws -> SharedMediaCaptureSubmissionReceipt.Snapshot {
+    func nextUploadMember(scanID: UUID, generation: UUID, claim: SharedMediaCaptureExecutionRecovery.Candidate?,
+                          expected: SharedMediaCaptureUploadWorker.Target?) async throws -> SharedMediaCaptureUploadWorker.Step {
         try await withFiles { scope, capture, authority in
-            // UploadWorker proves the exact accepted target before any network
-            // request, while this same grant and namespace remain held.
-            return try await SharedMediaCaptureUploadWorker.stage(scanID: scanID, generation: generation,
-                container: scope.container, authority: authority, files: capture, transport: transport,
-                availableBytes: { try scope.availableBytes() }, validateAttempt: { try scope.validate() }, qualifyRoot: {
-                    try await scope.qualifyRoot(nil)
-                }, boundary: { point in
+            try await scope.qualifyRoot(nil)
+            _ = try await SharedMediaCaptureBudget.evaluate(scope.container, authority: authority, files: capture)
+            return try await SharedMediaCaptureUploadWorker.next(scanID: scanID, generation: generation, claim: claim, expected: expected,
+                container: scope.container, authority: authority, files: capture)
+        }
+    }
+
+    /// Reopen the root and audit every liability before either dispatch or binding.
+    func validateUpload(_ member: SharedMediaCaptureUploadWorker.Member, revision: SharedMediaCaptureStageRevision,
+                        binding receipt: CaptureStageReceipt? = nil) async throws -> SharedMediaCaptureUploadWorker.Target {
+        try await withFiles { scope, capture, authority in
+            try await scope.qualifyRoot(nil)
+            try SharedMediaCaptureUploadWorker.validate(member, header: revision.header, container: scope.container, authority: authority, files: capture)
+            guard let receipt else { return member.target }
+            _ = try await SharedMediaCaptureRemoteStageWriter.bind(receipt, artifactID: member.artifactID,
+                container: scope.container, authority: authority, files: capture, availableBytes: scope.availableBytes,
+                requireTarget: { try SharedMediaCaptureUploadWorker.validate(member, header: revision.header,
+                    container: scope.container, authority: authority, files: capture) }, boundary: { point in
                     #if DEBUG
                     try scope.debug?.captureSubmissionWriteFault?(point)
                     #endif
                 })
+            let read = ModelContext(scope.container); read.autosaveEnabled = false
+            guard let committed = try SharedMediaCaptureSubmissionReceipt.matching(scanID: receipt.scanID, generation: receipt.generation, in: read) else {
+                throw SharedMediaStorageFailure.stale
+            }
+            return .init(snapshot: committed, claim: member.target.claim, metadata: member.target.metadata)
         }
     }
     func completeAppCaptureSubmission(scanID: UUID, submissionGeneration: UUID, attemptGeneration: UUID,
@@ -251,70 +268,49 @@ final class SharedMediaNativeAppCaptureOperations {
                 })
         }
     }
-    /// The native root remains borrowed through request termination and local
-    /// settlement. No SwiftData transaction remains open across the network.
-    func executeAppCapture(_ candidate: SharedMediaCaptureExecutionRecovery.Candidate,
-                           network: MerianNetworkClient, account: InferenceCompletionAccountScope,
-                           funding: SharedMediaCaptureFundingSettlement.Delivery,
-                           canUseNetwork: @escaping @MainActor @Sendable () -> Bool) async throws -> SharedMediaCaptureResultWriter.Outcome {
+    func readyForCaptureRequest(_ candidate: SharedMediaCaptureExecutionRecovery.Candidate) async throws -> SharedMediaCaptureSubmissionReceipt.Snapshot {
         try await withFiles { scope, capture, authority in
-            let saved = try await SharedMediaCaptureExecutionRecovery.ready(candidate, container: scope.container,
-                authority: authority, files: capture)
-            let plan = try saved.submission.plan()
-            let validate: @MainActor @Sendable () throws -> Void = {
-                try account.validate(); try scope.validate(); try capture.check()
-                _ = try authority.header(scope.container)
+            try await scope.qualifyRoot(nil)
+            return try await SharedMediaCaptureExecutionRecovery.ready(candidate, container: scope.container, authority: authority, files: capture)
+        }
+    }
+
+    func reserveCaptureRequest(_ candidate: SharedMediaCaptureExecutionRecovery.Candidate,
+                               matching saved: SharedMediaCaptureSubmissionReceipt.Snapshot,
+                               validateSend: @escaping SharedMediaCaptureNetworkWork.Validation) async throws -> SharedMediaCaptureExecutionRecovery.Candidate {
+        try await withFiles { scope, capture, authority in
+            try validateSend()
+            try await scope.qualifyRoot(nil)
+            guard try await SharedMediaCaptureExecutionRecovery.ready(candidate, container: scope.container, authority: authority, files: capture) == saved else {
+                throw SharedMediaStorageFailure.stale
             }
-            let validateSend: @MainActor @Sendable () throws -> Void = {
-                try validate()
-                guard canUseNetwork() else { throw SharedMediaStorageFailure.closed }
+            return try await SharedMediaCaptureExecutionRecovery.reserveDispatch(candidate, container: scope.container,
+                authority: authority, files: capture, boundary: { point in
+                    if point == .beforeSave { try validateSend() }
+                    #if DEBUG
+                    try scope.debug?.captureSubmissionWriteFault?(point)
+                    #endif
+                })
+        }
+    }
+
+    func settleCaptureResponse(_ result: Data, claim: SharedMediaCaptureExecutionRecovery.Candidate,
+                               matching saved: SharedMediaCaptureSubmissionReceipt.Snapshot, account: InferenceCompletionAccountScope,
+                               funding: SharedMediaCaptureFundingSettlement.Delivery) async throws -> SharedMediaCaptureResultWriter.Outcome {
+        try await withFiles { scope, capture, authority in
+            try account.validate()
+            try await scope.qualifyRoot(nil)
+            guard try await SharedMediaCaptureExecutionRecovery.ready(claim, container: scope.container, authority: authority, files: capture) == saved else {
+                throw SharedMediaStorageFailure.stale
             }
-            let result: Data
-            var dispatched = candidate
-            if candidate.dispatch != nil {
-                guard let recovered = try await network.captureCompletionTransport().recover(plan, validate: validate, validateSend: validateSend) else {
-                    throw SharedMediaStorageFailure.unavailable
-                }
-                result = recovered
-            } else {
-                let request = try await network.buildPrivateCaptureRequest(plan: plan,
-                    context: saved.submission.context, validateAttempt: validateSend)
-                result = try await network.capturePrimaryTransport().submit(request, plan: plan, validate: validateSend) {
-                    try validate()
-                    guard try await SharedMediaCaptureExecutionRecovery.ready(candidate, container: scope.container,
-                        authority: authority, files: capture) == saved else { throw SharedMediaStorageFailure.stale }
-                    dispatched = try await SharedMediaCaptureExecutionRecovery.reserveDispatch(candidate,
-                        container: scope.container, authority: authority, files: capture, boundary: { point in
-                            if point == .beforeSave { try validateSend() }
-                            #if DEBUG
-                            try scope.debug?.captureSubmissionWriteFault?(point)
-                            #endif
-                        })
-                    try validate()
-                }
-            }
-            #if DEBUG
-            try scope.debug?.captureExecutionResponseReceived?()
-            #endif
-            let claim = dispatched
-            // Once a complete response wins, finish the same claim in a joined
-            // settlement task. Dispatch cancellation does not cancel this task;
-            // account/root replacement still invalidates every owning grant.
-            let settlement = Task { @MainActor in
-                try validate()
-                guard try await SharedMediaCaptureExecutionRecovery.ready(claim, container: scope.container,
-                    authority: authority, files: capture) == saved else { throw SharedMediaStorageFailure.stale }
-                return try await SharedMediaCaptureResultWriter.complete(scanID: candidate.scanID,
-                    submissionGeneration: candidate.generation, attemptGeneration: candidate.generation,
-                    resultData: result, account: account, container: scope.container, authority: authority,
-                    files: capture, availableBytes: { try scope.availableBytes() }, funding: funding,
-                    boundary: { point in
-                        #if DEBUG
-                        try scope.debug?.captureSubmissionWriteFault?(point)
-                        #endif
-                    })
-            }
-            return try await settlement.value
+            return try await SharedMediaCaptureResultWriter.complete(scanID: claim.scanID,
+                submissionGeneration: claim.generation, attemptGeneration: claim.generation, resultData: result,
+                account: account, container: scope.container, authority: authority, files: capture, availableBytes: scope.availableBytes,
+                funding: funding, boundary: { point in
+                    #if DEBUG
+                    try scope.debug?.captureSubmissionWriteFault?(point)
+                    #endif
+                })
         }
     }
 
@@ -362,7 +358,8 @@ final class SharedMediaNativeAppCaptureOperations {
     func saveAppCaptureDraftJournal(scanID: UUID, generation: UUID,
                                     replacing expected: SharedMediaCaptureDraftJournalReceipt.Snapshot?,
                                     sources: [SharedMediaCaptureDraftJournal.Source], items: [SharedMediaCaptureDraftJournal.Item],
-                                    phase: SharedMediaCaptureDraftJournal.Phase, identifyIntent: SharedMediaCaptureDraftJournal.IdentifyIntent? = nil) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
+                                    phase: SharedMediaCaptureDraftJournal.Phase,
+                                    identifyIntent: SharedMediaCaptureDraftJournal.IdentifyIntent? = nil) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
         try await withFiles { scope, capture, authority in
             let value = SharedMediaCaptureDraftJournal(format: identifyIntent == nil ? .v1 : .identifyV2, profile: authority.profile,
                 rootBindingSHA256: capture.rootBindingSHA256, scanID: scanID, generation: generation,

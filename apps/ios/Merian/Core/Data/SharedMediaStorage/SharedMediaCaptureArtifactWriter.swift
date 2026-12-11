@@ -341,7 +341,7 @@ enum SharedMediaCaptureArtifactWriter {
         _ = try authority.header(container)
         try boundary(.beforeReservationSave)
         _ = try authority.header(container)
-        try context.save()
+        try SharedMediaCaptureStageRevision.save(context, scanID: request.scanID, authority: authority)
         try boundary(.afterReservationSave)
         _ = try authority.header(container)
     }
@@ -372,7 +372,7 @@ enum SharedMediaCaptureArtifactWriter {
         _ = try authority.header(container); try files.check()
         if final != nil { try boundary(.beforeReadySave) }
         _ = try authority.header(container)
-        try context.save()
+        try SharedMediaCaptureStageRevision.save(context, scanID: request.scanID, authority: authority)
         try boundary(final == nil ? .afterPartialSave : .afterReadySave)
         _ = try authority.header(container)
         return try read(request, container: container, files: files)

@@ -13,7 +13,7 @@ struct CaptureCompletionTransport {
         self.baseURL = baseURL; self.dispatcher = dispatcher
     }
 
-    func recover(_ plan: CaptureInitialEvidencePlan, validate: @escaping Validator, validateSend: Validator? = nil) async throws -> Data? {
+    func recover(_ plan: CaptureInitialEvidencePlan, validate: @escaping Validator, validateSend: (@MainActor @Sendable () async throws -> Void)? = nil) async throws -> Data? {
         try Task.checkCancellation(); try await validate()
         let body = try Self.request(plan)
         let url = try EdgeFunctionRoutePolicy.endpointURL(baseURL: baseURL, function: "check-scan-status")

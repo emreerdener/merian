@@ -27,10 +27,8 @@ extension SharedMediaNativeOriginalOwner {
                                readArtifact: @escaping SharedMediaCaptureDraftAcceptance.ReadArtifact) async throws -> SharedMediaCaptureSubmissionAcceptance {
         // A previous failed operation left its liabilities intact. Requalify
         // them before retrying, including when the feature retains this owner.
-        if requiresCaptureRecovery { try await resumeAppCaptureRoot() }
-        guard isReadyForCaptureDraft else { throw SharedMediaStorageFailure.closed }
         return try await withCapturePersistence(scanID: plan.scanID) { [self] in
-            try await captureRootWorkflow(requalify: true) { operations in
+            try await captureRootWorkflow(requalify: true, waitForDraftSlot: true, admission: .draft) { operations in
                 let accepted = try await operations.acceptAppCaptureDraft(plan: plan, context: context,
                     expectedJournal: expectedJournal,
                     readArtifact: readArtifact)
@@ -40,16 +38,46 @@ extension SharedMediaNativeOriginalOwner {
             }
         }
     }
+    func stageAppCaptureSubmission(_ claim: SharedMediaCaptureExecutionRecovery.Candidate,
+                                   transport: CaptureStageTransport) async throws -> SharedMediaCaptureSubmissionReceipt.Snapshot {
+        guard claim.status == .running, claim.dispatch == nil else { throw SharedMediaStorageFailure.stale }
+        return try await stageCaptureMembers(scanID: claim.scanID, generation: claim.generation, claim: claim, transport: transport)
+    }
+
+    #if DEBUG
     func stageAppCaptureSubmission(scanID: UUID, generation: UUID,
                                    transport: CaptureStageTransport) async throws -> SharedMediaCaptureSubmissionReceipt.Snapshot {
+        guard TestExecutionCoordinator.isRunningTests else { throw SharedMediaStorageFailure.closed }
+        return try await stageCaptureMembers(scanID: scanID, generation: generation, claim: nil, transport: transport)
+    }
+    #endif
+
+    private func stageCaptureMembers(scanID: UUID, generation: UUID, claim: SharedMediaCaptureExecutionRecovery.Candidate?,
+                                     transport: CaptureStageTransport) async throws -> SharedMediaCaptureSubmissionReceipt.Snapshot {
         try await withCapturePersistence(scanID: scanID) { [self] in
-            try await captureRootWorkflow(requalify: true) { operations in
-                // The worker audits the complete root and requires the exact
-                // accepted target before transport. Pending siblings confer no
-                // authority and do not block an independently accepted target.
-                let result = try await operations.stageAppCaptureSubmission(scanID: scanID, generation: generation,
-                    transport: transport)
-                return result
+            try await withCaptureNetwork(scanID: scanID) { [self] validate in
+                var expected: SharedMediaCaptureUploadWorker.Target?
+                while true {
+                    let previous = expected
+                    let next = try await captureRootWorkflow(requalify: true, background: true) { [self] operations in
+                        let step = try await operations.nextUploadMember(scanID: scanID, generation: generation, claim: claim, expected: previous)
+                        if case .upload(let member) = step { _ = try captureNetwork.beginStage(scanID: scanID, header: member.header) }
+                        return step
+                    }
+                    switch next {
+                    case .complete(let snapshot): return snapshot
+                    case .upload(let member):
+                        guard let revision = captureNetwork.stageRevision else { throw SharedMediaStorageFailure.closed }
+                        let receipt = try await transport.upload(member.wire, previous: member.previous, validateAttempt: { [self] in
+                            try validate()
+                            _ = try await captureRootWorkflow(background: true) { try await $0.validateUpload(member, revision: revision) }
+                            try validate()
+                        }, validateResponse: validate)
+                        expected = try await captureRootWorkflow(requalify: true, background: true) {
+                            try await $0.validateUpload(member, revision: revision, binding: receipt)
+                        }
+                    }
+                }
             }
         }
     }
@@ -96,10 +124,14 @@ extension SharedMediaNativeOriginalOwner {
             try await captureSettlementWorkflow { try await $0.capturePreparationFunding(candidate) }
         }
     }
-    func restoreCaptureAdmissionFunding() async throws {
+    func restoreCaptureAdmissionFunding(forDraft: Bool = false) async throws {
         // The repository reads and restores this bounded snapshot without an
         // intervening suspension. It writes no scan row or dispatch state.
-        try await captureSettlementWorkflow { try await $0.restoreCaptureAdmissionFunding() }
+        if forDraft {
+            try await captureRootWorkflow(requalify: true, waitForDraftSlot: true, admission: .settlement) { try await $0.restoreCaptureAdmissionFunding() }
+        } else {
+            try await captureSettlementWorkflow { try await $0.restoreCaptureAdmissionFunding() }
+        }
     }
     func captureFundingOwnership(_ reservation: ScanFundingReservation) async throws -> [String: SharedMediaCaptureFundingQualification.Entry] {
         try await captureSettlementWorkflow { try await $0.captureFundingOwnership(reservation) }
@@ -133,9 +165,58 @@ extension SharedMediaNativeOriginalOwner {
                            canUseNetwork: @escaping @MainActor @Sendable () -> Bool) async throws -> SharedMediaCaptureResultWriter.Outcome {
         let funding = try SharedMediaCaptureFundingSettlement.Delivery(testOverride: nil)
         defer { funding.reconcileAfterPersistence() }
+        guard isReadyForCaptureSettlement || requiresCaptureRecovery else { throw SharedMediaStorageFailure.closed }
         return try await withCapturePersistence(scanID: candidate.scanID) { [self] in
-            try await captureSettlementWorkflow {
-                try await $0.executeAppCapture(candidate, network: network, account: account, funding: funding, canUseNetwork: canUseNetwork)
+            try await withCaptureNetwork(scanID: candidate.scanID) { [self] current in
+                let validate: SharedMediaCaptureNetworkWork.Validation = {
+                    try current()
+                    try account.validate()
+                }
+                let validateSend: SharedMediaCaptureNetworkWork.Validation = {
+                    try validate()
+                    guard canUseNetwork() else { throw SharedMediaStorageFailure.closed }
+                }
+                let saved = try await captureRootWorkflow(requalify: true, background: true) {
+                    try await $0.readyForCaptureRequest(candidate)
+                }
+                let plan = try saved.submission.plan()
+                var dispatched = candidate
+                let validateAttempt: @MainActor @Sendable () async throws -> Void = { [self] in
+                    try validateSend()
+                    if dispatched.dispatch != nil {
+                        let claim = dispatched
+                        let current = try await captureRootWorkflow(background: true) { try await $0.readyForCaptureRequest(claim) }
+                        guard current == saved else { throw SharedMediaStorageFailure.stale }
+                        try validateSend()
+                    }
+                }
+                let result: Data
+                if candidate.dispatch != nil {
+                    guard let recovered = try await network.captureCompletionTransport().recover(plan, validate: validate, validateSend: validateAttempt) else {
+                        throw SharedMediaStorageFailure.unavailable
+                    }
+                    result = recovered
+                } else {
+                    let request = try await network.buildPrivateCaptureRequest(plan: plan, context: saved.submission.context, validateAttempt: validateSend)
+                    result = try await network.capturePrimaryTransport().submit(request, plan: plan, validate: validateAttempt) { [self] in
+                        dispatched = try await captureRootWorkflow(requalify: true, background: true) {
+                            try await $0.reserveCaptureRequest(candidate, matching: saved, validateSend: validateSend)
+                        }
+                    }
+                }
+                #if DEBUG
+                try captureResponseReceivedForTesting()
+                #endif
+                // Caller cancellation after a complete response cannot lose a known
+                // result. Owner invalidation still revokes this exact account and claim.
+                let claim = dispatched
+                let settlement = Task { @MainActor [self] in
+                    try validate()
+                    return try await self.captureRootWorkflow(requalify: true, background: true) {
+                        try await $0.settleCaptureResponse(result, claim: claim, matching: saved, account: account, funding: funding)
+                    }
+                }
+                return try await settlement.value
             }
         }
     }
@@ -231,10 +312,8 @@ extension SharedMediaNativeOriginalOwner {
     }
 
     func discardAppCaptureDraftItem(itemID: UUID, expected: SharedMediaCaptureDraftJournalReceipt.Snapshot) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
-        if requiresCaptureRecovery { try await resumeAppCaptureRoot() }
-        guard isReadyForCaptureDraft else { throw SharedMediaStorageFailure.closed }
         return try await withCapturePersistence(scanID: expected.value.scanID) { [self] in
-            try await captureRootWorkflow(requalify: true) { operations in
+            try await captureRootWorkflow(requalify: true, waitForDraftSlot: true, admission: .draft) { operations in
                 let saved = try await operations.discardAppCaptureDraftItem(itemID: itemID, expected: expected)
                 return saved
             }
@@ -247,13 +326,13 @@ extension SharedMediaNativeOriginalOwner {
 
     func cancelRequestedIdentification(_ expected: SharedMediaCaptureDraftJournalReceipt.Snapshot) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
         try await withCapturePersistence(scanID: expected.value.scanID) { [self] in
-            try await captureRootWorkflow { try await $0.cancelRequestedIdentification(expected) }
+            try await captureRootWorkflow(waitForDraftSlot: true) { try await $0.cancelRequestedIdentification(expected) }
         }
     }
 
     func abortAppCapturePreparation(_ handle: SharedMediaCaptureAbortRecovery.Handle) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
         try await withCapturePersistence(scanID: handle.scanID) { [self] in
-            try await captureRootWorkflow(requalify: true) { operations in
+            try await captureRootWorkflow(requalify: true, waitForDraftSlot: true) { operations in
                 let saved = try await operations.abortAppCapturePreparation(handle)
                 return saved
             }
@@ -262,7 +341,7 @@ extension SharedMediaNativeOriginalOwner {
 
     func abortAppCapturePreparation(_ expected: SharedMediaCaptureDraftJournalReceipt.Snapshot) async throws -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
         try await withCapturePersistence(scanID: expected.value.scanID) { [self] in
-            try await captureRootWorkflow(requalify: true) { operations in
+            try await captureRootWorkflow(requalify: true, waitForDraftSlot: true) { operations in
                 let saved = try await operations.abortAppCapturePreparation(expected)
                 return saved
             }
@@ -276,7 +355,7 @@ extension SharedMediaNativeOriginalOwner {
     }
     func discardAppCaptureSource(_ input: SharedMediaCaptureDraftSourceInput) async throws {
         try await withCapturePersistence(scanID: input.scanID) { [self] in
-            try await captureRootWorkflow(requalify: true) { operations in
+            try await captureRootWorkflow(requalify: true, waitForDraftSlot: true) { operations in
                 try await operations.discardAppCaptureSource(input)
 
             }
@@ -294,7 +373,8 @@ extension SharedMediaNativeOriginalOwner {
         await ScanInferencePersistenceCoordinator.shared.acquire(scanId: key)
         do {
             try Task.checkCancellation()
-            let value = try await body()
+            let writer = SharedMediaCaptureStageRevision.LocalWriter(scanID: scanID, network: captureNetwork)
+            let value = try await SharedMediaCaptureStageRevision.$localWriter.withValue(writer) { try await body() }
             await ScanInferencePersistenceCoordinator.shared.release(scanId: key)
             return value
         } catch {
@@ -309,19 +389,59 @@ extension SharedMediaNativeOriginalOwner {
 /// Waiting never holds an account lease and never interrupts an admitted writer.
 @MainActor
 final class SharedMediaCaptureDraftAdmission {
+    enum RequiredRoot {
+        case draft, settlement
+
+        @MainActor
+        func validate(_ storage: SharedMediaNativeStorageRepository, grant: SharedMediaNativeAppDispatchGrant) async throws {
+            switch try await storage.resumeAppCaptureRoot(grant: grant) {
+            case .captureDispatch, .capturePending: return
+            case .dispatch where self == .draft: return
+            default: throw SharedMediaStorageFailure.closed
+            }
+        }
+    }
+
     private var queue: [UUID] = []
+    private var backgroundQueue: [(id: UUID, heldScanID: UUID?)] = []
+    private var admitted: UUID?
+    @TaskLocal static var restoringRequest = false
+    private(set) var retainingMedia: Set<UUID> = []
     private var waiting: [UUID: CheckedContinuation<Void, Never>] = [:]
 
-    func permits(_ ticket: UUID?) -> Bool { queue.first == ticket }
+    func permits(_ ticket: UUID?) -> Bool {
+        if let admitted { return admitted == ticket }
+        if let foreground = queue.first { return foreground == ticket }
+        if retainingMedia.isEmpty { return backgroundQueue.first?.id == ticket }
+        guard let ticket else { return false }
+        // A scan permit already held by a restore must be released before a
+        // stale editor for that same scan can finish its own retention.
+        return backgroundQueue.first { $0.heldScanID.map(retainingMedia.contains) == true }?.id == ticket
+    }
 
-    func waitUntilAvailable(isBusy: () -> Bool, isCurrent: () -> Bool) async throws -> UUID {
+    func whileRetainingCapture<T>(scanID: UUID, network: SharedMediaCaptureNetworkWork, _ body: () async throws -> T) async throws -> T {
+        guard network.activeScanID != scanID else { throw SharedMediaStorageFailure.stale }
+        guard retainingMedia.insert(scanID).inserted else { throw SharedMediaStorageFailure.busy }
+        signalAvailability()
+        defer { retainingMedia.remove(scanID); signalAvailability() }
+        return try await body()
+    }
+
+    func waitUntilAvailable(background: Bool = false, isBusy: () -> Bool, isCurrent: () -> Bool) async throws -> UUID {
         let ticket = UUID()
-        queue.append(ticket)
+        if background {
+            backgroundQueue.append((ticket, SharedMediaCaptureStageRevision.localWriter?.scanID))
+        } else {
+            queue.append(ticket)
+        }
         do {
             while true {
                 try Task.checkCancellation()
                 guard isCurrent() else { throw SharedMediaStorageFailure.closed }
-                if permits(ticket), !isBusy() { return ticket }
+                if permits(ticket), !isBusy() {
+                    admitted = ticket
+                    return ticket
+                }
                 await withTaskCancellationHandler {
                     await withCheckedContinuation { continuation in
                         if Task.isCancelled { continuation.resume() } else { waiting[ticket] = continuation }
@@ -337,7 +457,9 @@ final class SharedMediaCaptureDraftAdmission {
     }
 
     func release(_ ticket: UUID) {
+        if admitted == ticket { admitted = nil }
         queue.removeAll { $0 == ticket }
+        backgroundQueue.removeAll { $0.id == ticket }
         waiting.removeValue(forKey: ticket)?.resume()
         signalAvailability()
     }

@@ -393,10 +393,11 @@ counters are deliberately distinct.
 The queue architecture suite owns the 600-segment checks for native Capture
 admission, shared Capture funding admission and queue funding restoration.
 Preflight applies the same ceilings to those files, the network architecture
-suite's 600-line ceiling to the Capture staging and completion transports, and
-the global inventory check to UsageManager. The dedicated requested-Identify
-recovery suite exercises relaunch and interruption with two on-disk drafts. Use
-it in the focused loop and retain ordinary native suite coverage at integration.
+suite's 600-line ceiling to the Capture staging, primary and completion
+transports, and the global inventory check to UsageManager. The dedicated
+requested-Identify recovery suite exercises relaunch and interruption with two
+on-disk drafts. Use it in the focused loop and retain ordinary native suite
+coverage at integration.
 
 The preflight checks `LibraryDetailsSyncService.swift` against the same 600
 newline-segment ceiling as `OfflineSyncFoundationArchitectureTests`.

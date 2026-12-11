@@ -51,7 +51,7 @@ enum SharedMediaCaptureAcceptance {
         try queue.requireRows(rows)
         try boundary(.beforeSave)
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
-        try files.check(); try context.save()
+        try files.check(); try SharedMediaCaptureStageRevision.save(context, scanID: scanID, authority: authority)
         try boundary(.afterSave)
         _ = try authority.header(container)
         _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)

@@ -238,6 +238,12 @@ enum SharedMediaCaptureExecutionRecovery {
         return written
     }
 
+    static func uploadClaim(_ saved: SharedMediaCaptureSubmissionReceipt.Snapshot, job: OfflineJobRecord,
+                            context: ModelContext) throws -> Candidate {
+        try requireQueueState(try queue(saved.submission, context: context), job: job)
+        return try candidate(saved, job: job)
+    }
+
     private static func candidate(_ saved: SharedMediaCaptureSubmissionReceipt.Snapshot,
                                   job: OfflineJobRecord) throws -> Candidate {
         guard let status = OfflineJobStatus(rawValue: job.statusRaw), [.pending, .running, .waiting, .needsAttention].contains(status),

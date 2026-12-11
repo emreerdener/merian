@@ -54,7 +54,7 @@ struct AuthenticatedRequestExecutor {
         let authTransitionOwner: AuthTransitionToken?
         let expectedAuthUserID: UUID?
         var identificationAuthorization: IdentificationDispatchAuthorization?
-        var validateAttempt: (@MainActor @Sendable () throws -> Void)?
+        var validateAttempt: (@MainActor @Sendable () async throws -> Void)?
     }
 
     struct UnauthorizedRecoveryState {

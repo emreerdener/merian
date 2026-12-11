@@ -198,6 +198,10 @@
       "counter": "physical",
       "ceiling": 600
     },
+    "apps/ios/Merian/Core/Network/Transport/CapturePrimaryTransport.swift": {
+      "counter": "physical",
+      "ceiling": 600
+    },
     "apps/ios/Merian/Core/Network/Transport/CaptureStageTransport.swift": {
       "counter": "physical",
       "ceiling": 600

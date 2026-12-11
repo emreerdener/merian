@@ -15,7 +15,7 @@ struct CaptureStageTransport {
     }
 
     func upload(_ wire: CaptureStageWireRequest, previous: CaptureStageReceipt? = nil,
-                validateAttempt: @escaping @MainActor @Sendable () throws -> Void,
+                validateAttempt: @escaping @MainActor @Sendable () async throws -> Void,
                 validateResponse: @escaping @MainActor @Sendable () throws -> Void) async throws -> CaptureStageReceipt {
         try Task.checkCancellation()
         try previous?.requirePlan(wire.plan)
@@ -26,7 +26,7 @@ struct CaptureStageTransport {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let result = try await dispatcher.performCaptureStageUpload(.init(request: request, body: wire.body,
             onRequestBodySent: nil, authTransitionOwner: nil, expectedAuthUserID: wire.plan.ownerID, validateAttempt: {
-                try validateAttempt()
+                try await validateAttempt()
                 try authorizeSend()
             }))
         guard let response = result.response as? HTTPURLResponse else { throw MerianError.invalidResponse }
