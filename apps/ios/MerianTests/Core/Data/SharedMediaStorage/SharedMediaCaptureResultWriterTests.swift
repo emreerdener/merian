@@ -8,9 +8,10 @@ import Testing
 struct SharedMediaCaptureResultWriterTests {
     typealias Store = SharedMediaCaptureArtifactWriterTests.Store
 
-    func prepare(_ store: Store, owner: SharedMediaNativeOriginalOwner) async throws -> CaptureInitialEvidencePlan {
-        let plan = try CaptureInitialEvidencePlan(ownerID: store.base.ownerID, scanID: store.input.scanID,
-            generation: store.input.submissionGeneration, items: (0..<2).map { _ in
+    func prepare(_ store: Store, owner: SharedMediaNativeOriginalOwner,
+                 scanID: UUID? = nil, generation: UUID? = nil) async throws -> CaptureInitialEvidencePlan {
+        let plan = try CaptureInitialEvidencePlan(ownerID: store.base.ownerID, scanID: scanID ?? store.input.scanID,
+            generation: generation ?? store.input.submissionGeneration, items: (0..<2).map { _ in
                 .audio(.init(source: .init(mediaID: UUID(), contentType: "audio/wav", byteCount: store.bytes.count,
                     sha256: SharedMediaAcquisitionEncoding.digest(store.bytes)), preparedMediaID: UUID()))
             } + [.description("Synthetic retained field note")])

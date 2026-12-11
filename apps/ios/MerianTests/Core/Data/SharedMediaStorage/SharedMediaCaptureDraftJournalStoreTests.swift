@@ -127,6 +127,60 @@ extension SharedMediaCaptureDraftJournalStoreTests {
 }
 
 extension SharedMediaCaptureDraftJournalStoreTests {
+    @Test func savedObservationAfterReleasedPageReopensItsOriginal() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let generation = try #require(UUID(uuidString: "10a00000-0000-4000-8000-000000000017"))
+        let session = CaptureInitialDraftSession(
+            identity: .init(ownerID: store.base.ownerID, scanID: UUID(), generation: generation),
+            requireCurrent: {}, resolveOwner: { owner })
+        let source = try await session.retain(itemID: UUID(), bytes: store.bytes, role: .sourceAudio,
+            contentType: "audio/wav", context: .init(origin: .microphone, cameraVerticalCenter: nil))
+        let ready = try #require(session.journal)
+        try #require(await owner.invalidateAndAwaitForAccountTransition())
+
+        // Each historical source was discarded before a file reservation. The
+        // live journal falls on opposite sides of the page boundary in numeric
+        // and lexical order. Its original must remain reachable in both queries.
+        let history = (1...15).map { String(format: "0a000000-0000-4000-8000-%012d", $0) }
+            + ["2a000000-0000-4000-8000-000000000016"]
+        let context = ModelContext(store.container)
+        let inventoryID = ready.value.profile.inventoryID
+        let inventories = try context.fetch(FetchDescriptor<SharedMediaInventoryRecord>(
+            predicate: #Predicate { $0.id == inventoryID }))
+        let inventory = try #require(inventories.first)
+        for key in history {
+            let generation = try #require(UUID(uuidString: key)), scanID = UUID()
+            let input = SharedMediaCaptureDraftSourceInput(id: UUID(), scanID: scanID, submissionGeneration: generation,
+                mediaID: UUID(), itemIndex: 0, role: .sourceAudio, contentType: source.contentType,
+                byteCount: source.byteCount, sha256: source.sha256, context: source.context)
+            let terminal = Journal(format: .v1, profile: ready.value.profile, rootBindingSHA256: ready.value.rootBindingSHA256,
+                scanID: scanID, generation: generation, revision: 2, phase: .released,
+                sources: [.init(itemID: UUID(), input: input, state: .releasedWithoutReservationV1)],
+                items: [], frozenObservation: nil, frozenContext: nil)
+            let bytes = try terminal.encoded()
+            let row = SharedMediaCaptureDraftJournalRecord(generation: generation, inventoryID: inventoryID,
+                inventoryGeneration: terminal.profile.generation, ownerID: store.base.ownerID, scanID: scanID,
+                rootBindingSHA256: terminal.rootBindingSHA256, bodyData: bytes, bodySHA256: SharedMediaAcquisitionEncoding.digest(bytes))
+            row.revision = terminal.revision
+            context.insert(row)
+            inventory.revision += terminal.revision + 1
+        }
+        try context.save()
+
+        let cold = try await store.open()
+        try await cold.resumeAppCaptureRoot()
+        let page = try await cold.captureDraftJournalPage(after: "00000000-0000-4000-8000-000000000000")
+        #expect(page.drafts == [ready] && page.nextCursor == generation.uuidString.lowercased())
+        let access = CaptureInitialDraftAccess(ownerID: store.base.ownerID, requireCurrent: {}, resolveOwner: { _ in cold })
+        let entries = try await access.savedEntries()
+        #expect(entries.map(\.id) == [generation])
+        let entry = try #require(entries.first)
+        let reopened = try await access.resume(entry)
+        #expect(reopened.journal == ready)
+        #expect(try await reopened.read(source) == store.bytes)
+        #expect(await cold.invalidateAndAwaitForAccountTransition())
+    }
+
     @Test func neverReservedSourceCannotInventReleaseReceipt() async throws {
         let store = try await Store(), owner = try await store.open()
         let input = CaptureDraftSourceBindingTests().source(store), item = UUID()

@@ -32,9 +32,9 @@ enum SharedMediaCaptureCompletedRecovery {
         let format = SharedMediaCaptureSubmission.Format.v1.rawValue
         var query: FetchDescriptor<SharedMediaOrdinarySubmissionRecord>
         if let cursor {
-            query = .init(predicate: #Predicate { $0.formatRaw == format && $0.cursorKey > cursor }, sortBy: [SortDescriptor(\.cursorKey)])
+            query = .init(predicate: #Predicate { $0.formatRaw == format && $0.cursorKey > cursor }, sortBy: [SortDescriptor(\.cursorKey, comparator: .lexical)])
         } else {
-            query = .init(predicate: #Predicate { $0.formatRaw == format }, sortBy: [SortDescriptor(\.cursorKey)])
+            query = .init(predicate: #Predicate { $0.formatRaw == format }, sortBy: [SortDescriptor(\.cursorKey, comparator: .lexical)])
         }
         query.fetchLimit = pageSize + 1
         let rows = try context.fetch(query)

@@ -28,8 +28,10 @@ extension SharedMediaCaptureResultWriterTests {
         try context.save()
     }
 
-    private func fundedResponse(_ plan: CaptureInitialEvidencePlan, owner: UUID? = nil, version: Int = 1) throws -> Data {
-        var object = try #require(JSONSerialization.jsonObject(with: response(plan)) as? [String: Any])
+    private func fundedResponse(_ plan: CaptureInitialEvidencePlan, owner: UUID? = nil, version: Int = 1,
+                                initialResponse: Data? = nil) throws -> Data {
+        let result = try initialResponse ?? response(plan)
+        var object = try #require(JSONSerialization.jsonObject(with: result) as? [String: Any])
         object["entitlement"] = ["user_id": (owner ?? plan.ownerID).uuidString.lowercased(),
             "plan_used": "pro_paid", "credit_consumed": false,
             "entitlement_after": ["current_plan": "pro_paid", "current_tier": "pro", "is_paid": true,
@@ -42,6 +44,53 @@ extension SharedMediaCaptureResultWriterTests {
         let job = try #require(try context.fetchOfflineJob(id: OfflineQueueManager.scanIngestionJobId(scanId: plan.scanID.uuidString.lowercased())))
         #expect(job.status == .complete)
         return try .read(#require(job.metadataJSON))
+    }
+
+    @Test func keysetPagesPreserveExecutionFundingAndCompletedHistoryOrder() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let first = try #require(UUID(uuidString: "10a00000-0000-4000-8000-000000000001"))
+        let second = try #require(UUID(uuidString: "2a000000-0000-4000-8000-000000000002"))
+        let lower = "00000000-0000-4000-8000-000000000000"
+        let firstGeneration = try #require(UUID(uuidString: "10a00000-0000-4000-9000-000000000001"))
+        let secondGeneration = try #require(UUID(uuidString: "2a000000-0000-4000-9000-000000000002"))
+        let plans = [
+            try await prepare(store, owner: owner, scanID: second, generation: secondGeneration),
+            try await prepare(store, owner: owner, scanID: first, generation: firstGeneration)
+        ]
+        for cursor: String? in [nil, lower, first.uuidString.lowercased()] {
+            let page = try await owner.captureExecutionRecoveryPage(after: cursor)
+            #expect(page.candidates.map(\.scanID) == (cursor == first.uuidString.lowercased() ? [second] : [first, second]))
+        }
+        let account = InferenceCompletionAccountScope(ownerID: store.base.ownerID, isCurrent: { true }, release: {})
+        defer { account.finish() }
+        for plan in plans {
+            try await stage(plan, owner: owner)
+            let evidence = try enrollmentFixture(plan)
+            let response = try fundedResponse(plan, initialResponse: evidence.response)
+            await #expect(throws: SharedMediaStorageFailure.unavailable) {
+                try await owner.completeAppCaptureSubmission(scanID: plan.scanID, submissionGeneration: plan.generation,
+                    attemptGeneration: plan.generation, resultData: response, account: account, settleFunding: { handoff in
+                        try handoff.validate()
+                        throw SharedMediaStorageFailure.unavailable
+                    })
+            }
+            try await owner.resumeAppCaptureRoot()
+        }
+
+        for cursor: String? in [nil, lower, first.uuidString.lowercased()] {
+            let page = try await owner.captureFundingRecoveryPage(after: cursor)
+            #expect(page.candidates.map(\.scanID) == (cursor == first.uuidString.lowercased() ? [second] : [first, second]))
+        }
+        for plan in plans {
+            try await owner.recoverAppCaptureFunding(scanID: plan.scanID, submissionGeneration: plan.generation,
+                account: account, settleFunding: { try $0.validate() })
+        }
+        for cursor: String? in [nil, lower, firstGeneration.uuidString.lowercased()] {
+            let page = try await owner.captureCompletedRecoveryPage(after: cursor)
+            let expected = cursor == firstGeneration.uuidString.lowercased() ? [secondGeneration] : [firstGeneration, secondGeneration]
+            #expect(page.candidates.map(\.generation) == expected)
+        }
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
     }
 
     @Test(arguments: [false, true])

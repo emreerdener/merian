@@ -34,9 +34,9 @@ enum SharedMediaCaptureExecutionRecovery {
         let capture = SharedMediaCaptureAcceptance.mediaAuthority
         var query: FetchDescriptor<OfflineQueuedScan>
         if let cursor {
-            query = FetchDescriptor(predicate: #Predicate { $0.mediaAuthorityRaw == capture && $0.id > cursor }, sortBy: [SortDescriptor(\.id)])
+            query = FetchDescriptor(predicate: #Predicate { $0.mediaAuthorityRaw == capture && $0.id > cursor }, sortBy: [SortDescriptor(\.id, comparator: .lexical)])
         } else {
-            query = FetchDescriptor(predicate: #Predicate { $0.mediaAuthorityRaw == capture }, sortBy: [SortDescriptor(\.id)])
+            query = FetchDescriptor(predicate: #Predicate { $0.mediaAuthorityRaw == capture }, sortBy: [SortDescriptor(\.id, comparator: .lexical)])
         }
         query.fetchLimit = pageSize + 1
         let rows = try context.fetch(query)

@@ -237,11 +237,15 @@ struct CaptureRequestedIdentificationTests {
     @Test(arguments: Interruption.allCases)
     func originalIdentifyFinishesAfterColdOpen(interruption: Interruption) async throws {
         let h = try SharedMediaNativeAppAdmissionTests.Fixture(), owner = try await h.open()
-        func fresh() -> CaptureInitialDraftSession {
-            .init(identity: .init(ownerID: h.ownerID, scanID: UUID(), generation: UUID()), requireCurrent: {}, resolveOwner: { owner })
+        func fresh(generation: String) throws -> CaptureInitialDraftSession {
+            let id = try #require(UUID(uuidString: generation))
+            return .init(identity: .init(ownerID: h.ownerID, scanID: UUID(), generation: id),
+                requireCurrent: {}, resolveOwner: { owner })
         }
-        let drafts = [fresh(), fresh()].sorted { $0.identity.generation.uuidString < $1.identity.generation.uuidString }
-        let sibling = drafts[0], selected = drafts[1]
+        // Discover the sibling first so its blocked attempt must retry after the
+        // interrupted draft clears its partial. Both sort orders agree on these keys.
+        let sibling = try fresh(generation: "aaaaaaaa-0000-4000-8000-000000000001")
+        let selected = try fresh(generation: "bbbbbbbb-0000-4000-8000-000000000002")
         let bytes = PhotoPreparationTestHarness.image(), timestamp = Date(timeIntervalSince1970: 1700000000)
         let recipe = SharedMediaNativePreparationRecipe(format: .selectedStillImage, isPro: false,
             cropDisplaySize: 100, quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0,
@@ -283,8 +287,12 @@ struct CaptureRequestedIdentificationTests {
         try cold.configureNativeMediaForTesting(container: h.container, admission: h.admission)
         let candidates = try SharedMediaCaptureDraftJournalReceipt.requested(container: h.container, ownerID: h.ownerID)
         let expectedCount = interruption == .twoRequests ? 2 : 1
-        #expect(candidates.count == expectedCount)
-        let saved = try #require(candidates.last)
+        let expectedGenerations = interruption == .twoRequests
+            ? [sibling.identity.generation, selected.identity.generation] : [selected.identity.generation]
+        try #require(candidates.map { $0.value.generation } == expectedGenerations)
+        let saved = try #require(candidates.first {
+            $0.value.scanID == selected.identity.scanID && $0.value.generation == selected.identity.generation
+        })
         #expect(try SharedMediaCaptureDraftJournalReceipt.requested(container: h.container, ownerID: UUID()).isEmpty)
         func resolve(_ savedObservation: Bool) async throws -> SharedMediaNativeOriginalOwner {
             let value = try await cold.nativeMediaOwnerForTesting(account: h.account(), support: h.support, install: { _ in }, savedObservation: true)

@@ -107,10 +107,9 @@ enum SharedMediaCaptureDraftJournalRecovery {
                                  header: SharedMediaNativeAppEligibility.Header) throws -> Page {
         guard try authority.header(container) == header else { throw SharedMediaStorageFailure.stale }
         let context = ModelContext(container); context.autosaveEnabled = false
-        var query: FetchDescriptor<SharedMediaCaptureDraftJournalRecord>
-        if let cursor {
-            query = .init(predicate: #Predicate { $0.cursorKey > cursor }, sortBy: [SortDescriptor(\.cursorKey)])
-        } else { query = .init(sortBy: [SortDescriptor(\.cursorKey)]) }
+        var query = FetchDescriptor<SharedMediaCaptureDraftJournalRecord>(
+            sortBy: [SortDescriptor(\.cursorKey, comparator: .lexical)])
+        if let cursor { query.predicate = #Predicate { $0.cursorKey > cursor } }
         query.fetchLimit = pageSize + 1
         let rows = try context.fetch(query)
         var drafts: [SharedMediaCaptureDraftJournalReceipt.Snapshot] = []
