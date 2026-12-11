@@ -1,9 +1,9 @@
 import Foundation
 
 struct FieldChatEndpoint {
-    typealias Load = @MainActor (String) async throws -> InsightChatResponse
-    typealias Send = @MainActor (String, String, String) async throws -> InsightChatResponse
-    typealias Delete = @MainActor (String) async throws -> InsightChatResponse
+    typealias Load = @MainActor (String, UUID?) async throws -> InsightChatResponse
+    typealias Send = @MainActor (String, String, String, UUID?) async throws -> InsightChatResponse
+    typealias Delete = @MainActor (String, UUID?) async throws -> InsightChatResponse
     typealias SubmitFeedback = @MainActor (
         String,
         String,
@@ -38,15 +38,15 @@ extension FieldChatEndpoint {
         case .insightScan:
             FieldChatEndpoint(
                 source: source,
-                load: { try await client.loadInsightChat(scanId: $0) },
-                send: {
+                load: { scanID, _ in try await client.loadInsightChat(scanId: scanID) },
+                send: { scanID, text, request, _ in
                     try await client.sendInsightChatMessage(
-                        scanId: $0,
-                        messageText: $1,
-                        clientMessageId: $2
+                        scanId: scanID,
+                        messageText: text,
+                        clientMessageId: request
                     )
                 },
-                delete: { try await client.deleteInsightChat(scanId: $0) },
+                delete: { subject, _ in try await client.deleteInsightChat(scanId: subject) },
                 submitFeedback: {
                     try await client.submitInsightChatFeedback(
                         scanId: $0,
@@ -72,15 +72,23 @@ extension FieldChatEndpoint {
         case .explorePost:
             FieldChatEndpoint(
                 source: source,
-                load: { try await client.loadExplorePostChat(postId: $0) },
-                send: {
-                    try await client.sendExplorePostChatMessage(
-                        postId: $0,
-                        messageText: $1,
-                        clientMessageId: $2
+                load: { subject, owner in
+                    guard let owner else { throw SupabaseAuthTransitionError.signOutSessionChanged }
+                    return try await client.loadExplorePostChat(postId: subject, expectedAuthUserID: owner)
+                },
+                send: { subject, text, request, owner in
+                    guard let owner else { throw SupabaseAuthTransitionError.signOutSessionChanged }
+                    return try await client.sendExplorePostChatMessage(
+                        postId: subject,
+                        messageText: text,
+                        clientMessageId: request,
+                        expectedAuthUserID: owner
                     )
                 },
-                delete: { try await client.deleteExplorePostChat(postId: $0) },
+                delete: { subject, owner in
+                    guard let owner else { throw SupabaseAuthTransitionError.signOutSessionChanged }
+                    return try await client.deleteExplorePostChat(postId: subject, expectedAuthUserID: owner)
+                },
                 submitFeedback: {
                     try await client.submitExplorePostChatFeedback(
                         postId: $0,
@@ -98,16 +106,22 @@ extension FieldChatEndpoint {
         case .speciesDictionary:
             FieldChatEndpoint(
                 source: source,
-                load: { try await client.loadSpeciesDictionaryChat(speciesId: $0) },
-                send: {
-                    try await client.sendSpeciesDictionaryChatMessage(
-                        speciesId: $0,
-                        messageText: $1,
-                        clientMessageId: $2
+                load: { subject, owner in
+                    guard let owner else { throw SupabaseAuthTransitionError.signOutSessionChanged }
+                    return try await client.loadSpeciesDictionaryChat(speciesId: subject, expectedAuthUserID: owner)
+                },
+                send: { subject, text, request, owner in
+                    guard let owner else { throw SupabaseAuthTransitionError.signOutSessionChanged }
+                    return try await client.sendSpeciesDictionaryChatMessage(
+                        speciesId: subject,
+                        messageText: text,
+                        clientMessageId: request,
+                        expectedAuthUserID: owner
                     )
                 },
-                delete: {
-                    try await client.deleteSpeciesDictionaryChat(speciesId: $0)
+                delete: { subject, owner in
+                    guard let owner else { throw SupabaseAuthTransitionError.signOutSessionChanged }
+                    return try await client.deleteSpeciesDictionaryChat(speciesId: subject, expectedAuthUserID: owner)
                 },
                 submitFeedback: {
                     try await client.submitSpeciesDictionaryChatFeedback(

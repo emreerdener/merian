@@ -31,9 +31,10 @@ enum FieldChatTestSupport {
 
     static func endpoint(
         source: FieldChatSource = .insightScan,
-        load: FieldChatEndpoint.Load? = nil,
-        send: FieldChatEndpoint.Send? = nil,
-        delete: FieldChatEndpoint.Delete? = nil,
+        load: (@MainActor (String) async throws -> InsightChatResponse)? = nil,
+        send: (@MainActor (String, String, String) async throws -> InsightChatResponse)? = nil,
+        delete: (@MainActor (String) async throws -> InsightChatResponse)? = nil,
+        recordViewer: @escaping @MainActor (UUID?) -> Void = { _ in },
         submitFeedback: FieldChatEndpoint.SubmitFeedback? = nil,
         submitFeatureFeedback: FieldChatEndpoint.SubmitFeatureFeedback? = nil,
         summarizeNotes: FieldChatEndpoint.SummarizeNotes? = nil,
@@ -41,27 +42,27 @@ enum FieldChatTestSupport {
     ) -> FieldChatEndpoint {
         let resolvedLoad: FieldChatEndpoint.Load
         if let load {
-            resolvedLoad = load
+            resolvedLoad = { id, viewer in recordViewer(viewer); return try await load(id) }
         } else {
-            resolvedLoad = { subjectId in
+            resolvedLoad = { subjectId, _ in
                 response(subjectId: subjectId)
             }
         }
 
         let resolvedSend: FieldChatEndpoint.Send
         if let send {
-            resolvedSend = send
+            resolvedSend = { id, text, request, viewer in recordViewer(viewer); return try await send(id, text, request) }
         } else {
-            resolvedSend = { subjectId, _, _ in
+            resolvedSend = { subjectId, _, _, _ in
                 response(subjectId: subjectId)
             }
         }
 
         let resolvedDelete: FieldChatEndpoint.Delete
         if let delete {
-            resolvedDelete = delete
+            resolvedDelete = { id, viewer in recordViewer(viewer); return try await delete(id) }
         } else {
-            resolvedDelete = { subjectId in
+            resolvedDelete = { subjectId, _ in
                 response(subjectId: subjectId)
             }
         }
@@ -137,6 +138,9 @@ enum FieldChatTestSupport {
 
     static func dependencies(
         endpoint: FieldChatEndpoint,
+        currentAccount: @escaping @MainActor () -> FieldChatDependencies.Account? = {
+            .init(userID: UUID(uuidString: "00000000-0000-4000-8000-000000000011")!, generation: 0)
+        },
         checkOwnedScanStatus: @escaping FieldChatDependencies.CheckOwnedScanStatus = { _ in
             "found"
         },
@@ -152,6 +156,7 @@ enum FieldChatTestSupport {
     ) -> FieldChatDependencies {
         FieldChatDependencies(
             endpoint: endpoint,
+            currentAccount: currentAccount,
             checkOwnedScanStatus: checkOwnedScanStatus,
             feedback: feedback,
             trackAction: trackAction,

@@ -10,6 +10,7 @@ struct PendingInsightChatMessage: Identifiable, Equatable {
     let text: String
     let createdAt: Date
     var deliveryState: DeliveryState = .sending
+    var wasPersisted = false
 
     var isSending: Bool {
         if case .sending = deliveryState { return true }

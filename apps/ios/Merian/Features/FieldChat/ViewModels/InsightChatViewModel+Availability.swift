@@ -12,6 +12,7 @@ extension InsightChatViewModel {
         scanId: String,
         using preparation: @escaping @MainActor () async -> Bool
     ) async -> Bool {
+        synchronizeAccount()
         guard !isUnavailable(for: scanId) else {
             errorMessage = source.unavailableMessage
             return false

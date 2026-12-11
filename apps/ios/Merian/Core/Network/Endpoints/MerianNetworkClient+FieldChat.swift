@@ -174,28 +174,31 @@ extension MerianNetworkClient {
 
     // MARK: - Explore Post
 
-    func loadExplorePostChat(postId: String) async throws -> InsightChatResponse {
+    func loadExplorePostChat(postId: String, expectedAuthUserID: UUID? = nil) async throws -> InsightChatResponse {
         try await performExplorePostChat(
             action: "load",
-            postId: postId
+            postId: postId,
+            expectedAuthUserID: expectedAuthUserID
         )
     }
 
     func sendExplorePostChatMessage(
         postId: String,
         messageText: String,
-        clientMessageId: String
+        clientMessageId: String,
+        expectedAuthUserID: UUID? = nil
     ) async throws -> InsightChatResponse {
         try await performExplorePostChat(
             action: "send",
             postId: postId,
             messageText: messageText,
-            clientMessageId: clientMessageId
+            clientMessageId: clientMessageId,
+            expectedAuthUserID: expectedAuthUserID
         )
     }
 
-    func deleteExplorePostChat(postId: String) async throws -> InsightChatResponse {
-        try await performExplorePostChat(action: "delete", postId: postId)
+    func deleteExplorePostChat(postId: String, expectedAuthUserID: UUID? = nil) async throws -> InsightChatResponse {
+        try await performExplorePostChat(action: "delete", postId: postId, expectedAuthUserID: expectedAuthUserID)
     }
 
     func submitExplorePostChatFeedback(
@@ -243,7 +246,8 @@ extension MerianNetworkClient {
         action: String,
         postId: String,
         messageText: String? = nil,
-        clientMessageId: String? = nil
+        clientMessageId: String? = nil,
+        expectedAuthUserID: UUID? = nil
     ) async throws -> InsightChatResponse {
         let body = ExplorePostChatRequestBody(
             action: action,
@@ -256,7 +260,8 @@ extension MerianNetworkClient {
         )
         let data = try await performExplorePostChatRequest(
             body,
-            idempotencyKey: action == "send" ? clientMessageId : nil
+            idempotencyKey: action == "send" ? clientMessageId : nil,
+            expectedAuthUserID: expectedAuthUserID
         )
         return try FieldChatResponseDecoder.decodeConversation(
             data,
@@ -271,42 +276,48 @@ extension MerianNetworkClient {
     private func performExplorePostChatRequest(
         _ body: ExplorePostChatRequestBody,
         timeoutInterval: TimeInterval = 20.0,
-        idempotencyKey: String? = nil
+        idempotencyKey: String? = nil,
+        expectedAuthUserID: UUID? = nil
     ) async throws -> Data {
         try await performAuthenticatedEncodedJSONPost(
             function: "explore-post-chat",
             body: body,
             timeoutInterval: timeoutInterval,
-            idempotencyKey: idempotencyKey
+            idempotencyKey: idempotencyKey,
+            expectedAuthUserID: expectedAuthUserID
         )
     }
 
     // MARK: - Species Dictionary
 
-    func loadSpeciesDictionaryChat(speciesId: String) async throws -> InsightChatResponse {
+    func loadSpeciesDictionaryChat(speciesId: String, expectedAuthUserID: UUID? = nil) async throws -> InsightChatResponse {
         try await performSpeciesDictionaryChat(
             action: "load",
-            speciesId: speciesId
+            speciesId: speciesId,
+            expectedAuthUserID: expectedAuthUserID
         )
     }
 
     func sendSpeciesDictionaryChatMessage(
         speciesId: String,
         messageText: String,
-        clientMessageId: String
+        clientMessageId: String,
+        expectedAuthUserID: UUID? = nil
     ) async throws -> InsightChatResponse {
         try await performSpeciesDictionaryChat(
             action: "send",
             speciesId: speciesId,
             messageText: messageText,
-            clientMessageId: clientMessageId
+            clientMessageId: clientMessageId,
+            expectedAuthUserID: expectedAuthUserID
         )
     }
 
-    func deleteSpeciesDictionaryChat(speciesId: String) async throws -> InsightChatResponse {
+    func deleteSpeciesDictionaryChat(speciesId: String, expectedAuthUserID: UUID? = nil) async throws -> InsightChatResponse {
         try await performSpeciesDictionaryChat(
             action: "delete",
-            speciesId: speciesId
+            speciesId: speciesId,
+            expectedAuthUserID: expectedAuthUserID
         )
     }
 
@@ -360,7 +371,8 @@ extension MerianNetworkClient {
         action: String,
         speciesId: String,
         messageText: String? = nil,
-        clientMessageId: String? = nil
+        clientMessageId: String? = nil,
+        expectedAuthUserID: UUID? = nil
     ) async throws -> InsightChatResponse {
         let body = SpeciesDictionaryChatRequestBody(
             action: action,
@@ -374,7 +386,8 @@ extension MerianNetworkClient {
         let data = try await performSpeciesDictionaryChatRequest(
             body,
             timeoutInterval: action == "send" ? 45.0 : 20.0,
-            idempotencyKey: action == "send" ? clientMessageId : nil
+            idempotencyKey: action == "send" ? clientMessageId : nil,
+            expectedAuthUserID: expectedAuthUserID
         )
         return try FieldChatResponseDecoder.decodeConversation(
             data,
@@ -389,13 +402,15 @@ extension MerianNetworkClient {
     private func performSpeciesDictionaryChatRequest(
         _ body: SpeciesDictionaryChatRequestBody,
         timeoutInterval: TimeInterval = 20.0,
-        idempotencyKey: String? = nil
+        idempotencyKey: String? = nil,
+        expectedAuthUserID: UUID? = nil
     ) async throws -> Data {
         try await performAuthenticatedEncodedJSONPost(
             function: "species-dictionary-chat",
             body: body,
             timeoutInterval: timeoutInterval,
-            idempotencyKey: idempotencyKey
+            idempotencyKey: idempotencyKey,
+            expectedAuthUserID: expectedAuthUserID
         )
     }
 }

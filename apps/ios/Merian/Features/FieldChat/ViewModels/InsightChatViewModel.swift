@@ -16,9 +16,21 @@ final class InsightChatViewModel {
         sendsRemainingToday: 20
     )
 
-    var messages: [InsightChatMessage] = []
-    var pendingUserMessage: PendingInsightChatMessage?
-    var draftText = ""
+    private var storedMessages: [InsightChatMessage] = []
+    private var storedPendingMessage: PendingInsightChatMessage?
+    var messages: [InsightChatMessage] {
+        get { ownsCurrentAccount ? storedMessages : [] }
+        set { storedMessages = newValue }
+    }
+    var pendingUserMessage: PendingInsightChatMessage? {
+        get { ownsCurrentAccount ? storedPendingMessage : nil }
+        set { storedPendingMessage = newValue }
+    }
+    private var storedDraftText = ""
+    var draftText: String {
+        get { ownsCurrentAccount ? storedDraftText : "" }
+        set { storedDraftText = newValue }
+    }
     var errorMessage: String?
     var isLoading = false
     var isSending = false
@@ -36,6 +48,19 @@ final class InsightChatViewModel {
     var submittedFeedback: [String: InsightChatFeedbackRating] = [:]
     var notesSummaryDraft: String?
     var limits = InsightChatViewModel.initialLimits
+
+    private(set) var subjectAccount: FieldChatDependencies.Account?
+    var currentAccount: FieldChatDependencies.Account? {
+        source == .insightScan ? nil : dependencies.currentAccount()
+    }
+    private var ownsCurrentAccount: Bool { subjectAccount == currentAccount }
+
+    func synchronizeAccount() {
+        let account = currentAccount
+        guard subjectAccount != account else { return }
+        clearLoadedState()
+        subjectAccount = account
+    }
 
     @ObservationIgnored let source: FieldChatSource
     @ObservationIgnored let dependencies: FieldChatDependencies
@@ -80,6 +105,7 @@ final class InsightChatViewModel {
     var canSend: Bool {
         !isOffline
             && !isSending
+            && !isDeleting
             && pendingUserMessage == nil
             && !trimmedDraft.isEmpty
             && trimmedDraft.count <= limits.maxUserMessageCharacters
@@ -96,6 +122,7 @@ final class InsightChatViewModel {
 
     @discardableResult
     func activateSubject(scanId: String) -> UInt64 {
+        synchronizeAccount()
         let activation = operations.activateSubject(scanId)
         if activation.changed {
             resetSubjectState()
@@ -105,15 +132,15 @@ final class InsightChatViewModel {
     }
 
     func isCurrentSubject(scanId: String, generation: UInt64) -> Bool {
-        operations.isCurrentSubject(id: scanId, generation: generation)
+        ownsCurrentAccount && operations.isCurrentSubject(id: scanId, generation: generation)
     }
 
     func currentSubjectGeneration(scanId: String) -> UInt64? {
-        operations.currentSubjectGeneration(for: scanId)
+        ownsCurrentAccount ? operations.currentSubjectGeneration(for: scanId) : nil
     }
 
     func isLoadedSubject(_ scanId: String) -> Bool {
-        operations.currentSubjectGeneration(for: scanId) != nil
+        currentSubjectGeneration(scanId: scanId) != nil
     }
 
     private func resetSubjectState() {

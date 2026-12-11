@@ -18,6 +18,7 @@ struct InsightChatSheet: View {
     let onReanalyzeSpecies: (() -> Void)?
     let onClose: () -> Void
 
+    @State var presentationAccount: FieldChatDependencies.Account?
     @FocusState private var composerFocused: Bool
     @State private var pendingFeedbackMessage: InsightChatMessage?
     @State private var isFeatureFeedbackSheetPresented = false
@@ -88,7 +89,27 @@ struct InsightChatSheet: View {
         return [publicScientificName].compactMap { $0 } + publicAlternativeNames
     }
 
+    private var isPresentationCurrent: Bool { presentationAccount == viewModel.currentAccount }
+
     var body: some View {
+        if isPresentationCurrent {
+            chatContent
+        } else {
+            Color.clear.onAppear {
+                viewModel.synchronizeAccount()
+                onClose()
+            }
+        }
+    }
+
+    private func performWhilePresented(_ action: @escaping @MainActor () async -> Void) {
+        Task {
+            guard isPresentationCurrent else { return }
+            await action()
+        }
+    }
+
+    private var chatContent: some View {
         NavigationStack {
             ZStack {
                 Color(uiColor: .systemBackground)
@@ -137,9 +158,8 @@ struct InsightChatSheet: View {
         .alert("Delete conversation?", isPresented: $isDeleteConversationConfirmationPresented) {
             Button("Cancel", role: .cancel) { }
             Button("Delete", role: .destructive) {
-                Task {
-                    await viewModel.deleteCurrentConversation(scanId: scanId)
-                    if viewModel.errorMessage == nil {
+                performWhilePresented {
+                    if await viewModel.deleteConversation(scanId: scanId), isPresentationCurrent {
                         onToast(.success("Field chat deleted"))
                     }
                 }
@@ -172,9 +192,7 @@ struct InsightChatSheet: View {
                 }
             )
         }
-        .task(id: scanId) {
-            await prepareAndLoad()
-        }
+        .task(id: scanId) { await prepareAndLoad() }
     }
 
     private var emptyAccentGradient: some View {
@@ -187,6 +205,7 @@ struct InsightChatSheet: View {
             displayName: displayName,
             allowsOwnerActions: allowsOwnerActions,
             hasMessages: !viewModel.messages.isEmpty,
+            canDelete: !viewModel.isSending && !viewModel.isDeleting,
             isSummarizingNotes: viewModel.isSummarizingNotes,
             onClose: {
                 viewModel.performFeedback(.selection)
@@ -195,7 +214,7 @@ struct InsightChatSheet: View {
             onSummarize: {
                 viewModel.performFeedback(.selection)
                 trackAction("summarize_to_field_notes", message: nil)
-                Task {
+                performWhilePresented {
                     if await viewModel.summarizeForFieldNotes(scanId: scanId) {
                         onToast(.success("Summary ready to review"))
                     }
@@ -245,7 +264,7 @@ struct InsightChatSheet: View {
                                             handleAction(action, message: message)
                                         },
                                         onPositiveFeedback: {
-                                            Task {
+                                            performWhilePresented {
                                                 let didSubmit = await viewModel.submitFeedback(
                                                     scanId: scanId,
                                                     messageId: message.id,
@@ -268,14 +287,15 @@ struct InsightChatSheet: View {
                                         message: pendingMessage,
                                         scientificNames: scientificNames,
                                         onRetry: {
-                                            Task { await viewModel.retryFailedMessage(scanId: scanId) }
+                                            performWhilePresented { await viewModel.retryFailedMessage(scanId: scanId) }
                                         },
                                         onEdit: {
                                             viewModel.editFailedMessage(scanId: scanId)
                                             composerFocused = true
                                         }
                                     )
-                                        .id(pendingMessage.id)
+                                    .disabled(viewModel.isDeleting)
+                                    .id(pendingMessage.id)
                                     if pendingMessage.isSending {
                                         InsightChatAssistantLoadingBubble()
                                             .id("assistant-loading-\(pendingMessage.id)")
@@ -317,6 +337,7 @@ struct InsightChatSheet: View {
             prompts: chips,
             isLoadingPrompts: viewModel.isLoadingPrompts && viewModel.suggestedPrompts.isEmpty,
             showsPrompts: showsSuggestions,
+            canSelectPrompt: !viewModel.isDeleting,
             onImageSelection: { viewModel.performFeedback(.selection) },
             onPromptSelection: selectPrompt
         )
@@ -331,7 +352,7 @@ struct InsightChatSheet: View {
         } actions: {
             Button("Retry") {
                 viewModel.performFeedback(.selection)
-                Task { await prepareAndLoad() }
+                performWhilePresented { await prepareAndLoad() }
             }
             .buttonStyle(.borderedProminent)
         }
@@ -349,7 +370,7 @@ struct InsightChatSheet: View {
                 return
             }
         }
-        guard !Task.isCancelled else { return }
+        guard isPresentationCurrent, !Task.isCancelled else { return }
         await viewModel.loadIfNeeded(scanId: scanId, isProActive: true)
     }
 
@@ -390,6 +411,7 @@ struct InsightChatSheet: View {
             isOnline: !viewModel.isOffline,
             onSelection: selectPrompt
         )
+        .disabled(viewModel.isDeleting)
         .id([scanId, viewModel.messages.last?.id ?? ""])
     }
 
@@ -429,7 +451,7 @@ struct InsightChatSheet: View {
 
                 Button {
                     composerFocused = false
-                    Task { await viewModel.sendDraft(scanId: scanId) }
+                    performWhilePresented { await viewModel.sendDraft(scanId: scanId) }
                 } label: {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 16, weight: .bold))
@@ -508,7 +530,7 @@ struct InsightChatSheet: View {
         guard let message = pendingFeedbackMessage else { return }
         pendingFeedbackMessage = nil
         trackAction("feedback_\(rating.rawValue)", message: message)
-        Task {
+        performWhilePresented {
             let didSubmit = await viewModel.submitFeedback(
                 scanId: scanId,
                 messageId: message.id,
@@ -537,7 +559,7 @@ struct InsightChatSheet: View {
         sentiment: InsightChatFeatureFeedbackSentiment?,
         note: String
     ) {
-        Task {
+        performWhilePresented {
             let didSubmit = await viewModel.submitFeatureFeedback(
                 scanId: scanId,
                 sentiment: sentiment,
@@ -563,11 +585,11 @@ struct InsightChatSheet: View {
     }
 
     private func selectPrompt(_ prompt: String) {
-        guard !viewModel.isSending, !viewModel.isOffline, viewModel.pendingUserMessage == nil else { return }
+        guard !viewModel.isSending, !viewModel.isDeleting, !viewModel.isOffline, viewModel.pendingUserMessage == nil else { return }
         viewModel.performFeedback(.selection)
         trackPromptChip(prompt)
         composerFocused = false
-        Task { await viewModel.send(prompt, scanId: scanId) }
+        performWhilePresented { await viewModel.send(prompt, scanId: scanId) }
     }
 
 }

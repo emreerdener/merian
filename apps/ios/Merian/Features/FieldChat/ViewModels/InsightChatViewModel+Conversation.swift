@@ -2,6 +2,7 @@ import Foundation
 
 extension InsightChatViewModel {
     func loadIfNeeded(scanId: String, isProActive: Bool) async {
+        synchronizeAccount()
         guard isProActive else {
             clearLoadedState()
             return
@@ -33,7 +34,7 @@ extension InsightChatViewModel {
         scanId: String,
         generation: UInt64
     ) async {
-        guard isCurrentSubject(scanId: scanId, generation: generation) else {
+        guard isCurrentSubject(scanId: scanId, generation: generation), !isSending, !isDeleting else {
             return
         }
         guard !isOffline else {
@@ -53,7 +54,8 @@ extension InsightChatViewModel {
         }
 
         do {
-            let response = try await dependencies.endpoint.load(scanId)
+            let priorFailure = subjectAccount == nil ? nil : pendingUserMessage
+            let response = try await dependencies.endpoint.load(scanId, subjectAccount?.userID)
             guard isCurrentSubject(scanId: scanId, generation: generation),
                   operations.isCurrentLoadRequest(requestGeneration),
                   !Task.isCancelled else {
@@ -62,7 +64,8 @@ extension InsightChatViewModel {
             guard applyIfCurrent(
                 response,
                 scanId: scanId,
-                generation: generation
+                generation: generation,
+                preserving: priorFailure
             ) else {
                 return
             }
@@ -89,14 +92,19 @@ extension InsightChatViewModel {
         )
     }
 
+    private func invalidateEarlierLoad() {
+        _ = operations.beginLoadRequest()
+        isLoading = false
+    }
+
     private func beginSending(_ text: String, clientMessageId: String) {
         performFeedback(.medium)
+        invalidateEarlierLoad()
         isSending = true
         errorMessage = nil
+        let wasPersisted = pendingUserMessage?.wasPersisted == true
         pendingUserMessage = PendingInsightChatMessage(
-            id: clientMessageId,
-            text: text,
-            createdAt: dependencies.now()
+            id: clientMessageId, text: text, createdAt: dependencies.now(), wasPersisted: wasPersisted
         )
     }
 
@@ -111,7 +119,7 @@ extension InsightChatViewModel {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         guard let requestUuid = UUID(uuidString: clientMessageId),
-              !isSending else { return }
+              !isSending, !isDeleting else { return }
         let clientMessageId = requestUuid.uuidString.lowercased()
         let isRetry = pendingUserMessage.map { pendingMessage in
             guard case .failed = pendingMessage.deliveryState,
@@ -168,7 +176,8 @@ extension InsightChatViewModel {
             let response = try await dependencies.endpoint.send(
                 scanId,
                 trimmed,
-                clientMessageId
+                clientMessageId,
+                subjectAccount?.userID
             )
             guard isCurrentSubject(
                 scanId: scanId,
@@ -197,7 +206,8 @@ extension InsightChatViewModel {
                 id: clientMessageId,
                 text: trimmed,
                 createdAt: dependencies.now(),
-                deliveryState: .failed(Self.userFacingMessage(for: error, source: source))
+                deliveryState: .failed(Self.userFacingMessage(for: error, source: source)),
+                wasPersisted: pendingUserMessage?.wasPersisted == true
             )
         }
     }
@@ -219,27 +229,26 @@ extension InsightChatViewModel {
         }
         guard let pendingUserMessage,
               case .failed = pendingUserMessage.deliveryState else { return }
+        invalidateEarlierLoad()
         draftText = pendingUserMessage.text
         self.pendingUserMessage = nil
         errorMessage = nil
         performFeedback(.selection)
     }
 
-    func deleteCurrentConversation(scanId: String) async {
-        await deleteConversation(scanId: scanId)
-    }
-
-    func deleteConversation(scanId: String) async {
+    @discardableResult
+    func deleteConversation(scanId: String) async -> Bool {
         guard let subjectGeneration = currentSubjectGeneration(scanId: scanId),
-              !isDeleting else {
-            return
+              !isDeleting, !isSending else {
+            return false
         }
         guard !isOffline else {
             performFeedback(.error)
             errorMessage = "Connect to delete chat."
-            return
+            return false
         }
 
+        invalidateEarlierLoad()
         isDeleting = true
         errorMessage = nil
         defer {
@@ -252,29 +261,34 @@ extension InsightChatViewModel {
         }
 
         do {
-            let response = try await dependencies.endpoint.delete(scanId)
+            let response = try await dependencies.endpoint.delete(scanId, subjectAccount?.userID)
             guard isCurrentSubject(
                 scanId: scanId,
                 generation: subjectGeneration
             ), !Task.isCancelled else {
-                return
+                return false
+            }
+            guard response.conversationId == nil, response.messages.isEmpty else {
+                throw MerianError.invalidResponse
             }
             guard applyIfCurrent(
                 response,
                 scanId: scanId,
                 generation: subjectGeneration
             ) else {
-                return
+                return false
             }
             performFeedback(.success)
+            return true
         } catch {
             guard isCurrentSubject(
                 scanId: scanId,
                 generation: subjectGeneration
             ), !Task.isCancelled else {
-                return
+                return false
             }
             handle(error, scanId: scanId, playHaptic: true)
+            return false
         }
     }
 

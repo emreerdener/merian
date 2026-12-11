@@ -4,6 +4,7 @@ struct InsightChatToolbarContent: ToolbarContent {
     let displayName: String
     let allowsOwnerActions: Bool
     let hasMessages: Bool
+    let canDelete: Bool
     let isSummarizingNotes: Bool
     let onClose: () -> Void
     let onSummarize: () -> Void
@@ -52,6 +53,7 @@ struct InsightChatToolbarContent: ToolbarContent {
                         Button(role: .destructive, action: onDelete) {
                             Label("Delete conversation", systemImage: "trash")
                         }
+                        .disabled(!canDelete)
                     }
                 } label: {
                     Image(systemName: "ellipsis")

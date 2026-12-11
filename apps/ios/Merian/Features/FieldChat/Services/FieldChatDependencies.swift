@@ -9,6 +9,12 @@ struct FieldChatDependencies {
     typealias Now = @MainActor () -> Date
     typealias MakeRequestId = @MainActor () -> String
 
+    struct Account: Equatable {
+        let userID: UUID
+        let generation: UInt64
+    }
+
+    let currentAccount: @MainActor () -> Account?
     let endpoint: FieldChatEndpoint
     let checkOwnedScanStatus: CheckOwnedScanStatus
     let feedback: Feedback
@@ -19,6 +25,7 @@ struct FieldChatDependencies {
 
     init(
         endpoint: FieldChatEndpoint,
+        currentAccount: @escaping @MainActor () -> Account?,
         checkOwnedScanStatus: @escaping CheckOwnedScanStatus,
         feedback: @escaping Feedback,
         trackAction: @escaping TrackAction,
@@ -28,6 +35,7 @@ struct FieldChatDependencies {
             UUID().uuidString.lowercased()
         }
     ) {
+        self.currentAccount = currentAccount
         self.endpoint = endpoint
         self.checkOwnedScanStatus = checkOwnedScanStatus
         self.feedback = feedback
@@ -44,6 +52,13 @@ extension FieldChatDependencies {
         let client = MerianNetworkClient.shared
         return FieldChatDependencies(
             endpoint: .live(source: source, client: client),
+            currentAccount: {
+                let di = AppDIContainer.shared
+                let auth = di.supabaseManager, routes = di.appRouteCoordinator
+                guard !auth.isSigningOut, !auth.isAuthTransitionInProgress, let userID = auth.currentUser?.id,
+                      routes.currentAccountID == userID.uuidString.lowercased() else { return nil }
+                return Account(userID: userID, generation: routes.accountGeneration)
+            },
             checkOwnedScanStatus: {
                 try await client.checkScanStatus(scanId: $0)
             },

@@ -148,6 +148,8 @@ class PolicyTests(unittest.TestCase):
             'apps/ios/Merian/Core/Data/AnalysisHistory/ObservationReanalysisErasureOwner.swift': dict(counter='physical', ceiling=600),
             'apps/ios/Merian/Core/Data/AnalysisHistory/ProtectedInsightChatPersistence.swift': dict(counter='physical', ceiling=600),
             'apps/ios/Merian/Core/Network/Caching/SpeciesDictionaryRequestCoordinator.swift': dict(counter='segments', ceiling=600),
+            'apps/ios/Merian/Core/Network/Endpoints/MerianNetworkClient+FieldChat.swift': dict(counter='segments', ceiling=600),
+            'apps/ios/Merian/Features/SpeciesDictionary/Detail/Views/SpeciesDictionaryPageContentView.swift': dict(counter='segments', ceiling=600),
             'apps/ios/Merian/Core/Data/StoreRecovery/Services/ModelContainerBootstrapper.swift': dict(counter='segments', ceiling=600),
             'apps/ios/Merian/Core/Network/Auth/Coordinators/AuthSessionRecoveryCoordinator.swift': dict(counter='physical', ceiling=600),
             'apps/ios/Merian/Core/Network/Auth/Models/LibraryTransitionIssue.swift': dict(counter='physical', ceiling=600),
@@ -188,6 +190,8 @@ class PolicyTests(unittest.TestCase):
             'apps/ios/Merian/Core/Data/Database/LocalScanRecordFactory+InitialCompletion.swift': dict(counter='physical', ceiling=150),
         })
         root, policy, _ = self.fixture()
+        self.assertEqual(actual['directoryRules']['apps/ios/Merian/Features/FieldChat'], dict(counter='segments', ceiling=600))
+        self.assertIn('apps/ios/Merian/Features/Explore/Feed/Components/Detail/ExplorePostDetailSheetContent.swift', actual['globalOnlyFiles'])
         for path, rule in expected.items():
             self.assertEqual(actual['fileRules'][path], rule)
             policy['fileRules'][path] = dict(counter=rule['counter'], ceiling=2)

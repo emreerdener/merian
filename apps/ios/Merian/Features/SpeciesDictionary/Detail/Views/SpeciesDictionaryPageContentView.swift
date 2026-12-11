@@ -242,7 +242,8 @@ struct SpeciesDictionaryPageContentView: View {
                 onReanalyzeSpecies: nil,
                 onClose: {
                     dismissPresentation(ifMatching: presentation.id)
-                }
+                },
+                presentationAccount: dictionaryChatViewModel.subjectAccount
             )
             .presentationDetents([.large])
             .presentationDragIndicator(.hidden)

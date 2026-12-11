@@ -148,16 +148,15 @@ final class MerianNetworkClient {
         )
     }
 
-    /// Encodes a typed request body and returns bytes for domain-specific validation.
-    /// URL construction, Auth, replay, and cancellation stay behind this boundary.
-    /// Durable work that is itself drained by Auth transitions can defer
-    /// classified-401 recovery to avoid recursively waiting for its own task.
+    /// Encodes the body before authenticated dispatch and returns raw response bytes.
+    /// Work drained by Auth transitions may defer classified-401 recovery to avoid waiting on itself.
     func performAuthenticatedEncodedJSONPost<Body: Encodable>(
         function: String,
         body: Body,
         timeoutInterval: TimeInterval,
         idempotencyKey: String? = nil,
-        allowsUnauthorizedSessionRecovery: Bool = true
+        allowsUnauthorizedSessionRecovery: Bool = true,
+        expectedAuthUserID: UUID? = nil
     ) async throws -> Data {
         let url = try endpointURL(function)
         let bodyData = try JSONEncoder().encode(body)
@@ -167,8 +166,8 @@ final class MerianNetworkClient {
             body: bodyData,
             timeoutInterval: timeoutInterval,
             idempotencyKey: idempotencyKey,
-            allowsUnauthorizedSessionRecovery:
-                allowsUnauthorizedSessionRecovery
+            allowsUnauthorizedSessionRecovery: allowsUnauthorizedSessionRecovery,
+            expectedAuthUserID: expectedAuthUserID
         )
         return data
     }

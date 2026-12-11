@@ -5,23 +5,32 @@ extension InsightChatViewModel {
     func applyIfCurrent(
         _ response: InsightChatResponse,
         scanId: String,
-        generation: UInt64
+        generation: UInt64,
+        preserving priorFailure: PendingInsightChatMessage? = nil
     ) -> Bool {
         guard isCurrentSubject(scanId: scanId, generation: generation),
               response.subjectId?
                 .caseInsensitiveCompare(scanId) == .orderedSame else {
             return false
         }
-        apply(response)
+        apply(response, preserving: priorFailure)
         return true
     }
 
-    private func apply(_ response: InsightChatResponse) {
+    private func apply(_ response: InsightChatResponse, preserving priorFailure: PendingInsightChatMessage?) {
         let reconciled = Self.reconcileThread(response.messages)
+        var pending = reconciled.pendingMessage
+        if pending == nil, let priorFailure, priorFailure == pendingUserMessage,
+           case .failed = priorFailure.deliveryState, !priorFailure.wasPersisted,
+           conversationId == nil || conversationId?.caseInsensitiveCompare(response.conversationId ?? "") == .orderedSame,
+           let request = UUID(uuidString: priorFailure.id),
+           !response.messages.contains(where: { $0.role == .user && $0.clientMessageId.flatMap(UUID.init(uuidString:)) == request }) {
+            pending = priorFailure
+        }
         conversationId = response.conversationId
         updatePersistedMessageCount(response.messages.count)
         messages = reconciled.messages
-        pendingUserMessage = reconciled.pendingMessage
+        pendingUserMessage = pending
         limits = response.limits
         unavailableScanId = nil
         errorMessage = nil
@@ -103,7 +112,8 @@ extension InsightChatViewModel {
                 id: unansweredUserMessage.requestId,
                 text: unansweredUserMessage.message.text,
                 createdAt: unansweredUserMessage.message.createdAt,
-                deliveryState: .failed(interruptedSendMessage)
+                deliveryState: .failed(interruptedSendMessage),
+                wasPersisted: true
             )
         )
     }

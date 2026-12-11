@@ -67,6 +67,10 @@
     "apps/ios/Merian/Features/Capture/Shared": {
       "counter": "physical",
       "ceiling": 600
+    },
+    "apps/ios/Merian/Features/FieldChat": {
+      "counter": "segments",
+      "ceiling": 600
     }
   },
   "fileRules": {
@@ -1081,6 +1085,14 @@
     "apps/ios/Merian/Core/Network/Caching/SpeciesDictionaryRequestCoordinator.swift": {
       "counter": "segments",
       "ceiling": 600
+    },
+    "apps/ios/Merian/Core/Network/Endpoints/MerianNetworkClient+FieldChat.swift": {
+      "counter": "segments",
+      "ceiling": 600
+    },
+    "apps/ios/Merian/Features/SpeciesDictionary/Detail/Views/SpeciesDictionaryPageContentView.swift": {
+      "counter": "segments",
+      "ceiling": 600
     }
   },
   "globalOnlyDirectories": [
@@ -1109,6 +1121,7 @@
     "apps/ios/Merian/Core/AI/Inference/Result/InferenceCompletionAccountScope.swift",
     "apps/ios/Merian/Features/Insights/History/Services/SavedIdentificationReanalysisAccess.swift",
     "apps/ios/Merian/Core/Data/AnalysisHistory/SavedIdentificationDisplayBaseline.swift",
-    "apps/ios/Merian/Core/Data/AnalysisHistory/ObservationHistoryDisplayProjection.swift"
+    "apps/ios/Merian/Core/Data/AnalysisHistory/ObservationHistoryDisplayProjection.swift",
+    "apps/ios/Merian/Features/Explore/Feed/Components/Detail/ExplorePostDetailSheetContent.swift"
   ]
 }

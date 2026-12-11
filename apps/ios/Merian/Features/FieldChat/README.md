@@ -343,6 +343,15 @@ clear the pending bubble or create a replacement UUID. A quota-committed
 unanswered request can be reopened only by exact server proof after ten minutes;
 iOS does not calculate or assume that state.
 
+Explore and Dictionary keep an unacknowledged failed question in memory while
+the same account reopens the same subject. Retry reuses its request UUID and
+Edit restores its text. A saved reply, a different server-side unanswered
+question, or deletion or replacement of a known conversation takes precedence.
+An account change closes the open sheet and clears its private state, including
+an edited question and any open Delete confirmation. An ordinary token refresh
+for the same account preserves the conversation. An earlier load finishing after
+Retry or Delete leaves the newer result in place.
+
 The 20/day count must survive deletion of retained conversation content. The
 backend candidate introduces a content-free admission ledger and remains
 release-held until executable evidence is retained. The migration registers its

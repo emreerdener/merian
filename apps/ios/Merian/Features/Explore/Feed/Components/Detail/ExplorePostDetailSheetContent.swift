@@ -132,7 +132,8 @@ struct ExplorePostDetailSheetContent: View {
                         onAppendToFieldNotes: { _, _ in },
                         onReviewAlternatives: nil,
                         onReanalyzeSpecies: nil,
-                        onClose: dismiss
+                        onClose: dismiss,
+                        presentationAccount: chatViewModel.subjectAccount
                     )
                     .presentationDetents([.large])
                     .presentationDragIndicator(.hidden)

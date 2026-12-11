@@ -335,6 +335,17 @@ struct MerianNetworkArchitectureTests {
         #expect(endpoint.split(separator: "\n", omittingEmptySubsequences: false).count <= 600)
         #expect(endpoint.contains("extension MerianNetworkClient"))
         #expect(endpoint.components(separatedBy: "performAuthenticatedEncodedJSONPost(").count == 4)
+        for family in ["ExplorePostChat", "SpeciesDictionaryChat"] {
+            for name in ["load" + family, "send" + family + "Message", "delete" + family,
+                         "perform" + family, "perform" + family + "Request"] {
+                let declaration = try #require(endpoint.range(of: "func " + name + "("))
+                let body = try #require(endpoint[declaration.upperBound...].components(separatedBy: "\n    }").first)
+                #expect(body.contains("expectedAuthUserID: expectedAuthUserID"), "Missing viewer in \(name)")
+            }
+        }
+        let bridge = try #require(client.range(of: "func performAuthenticatedEncodedJSONPost<"))
+        let encodedPost = try #require(client[bridge.upperBound...].components(separatedBy: "\n    }").first)
+        #expect(encodedPost.contains("expectedAuthUserID: expectedAuthUserID"))
         for method in methods { #expect(!client.contains("func \(method)(")) }
         for helper in [
             "insightChat", "performInsightChatRequest", "performExplorePostChat", "performExplorePostChatRequest",

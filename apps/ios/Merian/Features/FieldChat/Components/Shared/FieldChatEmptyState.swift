@@ -8,6 +8,7 @@ struct FieldChatEmptyState: View {
     var prompts: [String] = []
     var isLoadingPrompts = false
     var showsPrompts = true
+    var canSelectPrompt = true
     let onImageSelection: () -> Void
     var onPromptSelection: (String) -> Void = { _ in }
 
@@ -32,6 +33,7 @@ struct FieldChatEmptyState: View {
                 isOnline: isOnline,
                 onSelection: onPromptSelection
             )
+            .disabled(!canSelectPrompt)
 
         }
         .padding(.top, 8)
