@@ -25,6 +25,9 @@ struct IOSHygieneClosureArchitectureTests {
         try Data().write(to: source)
         #expect(try source.testSourcePath(relativeTo: alias) == "Owner.swift")
         #expect(try alias.appendingPathComponent("Owner.swift").testSourcePath(relativeTo: root) == "Owner.swift")
+        let children = try manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        let ownerPaths = try children.map { try $0.testSourcePath(relativeTo: alias) }
+        #expect(ownerPaths == ["Owner.swift"])
         let outside = sibling.appendingPathComponent("Owner.swift")
         try Data().write(to: outside)
         #expect(throws: CocoaError.self) { try outside.testSourcePath(relativeTo: root) }

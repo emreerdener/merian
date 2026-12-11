@@ -43,14 +43,18 @@ struct InferenceEngineAssemblyArchitectureTests {
         let assemblyConsumers = try productionSources.filter {
             try contents(of: $0).contains("InferenceEngineAssembly")
         }
-        #expect(Set(assemblyConsumers) == Set([assemblyURL, engineURL]))
+        let consumerPaths = try assemblyConsumers.map { try $0.testSourcePath(relativeTo: root) }
+        let assemblyPath = try assemblyURL.testSourcePath(relativeTo: root)
+        let enginePath = try engineURL.testSourcePath(relativeTo: root)
+        #expect(consumerPaths.sorted() == [assemblyPath, enginePath].sorted())
 
         for token in constructorTokens {
             let owners = try productionSources.filter {
                 try contents(of: $0).contains(token)
             }
+            let ownerPaths = try owners.map { try $0.testSourcePath(relativeTo: root) }
             #expect(
-                owners == [assemblyURL],
+                ownerPaths == [assemblyPath],
                 "\(token) must remain assembly-owned: \(owners)"
             )
             #expect(!engine.contains(token))

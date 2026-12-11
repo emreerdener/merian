@@ -17,7 +17,9 @@ struct SpeciesPresentationArchitectureTests {
             )
         }
 
-        #expect(callbackOwners == [bridgeURL])
+        let ownerPaths = try callbackOwners.map { try $0.testSourcePath(relativeTo: root) }
+        let bridgePath = try bridgeURL.testSourcePath(relativeTo: root)
+        #expect(ownerPaths == [bridgePath])
         #expect(
             bridge.contains(
                 "final class InferenceSpeciesPresentationCoordinator"

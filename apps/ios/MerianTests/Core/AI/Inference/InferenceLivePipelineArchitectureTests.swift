@@ -43,7 +43,9 @@ struct InferenceLivePipelineArchitectureTests {
             )
         }
 
-        #expect(callbackOwners == [presentationURL])
+        let ownerPaths = try callbackOwners.map { try $0.testSourcePath(relativeTo: inferenceRoot) }
+        let presentationPath = try presentationURL.testSourcePath(relativeTo: inferenceRoot)
+        #expect(ownerPaths == [presentationPath])
 
         for token in [
             "final class InferenceLivePipelineCoordinator",

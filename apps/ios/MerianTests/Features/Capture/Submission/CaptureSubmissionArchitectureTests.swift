@@ -165,7 +165,8 @@ final class CaptureSubmissionArchitectureTests: XCTestCase {
             try String(contentsOf: $0, encoding: .utf8)
                 .contains("enum SizeEstimator")
         }
-        XCTAssertEqual(declarationOwners, [sourcePath])
+        let ownerPaths = try declarationOwners.map { try $0.testSourcePath(relativeTo: productionRoot) }
+        XCTAssertEqual(ownerPaths, [try sourcePath.testSourcePath(relativeTo: productionRoot)])
 
         let source = try String(contentsOf: sourcePath, encoding: .utf8)
         XCTAssertTrue(source.contains("enum SizeEstimator"))
