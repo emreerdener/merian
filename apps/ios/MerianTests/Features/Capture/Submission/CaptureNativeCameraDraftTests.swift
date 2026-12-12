@@ -19,29 +19,49 @@ struct CaptureNativeCameraDraftTests {
             f.vm.composingZoneVerticalCenter = 0.8 // changes after shutter admission
             return f.spy.bytes
         }
-        for kind in order == "camera" ? ["camera"] : order == "cameraCamera" ? ["camera", "camera"] : order == "cameraPicker" ? ["camera", "picker"] : ["picker", "camera"] {
+        let sources = switch order {
+        case "camera": ["camera"]
+        case "cameraCamera": ["camera", "camera"]
+        case "cameraPicker": ["camera", "picker"]
+        default: ["picker", "camera"]
+        }
+        for (index, kind) in sources.enumerated() {
+            let previousIDs = f.vm.stagedCapture.images.map { $0.original.id }
             if kind == "camera" {
                 f.vm.composingZoneVerticalCenter = 0.25
                 f.vm.executeCapture()
-                await f.vm.nativePhotoImportTask?.value
             } else {
                 f.vm.importNativePhotoItems([.init(localIdentifier: nil, load: { @MainActor in f.spy.bytes })])
-                await f.vm.nativePhotoImportTask?.value
-
             }
-            // Add more returns to capture only after the matching outer dismissal.
+            let importTask = try #require(f.vm.nativePhotoImportTask)
+            await importTask.value
+            let image = try #require(f.vm.stagedCapture.images.last)
+            let imageID = image.original.id
+            try #require(!previousIDs.contains(imageID))
+            #expect(f.vm.stagedCapture.images.map { $0.original.id } == previousIDs + [imageID])
+            let reference = try #require(f.session.references.last)
+            #expect(image.photoOriginalReference == reference)
+            #expect(image.original.isFromGallery == (kind == "picker"))
+            if kind == "camera" {
+                #expect(f.vm.mediaReviewSession == nil)
+                if !pro {
+                    // The free slot is occupied while the viewfinder is still open.
+                    f.vm.executeCapture()
+                    #expect(f.vm.nativePhotoImportTask == nil)
+                }
+                f.vm.presentCrop(for: index)
+            }
             let review = try #require(f.vm.mediaReviewSession)
-            let imageID = try #require(f.vm.imageToCrop?.id)
-            let commit = try #require(f.vm.beginPhotoReviewCommit(imageID: imageID, action: .addMore))
-            #expect(!f.vm.finishPhotoReviewCommit(commit, succeeded: true))
-            #expect(f.vm.completedPhotoReviewCommitID == commit.id)
-            #expect(f.vm.finishMediaReviewDismissal(sessionID: review.id))
-            f.vm.isFeaturePresentationAwaitingDismissal = false // outer orchestration callback
-        }
-        if !pro {
-            // A completed free capture still consumes the sole physical-media slot.
-            f.vm.executeCapture()
-            #expect(f.vm.nativePhotoImportTask == nil)
+            #expect(review.selectedNodeID == "img_\(imageID)")
+            #expect(f.vm.imageToCrop?.id == imageID)
+            #expect(f.vm.canPreservePhotoReviewArtifacts(imageID: imageID))
+            if index + 1 < sources.count {
+                let commit = try #require(f.vm.beginPhotoReviewCommit(imageID: imageID, action: .addMore))
+                #expect(!f.vm.finishPhotoReviewCommit(commit, succeeded: true))
+                #expect(f.vm.completedPhotoReviewCommitID == commit.id)
+                #expect(f.vm.finishMediaReviewDismissal(sessionID: review.id))
+                f.vm.isFeaturePresentationAwaitingDismissal = false // outer orchestration callback
+            }
         }
         #expect(f.session.items.allSatisfy { $0.recipe?.isPro == pro })
         #expect(f.session.items.count == (order == "camera" ? 1 : 2))
@@ -51,6 +71,9 @@ struct CaptureNativeCameraDraftTests {
         #expect(f.vm.stagedCapture.images.filter { !$0.original.isFromGallery }.allSatisfy { $0.original.environmentContext?.captureDate != nil })
         #expect(f.vm.stagedCapture.images.allSatisfy { $0.compressedData.isEmpty && $0.displayData.isEmpty })
         if text { f.vm.updateDescriptionDraft(.init(freeText: "  Camera detail\nretained exactly.  ")) }
+        let selectedID = try #require(f.vm.imageToCrop?.id)
+        let identify = try #require(f.vm.beginPhotoReviewCommit(imageID: selectedID, action: .identify))
+        #expect(f.vm.finishPhotoReviewCommit(identify, succeeded: true))
         let before = try CaptureNativePhotoSubmissionSnapshot(f.vm.stagedCapture)
         await f.vm.submitStagedCapture(modelContext: f.store.context())
         let prepared = try #require(f.session.prepared)
