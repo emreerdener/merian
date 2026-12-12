@@ -6,8 +6,8 @@
 
 - **Candidate.** Local `main` fast-forwarded from `fe013cc3b347` to
   `3a3f13e7137a0b2253cb3d82dfa93a712c24116d` on `codex/recovery-20261209`. All
-  35 incoming tracked edits matched the snapshot at `1bf295b6e059`. The only
-  subsequent change is this handoff. The 11 approved cache deletions reclaimed
+  35 incoming tracked edits matched the snapshot at `1bf295b6e059`. Subsequent
+  edits are confined to this handoff. The 11 approved cache deletions reclaimed
   7.73 GiB.
 - **Last verified flow.** All 20 simulator UI journeys passed on `ab7619c977bc`,
   including separate photo, audio and video cases with simulated identification
@@ -36,15 +36,21 @@
   argument, directly affected regressions and genuinely missing coverage. The
   local runner has stopped. Keep the broad rerun on hold.
   [Cumulative evidence and limits](#local-evidence-reuse).
-- **Next batch.** Verify four live identifications on the iPhone 17 Pro using
-  one photo, two photos, one photo with a recording, and one recording alone.
-  Time each shutter to tray, confirm a returned identification, and reopen the
-  saved result and all media after relaunch. All four live checks remain open.
-  Two photos passed simulated uploads, and the mixed case passed preparation,
-  queue and request checks. Neither has a full simulated result journey yet.
-  Paired Watch behavior, direct Pro chat UI and hosted iOS 27.2 qualification
-  need their respective environments. The optional Camera Roll export experiment
-  awaits the owner's decision on storage limits.
+- **Live identification is blocked.** On December 12 the beta still assigned
+  every photo, audio and combined request to Gemini 2.5. The November 30 cutoff
+  closed both models. A normal push leaves those assignments in place.
+  [Read-only routing check](#december-12-beta-identification).
+- **Next batch.** Verify compatible TestFlight group availability before a
+  separately authorized model activation. Measure shutter-to-tray latency
+  independently. Once routing is open, verify four live identifications on the
+  iPhone 17 Pro using one photo, two photos, one photo with a recording, and one
+  recording alone. Confirm a returned identification and reopen the saved result
+  and all media after relaunch. All four live checks remain open. Two photos
+  passed simulated uploads, and the mixed case passed preparation, queue and
+  request checks. Neither has a full simulated result journey yet. Paired Watch
+  behavior, direct Pro chat UI and hosted iOS 27.2 qualification need their
+  respective environments. The optional Camera Roll export experiment awaits the
+  owner's decision on storage limits.
   [Review findings](#december-10-measurements-and-review-findings).
 
 ## Decision summary
@@ -1146,6 +1152,31 @@ bridge result is still outstanding.
 [Database gate implementation](../../services/supabase/scripts/test_database_catalogs.sh)
 ·
 [Review-reader fixture](../../services/supabase/tests/identification_rejection.sql).
+
+### December 12 beta identification
+
+Read-only checks of the linked beta against local `65fdaf97eedb` confirmed all
+591 migration versions and the December 11 review-reader digest. Routing
+revision 0 was current with zero activation releases. Across the four enabled
+plans for each of the photo, audio and photo-with-audio profiles, every binding
+used Gemini 2.5 Flash or Pro. The hosted dispatch check returned false for both.
+One and two photos share the photo profile. The installed fresh quota path
+checks dispatch and rejects closed assignments with `ai_quota_unavailable`. This
+blocks new identifications. It does not explain slow local capture or prove
+which error the phone displayed. No observations or provider calls were needed
+for these checks.
+
+The recovery diff from `fe013cc3b347` changes no migrations or executable Edge
+code. That earlier revision's
+[hosted validation](https://github.com/emreerdener/merian/actions/runs/47478972621/job/145545268632)
+stopped when a disposable database failed to start during handoff qualification.
+Its retained evidence reports no applied migration names. Production was
+skipped. The build 279 upload alone cannot establish availability to the
+intended group. Follow the
+[activation contract](../backend-and-data/22-gemini-generation3-release.md#release-sequence-and-authorization)
+before changing routing. Retain the
+[legacy cutoff](../../services/supabase/migrations/20261114073411_settle_gemini_transport_evidence.sql)
+and existing saved-request identities.
 
 ## December 12 camera verification
 
