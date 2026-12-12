@@ -2,44 +2,50 @@
 
 **December 9, 2026 · Proposed recovery work**
 
-## Recovery handoff · December 10
+## Recovery handoff · December 12
 
-- **Candidate.** `codex/recovery-20261209` at
-  `74675a90b676816417d540d2b3472d49d2d15e91` in
-  `/private/tmp/merian-recovery-20261209`. The original checkout retains its
-  incoming changes. The 11 approved cache deletions reclaimed 7.73 GiB.
-- **Last verified flow.** The repaired Saved observations list reopened the
-  original from a 17-record store. Both initial and resumed queries found the
-  expected background work, and all six interrupted Identify cases passed. All
-  11 iOS 27.0 simulator UI journeys passed on parent `2b9a50ec240b`. Photo,
-  audio and video reached identification and History after relaunch. Reanalysis,
-  restoring a previous identification and Undo passed. A separate 12 MP fixture
-  staged a new photo while an earlier upload or identification was held. The
-  respective times fell from 18.844 to 3.081 s and 9.225 to 2.877 s. Both
-  originals reopened intact. A current measurement on the affected iPhone 17
-  Pro, iOS 27.2.1, is still outstanding.
-- **Build and test.** Matched warm Xcode activity fell from 17.216 s to
-  15.980–16.040 s. The six measured ownership checks fell from 81.129 to 3.120
-  s. Removing the approved duplicate reduced the 17-method suite from 2,411.011
-  to 2,291.911 s. Static checks, generic simulator build-for-testing and
-  unsigned device Release passed on `2b9a50ec240b`. All 316 focused methods
-  passed, including 211 parameter results. Ordinary group 1 reported a failure
-  in the two-request cold Identify fixture. Both requests were accepted. The
-  test read the sibling receipt. The independent inventory assigned all 7,940
-  local methods exactly once. Hosted guest identity and the disposable SQL
-  bridge require separate environments.
-- **Latest verification.** In Explore and Dictionary, reopening the same
-  conversation preserves a failed question and its Retry UUID. A server
-  deletion, replacement or different unanswered question takes precedence.
-  Changing viewers closes the old sheet. The real camera shutter and paired
-  Watch still require physical observations.
-- **Next batch.** Verify the clean integration candidate through the managed
-  simulator build, recording Finish, media identification, reanalysis and
-  restore, unsigned device Release, full local unit inventory, and backend
-  source gates. The hosted runtime and real database gates have separate
-  prerequisites. The local Docker health socket timed out. Keep the optional
-  video export experiment separate pending its storage decision.
-  [December 10 measurements and review findings](#december-10-measurements-and-review-findings).
+- **Candidate.** Local `main` fast-forwarded from `fe013cc3b347` to
+  `3a3f13e7137a0b2253cb3d82dfa93a712c24116d` on `codex/recovery-20261209`. All
+  35 incoming tracked edits matched the snapshot at `1bf295b6e059`. The only
+  subsequent change is this handoff. The 11 approved cache deletions reclaimed
+  7.73 GiB.
+- **Last verified flow.** All 20 simulator UI journeys passed on `ab7619c977bc`,
+  including separate photo, audio and video cases with simulated identification
+  results and History after relaunch, restoring a previous identification and
+  Undo. Six interrupted Identify cases passed. The new revision changes only the
+  camera test. All eight cases passed with a thumbnail tap for camera photos and
+  automatic Review for imports, including both media orders with and without
+  notes.
+- **Timings.** A 12 MP photo reached the tray while the previous upload or
+  identification was held. Times fell from 18.844 to 3.081 s and 9.225 to 2.877
+  s respectively. Both originals reopened intact. Matched warm Xcode activity
+  fell from 17.216 to 15.980–16.040 s. Six ownership checks fell from 81.129 to
+  3.120 s. Removing the approved duplicate reduced the 17-method selection from
+  2,411.011 to 2,291.911 s.
+- **Current database.** All 591 migration versions matched. The linked
+  Naturebook database passed the privilege audit, selected Capture, History and
+  chat contracts, and nine synthetic identification-reader cases. The hosted
+  advisor reported eight warning categories. The current native–SQL bridge lacks
+  a matching receipt. [Read-only evidence](#current-database-verification).
+- **Local verification is complete for this diff.** Reuse 7,664 passing unit
+  methods from `ab7619c977bc`, plus 266 Startup Safety methods, 17 measured
+  methods and the corrected camera method from `3a3f13e7137a`. This covers all
+  7,948 locally eligible methods and 7,411 parameter cases. Reuse the 20 UI
+  journeys and unsigned device Release from the earlier revision. The owner
+  requires targeted reruns. Run only changed or failed cases with every
+  argument, directly affected regressions and genuinely missing coverage. The
+  local runner has stopped. Keep the broad rerun on hold.
+  [Cumulative evidence and limits](#local-evidence-reuse).
+- **Next batch.** Verify four live identifications on the iPhone 17 Pro using
+  one photo, two photos, one photo with a recording, and one recording alone.
+  Time each shutter to tray, confirm a returned identification, and reopen the
+  saved result and all media after relaunch. All four live checks remain open.
+  Two photos passed simulated uploads, and the mixed case passed preparation,
+  queue and request checks. Neither has a full simulated result journey yet.
+  Paired Watch behavior, direct Pro chat UI and hosted iOS 27.2 qualification
+  need their respective environments. The optional Camera Roll export experiment
+  awaits the owner's decision on storage limits.
+  [Review findings](#december-10-measurements-and-review-findings).
 
 ## Decision summary
 
@@ -917,7 +923,13 @@ has its own unimplemented contract.
 - **Test cleanup.** The 17 measured methods passed on iOS 26.5. Dropping the
   approved duplicate input reduced the suite from 2,411.011 s to 2,291.911 s.
   Individual argument IDs confirmed exactly which one of 47 was removed. Both
-  other one-photo success cases and all 46 remaining arguments passed.
+  other one-photo success cases and all 46 remaining arguments passed. The nine
+  pinned-upload cases together took about 0.76 s of reported argument time. Keep
+  their full-size files. The two-photo allocation case took 316.472 s, including
+  durable original acquisition, derivative creation, and validation. No
+  phase-level evidence isolates redundant setup in that test. A further
+  optimization needs a breakdown of setup, submission, streaming and cold reopen
+  on the same iOS 26.5 fixture.
 - **Earlier unit results and populated photo fixture.** Group 2 passed all 1,942
   methods and 2,075 parameter cases in 9,967.927 s. Group 3 executed 2,023
   methods in 12,725.794 s. The sole failure compared two spellings of the same
@@ -1028,3 +1040,176 @@ has its own unimplemented contract.
   transport routing and visual fixtures. All 14 methods passed in 282.62 s
   including the wrapper.
   [Reviewed repair](../../.artifacts/recovery-20261209/reviewed-patch-74675a90b676.json).
+
+## December 11 qualification
+
+At `ab7619c977bcf8fce24586a81f55ed355d76289f` the generic simulator
+build-for-testing took 501.954 s. The unsigned device Release took 609.092 s and
+included the Watch app, Messages, widget and privacy manifest. The critical 11
+UI journeys took 628.106 s and the additional nine took 879.343 s. All passed.
+The repaired Saved observations list reopened the original from a 17-record
+store. The iOS project, locked tooling, source-policy parity and all 20 backend
+source checks passed, including 130 Edge entrypoints and 605 migration
+contracts. The compiled inventory contained 7,950 unit methods. Hosted runtime
+identity and the native–SQL bridge require separate runs.
+[Verification receipts](../../.artifacts/recovery-20261209/verification-ab7619c977bc).
+
+The clean candidate's completed unit selections ran on the local iOS 27.0
+simulator. Wrapper time ends when the build wrapper exits. Verified time also
+includes the subsequent product and method checks. Each method identifier
+appears in one selection.
+
+| Selection  | Methods passed | Parameter cases | Wrapper seconds | Verified seconds |
+| ---------- | -------------: | --------------: | --------------: | ---------------: |
+| Focused    |            443 |             651 |       2,608.927 |        2,613.616 |
+| Ordinary 1 |          1,676 |           1,343 |       9,735.274 |        9,740.561 |
+| Ordinary 0 |          1,701 |           1,447 |      11,364.411 |       11,370.164 |
+| Ordinary 3 |          1,963 |           1,825 |      11,393.822 |       11,399.894 |
+
+Ordinary group 2 ran all 1,882 selected methods in 10,568.728 s of wrapper time.
+It passed 1,881 methods and 2,046 parameter cases. All eight arguments of one
+method failed while requiring an automatic camera review session. An isolated
+replay reproduced all eight failures. Startup Safety and the measured selection
+were held for the correction.
+[Group 2 receipt](../../.artifacts/recovery-20261209/verification-ab7619c977bc/ordinary-2-00eeed774d674d2ca178633e4652f6f8.json)
+·
+[Replay](../../.artifacts/recovery-20261209/local-ios/95a9a73799c74c7993010e71dab57dfb.xcresult).
+
+The full ordinary unit group includes release-continuation cases with a 4×4 PNG
+and real persistent ownership, fault, and replay checks. The prior hosted shard
+ran the six reappearance cases in 436–504 s each and the four uncertain
+continuation cases in 459–715 s each. During the local group, a two-second
+sample from the isolated simulator found 89 samples in the release-stage
+dispatcher, including 68 in the scoped audit and 32 in asset verification. These
+counts overlap. They identify time in durable-state validation during that
+interval. They do not measure the entire argument or assign its time to image
+generation. Retain the ten cases. For a future optimization, time setup, the
+dispatch audit, prefix verification and cold reopen separately. Within one
+synchronous read, the pending-graph validator has already checked terminal
+capacity, and the continuation reader has already calculated the survivor
+projection before its caller compares it. Measure reuse at those two sites. Keep
+all fresh reads, grants and physical file checks across suspension.
+[Release-stage sample](../../.artifacts/recovery-20261209/verification-ab7619c977bc/active-symbol-sample-ordinary-1-1796980088179085000.json).
+
+A second two-second sample in ordinary group 3 observed 45 samples in received
+media discovery, 42 in fresh opening, and 34 in photo-allocation snapshot
+reading. The stacks overlap and do not identify a single test case. For the next
+timing batch, the historical-photo-status test provides a known sequence of
+discovery, invalidation, cold reopen and rediscovery. Within one snapshot read,
+the loader and its private initializer reconstruct the same immutable received
+transaction. Within one allocation claim, encoding repeats the same
+reconstruction. Measure these two sites with the actual test arguments before
+changing either. Preserve each fresh open, row check and grant check.
+[Photo-allocation sample](../../.artifacts/recovery-20261209/verification-ab7619c977bc/active-symbol-sample-ordinary-3-1797000145105641000.json).
+
+### Current database verification
+
+The owner approved using the existing Naturebook database. On December 11 it ran
+PostgreSQL 17.6. The deployed migration ledger matched all 591 local versions
+through `20261129023034`. All 91 public tables had row-level security enabled.
+All 913 public and internal indexes were valid and ready. The privileged-routine
+catalog checks found zero violations across 438 public security-definer
+routines, including the 48 reviewed authenticated grants and 345 reviewed
+service-role grants.
+
+The selected contracts passed 108 function permission checks and 168 table
+permission checks. These cover private Capture staging, History enrollment,
+selection, review and Undo, and the Field Chat routing and reply functions. Both
+public chat hosts retained their per-viewer conversation key and their unique
+client request key for retries. Two scan-read policies reference the installed
+review-reader function. Its complete body matched the candidate. On synthetic
+reviewed input it accepted protocols 6 and 7 and returned `PT426` for all six
+unsupported or malformed header cases. A clear review remained readable. The
+checks used read-only transactions and accessed no user observations or
+conversations.
+
+Supabase completed its security, performance and health checks. It reported
+eight warning categories. The three duplicate-index pairs on Field Trip
+publications, Scans and Dictionary matched in definition and storage options,
+and none backed a constraint. One index from each pair totals 280 KiB on the
+hosted database. Keep all six during recovery. The 48 authenticated
+security-definer warnings matched the number of reviewed grants in the privilege
+audit.
+
+Hosted run `46361335986`, attempt 1, ran the full database scope on
+`58eb7f21087a9043813b1ba02750ffc260a9cc6d`. The database migration fleet, pgTAP
+fixtures, executable Edge sources and backend workflow are identical on
+`ab7619c977bc`. This is retained evidence for migration replay, concurrency and
+seeded SQL behavior. Running those suites on the current database would create
+accounts and change rollout state or reset the database. The historical
+native–SQL bridge used older app inputs and 75 fewer migrations. A current
+bridge result is still outstanding.
+[Prior hosted acceptance](../../.artifacts/history-gemini-beta-release-20261129/final-58eb-acceptance01/acceptance.json)
+·
+[Hosted receipt](../../.artifacts/recovery-20261209/verification-ab7619c977bc/hosted-read-only-catalog.json)
+·
+[Database gate implementation](../../services/supabase/scripts/test_database_catalogs.sh)
+·
+[Review-reader fixture](../../services/supabase/tests/identification_rejection.sql).
+
+## December 12 camera verification
+
+The camera test previously required Review immediately after a still and
+simulated Add More even with a full tray. The camera stays open until a
+thumbnail tap, while imports open Review. The corrected test checks the newly
+appended ID, original reference, source, selected review node, unchanged framing
+and free slot limit. It uses Add More between acquisitions and Identify on the
+final review. The real local receipt, ordered evidence, frozen draft and held
+queue row remain required. The reviewer cleared the test-only diff. All eight
+arguments passed in 291.734 s of test time, 684.771 s including the wrapper. The
+camera input was injected. Device shutter and rendered crop measurements require
+separate evidence.
+[Corrected test](../../apps/ios/MerianTests/Features/Capture/Submission/CaptureNativeCameraDraftTests.swift)
+·
+[Focused result](../../.artifacts/recovery-20261209/local-ios/2fc1277b7bd34a62ad8e9835aff235f9.xcresult).
+
+### Local evidence reuse
+
+Only the first method of `CaptureNativeCameraDraftTests.swift` changed between
+`ab7619c977bc` and `3a3f13e7137a`. App and companion sources, shared fixtures,
+dependency locks, project, UI tests, backend and build scripts match. The
+retained device Release and new simulator build both record Xcode 27.2
+(`27B52`). The ordinary runs used iOS 27.0 (`24A434`) on arm64 iPhone 18 Pro
+simulators. The measured selection used iOS 26.5 (`23F77`) on an arm64 iPhone 17
+Pro simulator. The inventories are byte-identical at 7,950 methods. Both
+test-run manifests and the UI test executable match. The rebuilt debug app
+library, unit test binary and source fingerprint differ. The receipt keeps the
+two sets of fingerprints and their original bundle IDs.
+
+I launched the broad repeat because my local reconciliation script required one
+revision and one compiled product manifest for every selection. That script
+imposed an unnecessary condition for this test-only checkpoint. The owner
+directed targeted reuse. The project permits reusing valid results and requires
+separate exact-candidate checks at an integration or release milestone. A
+same-revision local suite and the hosted production-readiness gate remain
+unclaimed.
+[Local testing policy](../development-guides/08-testing-strategy.md#local-coding-checkpoints-and-validation-milestones)
+·
+[Hosted gate](../development-guides/08-testing-strategy.md#compiled-ios-ci-gate).
+
+| Source and selection                                    | Distinct methods credited | Parameter cases credited |
+| ------------------------------------------------------- | ------------------------: | -----------------------: |
+| `ab7619c977bc` focused and ordinary groups 0, 1 and 3   |                     5,783 |                    5,266 |
+| `ab7619c977bc` passing methods in ordinary group 2      |                     1,881 |                    2,046 |
+| `3a3f13e7137a` Startup Safety, 255.945 s in the wrapper |                       266 |                       45 |
+| `3a3f13e7137a` measured selection, 2,274.887 s          |                        17 |                       46 |
+| `3a3f13e7137a` corrected camera method                  |                         1 |                        8 |
+| **Cumulative local total**                              |                 **7,948** |                **7,411** |
+
+Both ordinary group 2 attempts retain their original unsuccessful status. The
+old attempt failed the eight camera cases. The new one recorded 1,668 passes and
+one cancellation before stopping at 6,820.597 s, leaving 213 methods unrun. The
+earlier bundle passed all 213 and all five arguments of the canceled reservation
+test. The new one passed all four camera methods, including the eight corrected
+cases. One passing observation per method was credited. The clean successor
+built for testing in 511.177 s. The runner exited before another Release, UI,
+focused or ordinary group started.
+
+No local rerun is pending for this change. Preserve the hosted guest identity
+and the native–SQL bridge as two separate checks. The 20 UI passes, unsigned
+device Release and 20 backend source checks retain their original revision.
+[Cumulative report](../../.artifacts/recovery-20261209/verification-3a3f13e7137a/cumulative-local-observations.json)
+·
+[Earlier receipts](../../.artifacts/recovery-20261209/verification-ab7619c977bc)
+·
+[Interrupted attempt](../../.artifacts/recovery-20261209/verification-3a3f13e7137a/ordinary-2-a1d925e7fb8c4e74bdf1d7a45cf18ff9.json).
