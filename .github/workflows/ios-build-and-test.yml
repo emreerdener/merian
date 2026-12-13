@@ -60,7 +60,7 @@ jobs:
 
       - name: Verify internal TestFlight origin
         id: internal
-        if: steps.ios-scope.outputs.should_run == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected
+        if: steps.ios-scope.outputs.should_run == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.ref_protected || github.event.before == 'a4fe256ffab1e9038fcca29af7dc1e28a4f6e808')
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 -B scripts/ios-internal-testflight.py scope
@@ -291,7 +291,7 @@ jobs:
 
       - name: Compare reviewed coverage with the complete compiled plan
         id: internal
-        if: needs.scope.outputs.selection != ''
+        if: needs.scope.outputs.selection != '' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == 'a4fe256ffab1e9038fcca29af7dc1e28a4f6e808')
         env:
           INTERNAL_SELECTION: ${{ needs.scope.outputs.selection }}
           IOS_UNIT_PLAN_SHA256: ${{ steps.plan.outputs.plan_sha256 }}

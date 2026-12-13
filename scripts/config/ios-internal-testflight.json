@@ -5,16 +5,35 @@
   "changes": {
     "apps/ios/MerianTests/Core/Data/SharedMediaStorage/CaptureForegroundPriorityTests.swift": {
       "before": "dd56404983e595f3c1d985821a7e46b127b46eb3",
-      "after": "931d268aed2c4b4aeae29002a2576a979d7bcfae",
+      "after": "47063fe4a4a729dcd73b4178ab2bf49437304e0c",
       "suites": [
         "merianTests/CaptureForegroundPriorityTests"
+      ]
+    },
+    "apps/ios/MerianTests/Features/Capture/Submission/CaptureInitialJournalPreparationTests.swift": {
+      "before": "532ef4c73b8bac7245eefdd0b4317038c652d2a8",
+      "after": "69f413ab86484b1a6042f2241daed9e2a1a29724",
+      "suites": [
+        "merianTests/CaptureInitialJournalPreparationTests"
+      ]
+    },
+    "apps/ios/MerianTests/Features/Capture/Scan/CaptureScanVideoPreparationTests.swift": {
+      "before": "4f50abc1ab0d43eb6718765edd16b140557867ac",
+      "after": "d01ec283ba8f68cfbcfec1ef1ef718b2e2edc741",
+      "suites": [
+        "merianTests/CaptureScanVideoPreparationTests"
       ]
     }
   },
   "arguments": {
     "merianTests/CaptureForegroundPriorityTests/movieAndRecordingBecomeReadyWhileEarlierUploadWaits(unexplainedRevision:)": 2,
     "merianTests/CaptureForegroundPriorityTests/photoBecomesReviewableWhileEarlierPrimaryWaits(invalidateBeforeSettlement:)": 2,
-    "merianTests/CaptureForegroundPriorityTests/replacedUploadClaimCannotBindOrStartAnotherMember(point:)": 3
-  },
-  "reviewed_sha": "b92ee913a4b61577372d491c78315dc975f6891d"
+    "merianTests/CaptureForegroundPriorityTests/replacedUploadClaimCannotBindOrStartAnotherMember(point:)": 3,
+    "merianTests/CaptureScanVideoPreparationTests/cancelledFrameGenerationCannotReturnAnImage(cancelOwner:)": 2,
+    "merianTests/CaptureScanVideoPreparationTests/canonicalSquareFramesAndPlaybackUseTheSameOrientation(rotated:)": 2,
+    "merianTests/CaptureScanVideoPreparationTests/editedFramingMapsViewportCenterToTheSelectedSourcePixels(turns:)": 4,
+    "merianTests/CaptureScanVideoPreparationTests/editedPlaybackAndInferenceMatchTheVisibleCrop(width:turns:)": 4,
+    "merianTests/CaptureScanVideoPreparationTests/failureOrCancellationCleansUnacceptedParallelArtifacts(cancel:)": 2,
+    "merianTests/CaptureScanVideoPreparationTests/preferredTrackOrientationAndInteractiveRotationMatchPixels(turns:)": 2
+  }
 }

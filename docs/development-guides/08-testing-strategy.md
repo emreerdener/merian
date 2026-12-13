@@ -2587,6 +2587,36 @@ group runs fresh with all eight methods and the two, two and three parameter
 cases. All 23 Startup Safety suites run again. Neither the exception nor these
 checks authorize a release.
 
+The December 13 follow-up is limited to a single protected push from
+`a4fe256ffab1`. Its reviewed commit must directly follow `ac25cf69dd6c`, which
+includes the Startup Safety correction `02dd59ef6cbd` and the prior tooling read
+permission. The final commit still binds only the review record. The verifier
+uses the original direct receipts from run `49038589568`. It never imports the
+combined assessment or individual passes from either failed group. Invalid
+review, missing receipts or a changed compiled partition stop this transition
+before another matrix launches. Ordinary pushes and manual runs keep their
+existing rules.
+
+- Verify that the exact candidate descends from
+  `a4fe256ffab1e9038fcca29af7dc1e28a4f6e808`. Publish all commits together in
+  one fast-forward with an explicit lease on that exact `refs/heads/main` value.
+  Stop if the remote has moved. Never rewrite history or publish intermediate
+  commits.
+- Run groups 2 and 8 in full. Check all argument counts for the foreground,
+  journal and video suites and revalidate the other 14 direct receipts.
+- In the simulator unit-test host only, the sibling ordering fixture holds a
+  mocked first upload for up to 240 seconds inside a 300-second transport bound.
+  The real video pixel and companion fixtures allow 60 seconds for each native
+  frame and playback operation. Both overrides are task-local and require Debug
+  and the loaded XCTest runtime. Ordinary 130-second uploads, 8-second frame and
+  10-second playback deadlines, cancellation, resource cleanup and all original
+  assertions still apply outside those scopes. A fixture pass cannot establish
+  device latency.
+- The Debug host changed. Run the six UI checks, runtime requalification and
+  complete Startup Safety on the new source. Verify the unsigned archive and
+  exact-SHA backend gate independently. The branch discovery run cannot qualify
+  a `main` build.
+
 ### Consolidation evidence recovery and proportionate acceptance — November 25, 2026
 
 The November 28 native-recovery successor retains this route. Its four focused

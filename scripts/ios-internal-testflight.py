@@ -20,6 +20,21 @@ POLICY = "scripts/config/ios-internal-testflight.json"
 ORIGINAL = "42fa2cdd50586ea04ee846f01f9185168b3d256b"
 REPAIR = "8f41654dd850923de8c656354cecacde8c7608ea"
 CAPTURE = "apps/ios/MerianTests/Core/Data/SharedMediaStorage/CaptureForegroundPriorityTests.swift"
+# One protected main transition. The immutable fix includes the already
+# reviewed startup workflow and the bounded simulator fixture changes.
+TIMEOUT_BASE = "a4fe256ffab1e9038fcca29af7dc1e28a4f6e808"
+TIMEOUT_FIX = "ac25cf69dd6c0cc2cee7d02473c9505bd260dfa8"
+TIMEOUT_TESTS = {
+    CAPTURE,
+    "apps/ios/MerianTests/Features/Capture/Submission/CaptureInitialJournalPreparationTests.swift",
+    "apps/ios/MerianTests/Features/Capture/Scan/CaptureScanVideoPreparationTests.swift",
+}
+TIMEOUT_CONTROLS = {
+    POLICY, ".github/workflows/ios-build-and-test.yml",
+    "scripts/ios-internal-testflight.py", "scripts/test-ios-internal-testflight.py",
+    "scripts/test-ios-unit-shard-workflow.py", "docs/development-guides/08-testing-strategy.md",
+    "docs/development-guides/14-ios-release-versioning.md",
+}
 # Only the first reviewed rollout can introduce these controls. Never exempt
 # entire directories or let a future policy name additional non-test inputs.
 BOOTSTRAP = {
@@ -72,26 +87,39 @@ def approval(event):
     delta = changed(parents[0], head)
     if set(delta) != {POLICY} or delta[POLICY][:2] != ("100644", "100644"):
         return None
+    successor = event.get("before") == TIMEOUT_BASE and git("show", "-s", "--format=%P", parents[0]) == TIMEOUT_FIX
     raw = r.git("show", head + ":" + POLICY)
     require(len(raw) <= 32768, "Oversized review manifest")
     policy = json.loads(raw, object_pairs_hook=s.unique_object)
     require(set(policy) == {"purpose", "origin_sha", "origin_run", "reviewed_sha", "changes", "arguments"}
             and policy["purpose"] == "internal-testflight" and policy["reviewed_sha"] == parents[0]
             and type(policy["origin_run"]) is int and policy["origin_run"] > 0
-            and SHA.fullmatch(policy["origin_sha"]) and event["before"] == policy["origin_sha"],
+            and SHA.fullmatch(policy["origin_sha"])
+            and (policy["origin_sha"] == ORIGINAL if successor else event["before"] == policy["origin_sha"]),
             "Not the reviewed main transition")
     prior = r.git("show", parents[0] + ":" + POLICY)
     require(len(prior) <= 32768 and json.loads(prior, object_pairs_hook=s.unique_object) ==
             {k: v for k, v in policy.items() if k != "reviewed_sha"}, "Final commit changed reviewed classification")
-    check_delta(policy)
+    check_delta(policy, successor=successor)
     return policy
 
 
-def check_delta(policy):
+def check_delta(policy, *, successor=False):
     base, reviewed = policy["origin_sha"], policy["reviewed_sha"]
     require(SHA.fullmatch(base) and SHA.fullmatch(reviewed), "Invalid review identity")
     git("merge-base", "--is-ancestor", base, reviewed)
-    if base == ORIGINAL and git("show", "-s", "--format=%P", reviewed) == REPAIR:
+    if successor:
+        require(base == ORIGINAL and policy["origin_run"] == 49038589568 and
+                git("show", "-s", "--format=%P", reviewed) == TIMEOUT_FIX, "Wrong timeout repair origin")
+        # The exact commit fixes the entire tree, including both Debug hooks.
+        # The review commit may change only these control files, never app code.
+        controls = changed(TIMEOUT_FIX, reviewed)
+        require(set(controls) == TIMEOUT_CONTROLS and all(
+            v[:2] == ("100644", "100644") and v[4] == "M" for v in controls.values()),
+            "Unexpected timeout review delta")
+        files = changed(base, TIMEOUT_FIX)
+        delta = {path: files[path] for path in TIMEOUT_TESTS}
+    elif base == ORIGINAL and git("show", "-s", "--format=%P", reviewed) == REPAIR:
         require(policy["origin_run"] == 49038589568, "Unexpected recovery origin")
         controls = changed(REPAIR, reviewed)
         require(set(controls) == BOOTSTRAP and all(v[1] == "100644" and v[4] in ("M", "A")
@@ -214,8 +242,17 @@ def decision(proof):
     return {"proof": hash_json(proof), "shape": proof["shape"], "index": sorted(map(int, proof["fresh"]))}
 
 
-def matrix(plan, selection):
+def timeout_transition(event):
+    return (os.environ.get("GITHUB_EVENT_NAME") == "push"
+            and os.environ.get("GITHUB_REF") == "refs/heads/main"
+            and event.get("before") == TIMEOUT_BASE)
+
+
+def matrix(plan, selection, *, strict=False):
     full = [item["index"] for item in plan["shards"]]
+    if strict:
+        require(selection and selection.get("index") == [2, 8] and shape(plan) == selection.get("shape"),
+                "Timeout repair requires the reviewed partition and exactly groups 2 and 8")
     if not selection or shape(plan) != selection["shape"]:
         return full
     indexes = selection["index"]
@@ -261,7 +298,8 @@ def reconcile(policy, plan, original, selection, directory, focused, output):
     prior, retained, proof = original
     require(selection == decision(proof) and proof["review"] == hash_json(policy)
             and shape(plan) == shape(prior) == proof["shape"], "Review, inventory or immutable origin changed")
-    indexes = matrix(plan, selection)
+    indexes = matrix(plan, selection, strict=policy["origin_sha"] == ORIGINAL and
+                     git("show", "-s", "--format=%P", policy["reviewed_sha"]) == TIMEOUT_FIX)
     require(retained and impacted(policy, plan) <= set(indexes) and not set(indexes).intersection(retained),
             "Attempted reuse of affected or freshly executed groups")
     s.verify_requalification(plan, focused)
@@ -308,7 +346,8 @@ def startup(client, sha):
     runs = client.listing("/actions/workflows/ios-startup-safety.yml/runs?head_sha=" + sha,
                           "workflow_runs")["workflow_runs"]
     required = {"Verify pinned Xcode toolchain", "Build startup safety test bundle",
-                "Wait for startup simulator boot readiness", "Run startup and migration safety tests"}
+                "Wait for startup simulator boot readiness", "Discover compiled startup tests on the selected simulator",
+                "Run startup and migration safety tests"}
     for run in runs:
         if (run["head_sha"] != sha or run["path"] != ".github/workflows/ios-startup-safety.yml"
                 or run["status"] != "completed" or run["conclusion"] != "success"
@@ -343,22 +382,32 @@ def main():
             print("Verified full Startup Safety", json.dumps(verified, sort_keys=True), file=out)
         return
     if args.action == "scope":
-        # A missing, stale or unclassified review can never reduce coverage.
+        # This one transition must stop on drift instead of silently launching
+        # the full matrix. All ordinary pushes retain the existing fallback.
+        event = s.read_json(os.environ["GITHUB_EVENT_PATH"])
+        strict = timeout_transition(event)
         try:
-            policy = approval(s.read_json(os.environ["GITHUB_EVENT_PATH"]))
+            policy = approval(event)
+            if strict:
+                require(policy and policy["origin_sha"] == ORIGINAL, "Missing protected timeout repair review")
             if policy:
                 with tempfile.TemporaryDirectory() as scratch:
                     _, retained, proof = origin(policy, r.GitHub(REPO), Path(scratch))
+                    if strict:
+                        require(len(retained) == 14 and decision(proof)["index"] == [2, 8],
+                                "Timeout repair lost original passing evidence")
                     if retained:
                         emit("selection", decision(proof))
                         print("Verified original groups", sorted(retained), "fresh groups", decision(proof)["index"])
         except (ValueError, KeyError, TypeError, OSError, zipfile.BadZipFile, subprocess.CalledProcessError) as exc:
+            if strict:
+                raise
             print("Ineligible review or unavailable origin. Keeping the full matrix.", type(exc).__name__)
         return
     selection = json.loads(os.environ["INTERNAL_SELECTION"], object_pairs_hook=s.unique_object)
     plan = s.load_plan(args.plan, require_workspace=args.action == "matrix")
     if args.action == "matrix":
-        indexes = matrix(plan, selection)
+        indexes = matrix(plan, selection, strict=timeout_transition(s.read_json(os.environ["GITHUB_EVENT_PATH"])))
         if len(indexes) < len(plan["shards"]):
             emit("matrix", {"index": indexes})
             emit("internal", True)

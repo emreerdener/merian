@@ -92,6 +92,66 @@ class ReviewTests(unittest.TestCase):
             del os.environ["GITHUB_REF_PROTECTED"]
             self.assertIsNone(it.approval(self.event))
 
+    def test_timeout_successor_is_bound_to_parent_and_protected_main_transition(self):
+        # This fixture stands in for two immutable reviewed trees. The prior
+        # main tip is deliberately different from the direct receipt origin.
+        with patch.object(it, "ORIGINAL", self.base), patch.object(it, "TIMEOUT_BASE", "a" * 40), \
+             patch.object(it, "TIMEOUT_FIX", self.reviewed), patch.object(it, "TIMEOUT_TESTS", {LEAF}), \
+             patch.object(it, "TIMEOUT_CONTROLS", {it.POLICY}):
+            self.git("checkout", "-q", "--detach", self.reviewed)
+            self.pin["origin_run"] = 49038589568
+            del self.pin["reviewed_sha"]
+            self.final.write_text(json.dumps(self.pin))
+            self.pin["reviewed_sha"] = self.commit()
+            self.final.write_text(json.dumps(self.pin))
+            head = self.commit()
+            event = dict(self.event, after=head, before=it.TIMEOUT_BASE)
+            os.environ["GITHUB_SHA"] = head
+            self.assertTrue(it.timeout_transition(event))
+            self.assertFalse(it.timeout_transition(self.event))
+            self.assertEqual(it.approval(event), self.pin)
+            with patch.dict(os.environ, GITHUB_REF_PROTECTED="false"):
+                self.assertIsNone(it.approval(event))
+            with self.assertRaises(ValueError):
+                it.approval(dict(event, before="c" * 40))
+            with self.assertRaises(ValueError):
+                it.check_delta(dict(self.pin, origin_run=1), successor=True)
+            with patch.object(it, "TIMEOUT_FIX", self.base):
+                with self.assertRaises(ValueError):
+                    it.approval(event)
+            self.git("checkout", "-q", "--detach", self.reviewed)
+            (self.root / "Run.swift").write_text("unexpected app edit")
+            del self.pin["reviewed_sha"]
+            self.final.write_text(json.dumps(self.pin))
+            self.pin["reviewed_sha"] = self.commit()
+            self.final.write_text(json.dumps(self.pin))
+            os.environ["GITHUB_SHA"] = self.commit()
+            with self.assertRaisesRegex(ValueError, "review delta"):
+                it.approval(dict(event, after=os.environ["GITHUB_SHA"]))
+
+    def test_missing_receipt_stops_timeout_scope_before_matrix(self):
+        event = dict(self.event, before=it.TIMEOUT_BASE)
+        with (patch.dict(os.environ, GITHUB_EVENT_PATH="event.json"),
+              patch.object(it.s, "read_json", return_value=event),
+              patch.object(it, "approval", return_value={"origin_sha": it.ORIGINAL}),
+              patch.object(it.r, "GitHub"),
+              patch.object(it, "origin", return_value=(None, dict.fromkeys(range(13)), {})),
+              patch.object(it, "emit") as emit,
+              patch("sys.argv", ["verifier", "scope"])):
+            with self.assertRaisesRegex(ValueError, "lost original passing evidence"):
+                it.main()
+            emit.assert_not_called()
+
+    def test_timeout_matrix_fails_closed_on_drift(self):
+        plan = {"shards": [{"index": i} for i in range(16)]}
+        with patch.object(it, "shape", return_value="compiled"):
+            self.assertEqual(it.matrix(plan, {"index": [2, 8], "shape": "compiled"}, strict=True), [2, 8])
+            for selection in [None, {"index": [2], "shape": "compiled"},
+                              {"index": [2, 8], "shape": "other"},
+                              {"index": [2, 8, 9], "shape": "compiled"}]:
+                with self.assertRaisesRegex(ValueError, "reviewed partition"):
+                    it.matrix(plan, selection, strict=True)
+
     def test_unlisted_input_and_stale_object(self):
         bad = copy.deepcopy(self.pin)
         bad["changes"][LEAF]["after"] = "0" * 40
@@ -281,14 +341,17 @@ class QualificationTests(unittest.TestCase):
         job = self.client.jobs[0]
         job.update(name="startup-store-recovery", steps=[{"name": v, "conclusion": "success"} for v in (
             "Verify pinned Xcode toolchain", "Build startup safety test bundle",
-            "Wait for startup simulator boot readiness", "Run startup and migration safety tests")])
+            "Wait for startup simulator boot readiness", "Discover compiled startup tests on the selected simulator",
+            "Run startup and migration safety tests")])
         sha = self.client.run["head_sha"]
         self.assertEqual(it.startup(self.client, sha)["job"], job["id"])
         with self.assertRaises(ValueError):
             it.startup(self.client, "e" * 40)
-        job["steps"][-1]["conclusion"] = "skipped"
-        with self.assertRaises(ValueError):
-            it.startup(self.client, sha)
+        for index in (-2, -1):
+            job["steps"][index]["conclusion"] = "skipped"
+            with self.assertRaises(ValueError):
+                it.startup(self.client, sha)
+            job["steps"][index]["conclusion"] = "success"
 
 
 if __name__ == "__main__":

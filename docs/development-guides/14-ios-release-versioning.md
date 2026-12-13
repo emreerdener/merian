@@ -233,6 +233,10 @@ preflight checks source/signing/version only and does not evaluate the
 assessment. CI's unsigned archive is evidence that Release compiles; it is not
 the archive uploaded to Apple.
 
+For the December 13 timeout repair, confirm the 14 original group receipts, two
+fresh groups and exact-source Startup Safety discovery and execution on `main`.
+Never replace a failed group with a union of passing cases from different runs.
+
 ### 2. Create one local archive
 
 1. Open `Merian.xcodeproj` in Xcode.

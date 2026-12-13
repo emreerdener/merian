@@ -49,11 +49,11 @@ def validate(workflow):
           "plan_id": "${{ steps.plan-artifact.outputs.artifact-id }}",
           "requalification_id": "${{ steps.requalification-artifact.outputs.artifact-id }}"}, "Unbound build outputs")
     selection = step(jobs["scope"], "Verify internal TestFlight origin")
-    check(selection["if"] == "steps.ios-scope.outputs.should_run == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected"
+    check(selection["if"] == "steps.ios-scope.outputs.should_run == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.ref_protected || github.event.before == 'a4fe256ffab1e9038fcca29af7dc1e28a4f6e808')"
           and selection["id"] == "internal" and selection["run"] == "python3 -B scripts/ios-internal-testflight.py scope"
           and jobs["scope"]["outputs"]["selection"] == "${{ steps.internal.outputs.selection }}", "Unexpected opt-in scope")
     choose = step(build, "Compare reviewed coverage with the complete compiled plan")
-    check(choose["if"] == "needs.scope.outputs.selection != ''" and choose["id"] == "internal"
+    check(choose["if"] == "needs.scope.outputs.selection != '' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == 'a4fe256ffab1e9038fcca29af7dc1e28a4f6e808')" and choose["id"] == "internal"
           and choose["env"] == {"INTERNAL_SELECTION": "${{ needs.scope.outputs.selection }}",
                                 "IOS_UNIT_PLAN_SHA256": "${{ steps.plan.outputs.plan_sha256 }}"}
           and "scripts/ios-internal-testflight.py matrix" in choose["run"], "Incomplete candidate comparison")
@@ -240,6 +240,10 @@ class WorkflowTests(unittest.TestCase):
             lambda j: j["production-readiness"]["steps"][0]["env"].update(INTERNAL_ONLY="false"),
             lambda j: j["ios-unit-tests"]["steps"][-3].update(run="echo ignored"),
             lambda j: j["scope"]["outputs"].update(selection="[]"),
+            lambda j: next(s for s in j["scope"]["steps"] if s.get("id") == "internal").update(
+                **{"if": "github.ref_protected"}),
+            lambda j: next(s for s in j["ios-unit-build"]["steps"] if s.get("id") == "internal").update(
+                **{"if": "needs.scope.outputs.selection != ''"}),
             lambda j: j["ios-unit-build"]["outputs"].update(build_attempt="${{ github.run_attempt }}"),
             lambda j: j["ios-unit-shards"]["env"].update(IOS_UNIT_BUILD_ATTEMPT="${{ github.run_attempt }}"),
             lambda j: j["ios-unit-tests"]["env"].update(IOS_UNIT_PLAN_ID="arbitrary"),
