@@ -2948,9 +2948,12 @@ fourteen days; failed runs also retain the raw `.xcresult`, package-resolution
 log, and `xcodebuild` log. The validation archive must never be exported or
 uploaded to App Store Connect.
 
-The startup-safety lane permits a 35-minute cold build within a 65-minute job;
-its selected runtime tests retain their separate 12-minute limit. A build
-timeout does not count as test execution or success.
+The startup-safety lane allows 35 minutes for a cold build within a 65-minute
+job. After the build, it waits up to five minutes for the selected simulator to
+finish booting with `simctl bootstatus -b`. The selected runtime tests retain
+their separate 12-minute limit. A build or boot failure stops the job before
+test execution. The failure artifact includes the simulator boot log when
+available.
 
 The cheap workflow contracts run with:
 

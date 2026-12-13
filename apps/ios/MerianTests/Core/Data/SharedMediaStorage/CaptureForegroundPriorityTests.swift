@@ -116,6 +116,28 @@ struct CaptureForegroundPriorityTests {
         defer { entitlements.resetForTesting() }
         let fixture = SharedMediaCaptureResultWriterTests()
         let earlier = try await fixture.prepare(store, owner: owner)
+        let fresh = newSession(owner, account: earlier.ownerID)
+        let kept = UUID(), removed = UUID(), bytes = PhotoPreparationTestHarness.image()
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        _ = try await fresh.retainSources([kept, removed].map { id in
+            .init(itemID: id, bytes: bytes, role: .sourceImage, contentType: "image/png",
+                context: .init(origin: .imported, cameraVerticalCenter: nil, facts: .init(addedAt: now, context: nil)),
+                review: .photo(.init(format: .selectedStillImage, isPro: false, cropDisplaySize: 100,
+                    quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0,
+                    sourceSelection: .init(x: 0.2, y: 0.2, width: 0.6, height: 0.6, source: .userSelection))))
+        })
+        let seeded = try #require(fresh.journal)
+        try #require(seeded.value.items.map(\.id) == [kept, removed])
+        try #require(seeded.value.sources.count == 2 && seeded.value.sources.allSatisfy { $0.state == .ready })
+
+        func acknowledgedMembers() throws -> Int {
+            let receipt = try #require(try SharedMediaCaptureSubmissionReceipt.matching(scanID: earlier.scanID,
+                generation: earlier.generation, in: ModelContext(store.container)))
+            return receipt.artifacts.filter { $0.remoteStage != nil }.count
+        }
+
+        // Keep fixture setup outside the mock's deadline. The first reply must
+        // stay blocked through both discard and durable Identify acceptance.
         let gate = HeldReply()
         try await owner.whileRetainingCapture(scanID: earlier.scanID) {
             await #expect(throws: SharedMediaStorageFailure.busy) { try await fixture.stage(earlier, owner: owner) }
@@ -127,19 +149,9 @@ struct CaptureForegroundPriorityTests {
         var step = "wait for earlier upload"
         do {
             guard await gate.waitForRequest() else { try await upload.value; Issue.record("Earlier upload did not start"); return }
+            let holdStart = ContinuousClock.now
             await #expect(throws: SharedMediaStorageFailure.stale) {
                 try await owner.whileRetainingCapture(scanID: earlier.scanID) { Issue.record("Accepted scan entered foreground retention") }
-            }
-            let fresh = newSession(owner, account: earlier.ownerID)
-            let kept = UUID(), removed = UUID(), bytes = PhotoPreparationTestHarness.image()
-            let now = Date(timeIntervalSince1970: 1_700_000_000)
-            step = "save sibling originals"
-            for id in [kept, removed] {
-                _ = try await fresh.retain(itemID: id, bytes: bytes, role: .sourceImage, contentType: "image/png",
-                    context: .init(origin: .imported, cameraVerticalCenter: nil, facts: .init(addedAt: now, context: nil)),
-                    review: .photo(.init(format: .selectedStillImage, isPro: false, cropDisplaySize: 100,
-                        quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0,
-                        sourceSelection: .init(x: 0.2, y: 0.2, width: 0.6, height: 0.6, source: .userSelection))))
             }
             step = "remove sibling item"
             try await fresh.discard(itemID: removed)
@@ -162,10 +174,13 @@ struct CaptureForegroundPriorityTests {
             let result = try #require(try SharedMediaCaptureSubmissionReceipt.matching(scanID: fresh.identity.scanID,
                 generation: fresh.identity.generation, in: ModelContext(store.container)))
             guard case .accepted = result.state else { Issue.record("Requested sibling did not reach its queue"); gate.reply(); try await upload.value; return }
+            #expect(try acknowledgedMembers() == 0)
+            print("Foreground edits and Identify held the first response for \(holdStart.duration(to: .now))")
             gate.reply()
             step = "finish earlier upload"
             try await upload.value
             #expect(gate.calls == 2)
+            #expect(try acknowledgedMembers() == 2)
             #expect(try ModelContext(store.container).fetchCount(FetchDescriptor<OfflineQueuedScan>()) == 2)
             #expect(await owner.invalidateAndAwaitForAccountTransition())
         } catch {

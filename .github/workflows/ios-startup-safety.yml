@@ -151,6 +151,21 @@ jobs:
             -derivedDataPath "$XCODE_DERIVED_DATA" \
             2>&1 | tee "$XCODE_BUILD_LOG"
 
+      - name: Wait for startup simulator boot readiness
+        if: steps.startup-scope.outputs.should_run == 'true'
+        timeout-minutes: 5
+        env:
+          IOS_TEST_DESTINATION: ${{ steps.ios-test-simulator.outputs.destination }}
+          XCODE_STARTUP_BOOT_LOG: ${{ runner.temp }}/startup-safety-simulator-boot.log
+        run: |
+          set -euo pipefail
+          simulator_id="${IOS_TEST_DESTINATION#platform=iOS Simulator,id=}"
+          if [ "$simulator_id" == "$IOS_TEST_DESTINATION" ] || [ -z "$simulator_id" ]; then
+            echo "Expected a concrete iOS simulator destination." >&2
+            exit 1
+          fi
+          xcrun simctl bootstatus "$simulator_id" -b 2>&1 | tee "$XCODE_STARTUP_BOOT_LOG"
+
       - name: Run startup and migration safety tests
         if: steps.startup-scope.outputs.should_run == 'true'
         timeout-minutes: 12
@@ -309,5 +324,6 @@ jobs:
             ${{ runner.temp }}/startup-safety-test-summary.json
             ${{ runner.temp }}/startup-safety-xcodebuild.log
             ${{ runner.temp }}/startup-safety-package-resolution.log
+            ${{ runner.temp }}/startup-safety-simulator-boot.log
             ${{ runner.temp }}/startup-safety-build-diagnostics.txt
           if-no-files-found: ignore

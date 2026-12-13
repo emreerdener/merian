@@ -595,13 +595,22 @@ assert_file_before "$ui_job" 'xcrun simctl bootstatus' 'xcodebuild test-without-
 assert_file_count "$ui_job" 2 '${{ runner.temp }}/ios-ui-simulator-boot.log'
 assert_file_contains "$contract_tmp/production-readiness" 'UI_TEST_RESULT: ${{ needs.ios-critical-scan-ui.result }}'
 
-# Execute the real preflight with a fake simctl: a boot failure must survive tee
-# and stop the job, and the exact selected device must be used without resets.
+assert_file_before "$startup_workflow" 'xcodebuild build-for-testing' 'xcrun simctl bootstatus'
+assert_file_before "$startup_workflow" 'xcrun simctl bootstatus' 'xcodebuild test-without-building'
+assert_file_count "$startup_workflow" 2 '${{ runner.temp }}/startup-safety-simulator-boot.log'
+assert_file_contains "$startup_workflow" 'timeout-minutes: 65'
+assert_file_contains "$startup_workflow" 'timeout-minutes: 35'
+assert_file_contains "$startup_workflow" 'timeout-minutes: 12'
 awk '
-  /^      - name:/ { in_boot = ($0 == "      - name: Wait for UI simulator boot readiness"); in_run = 0 }
-  in_boot && /^        run: \|$/ { in_run = 1; next }
-  in_boot && in_run { sub(/^          /, ""); print }
-' "$ui_job" > "$contract_tmp/boot.sh"
+  /^      - name:/ { in_boot = ($0 == "      - name: Wait for startup simulator boot readiness") }
+  in_boot
+' "$startup_workflow" > "$contract_tmp/startup-boot"
+assert_file_contains "$contract_tmp/startup-boot" "if: steps.startup-scope.outputs.should_run == 'true'"
+assert_file_contains "$contract_tmp/startup-boot" 'timeout-minutes: 5'
+assert_file_contains "$contract_tmp/startup-boot" 'IOS_TEST_DESTINATION: ${{ steps.ios-test-simulator.outputs.destination }}'
+
+# Exercise each real preflight with a fake simctl. A boot failure must survive
+# tee and the exact selected simulator must be used without a reset.
 mkdir "$contract_tmp/bin"
 cat > "$contract_tmp/bin/xcrun" <<'SH'
 #!/usr/bin/env bash
@@ -611,23 +620,33 @@ echo "simulator boot fixture: ${BOOT_EXIT_CODE}"
 exit "$BOOT_EXIT_CODE"
 SH
 chmod +x "$contract_tmp/bin/xcrun"
-for boot_exit in 0 42; do
-  actual=0
-  PATH="$contract_tmp/bin:$PATH" BOOT_EXIT_CODE="$boot_exit" \
-    IOS_TEST_DESTINATION='platform=iOS Simulator,id=00000000-0000-0000-0000-000000000001' \
-    XCODE_UI_BOOT_LOG="$contract_tmp/boot.log" \
-    bash "$contract_tmp/boot.sh" > "$contract_tmp/boot-console.log" 2>&1 || actual=$?
-  [[ "$actual" == "$boot_exit" ]] || fail "Simulator preflight swallowed exit $boot_exit."
-  assert_file_contains "$contract_tmp/boot.log" "simulator boot fixture: $boot_exit"
-done
-for invalid_destination in '' 'generic/platform=iOS Simulator' 'platform=iOS Simulator,id='; do
-  if PATH="$contract_tmp/bin:$PATH" BOOT_EXIT_CODE=0 \
-    IOS_TEST_DESTINATION="$invalid_destination" XCODE_UI_BOOT_LOG="$contract_tmp/boot.log" \
-    bash "$contract_tmp/boot.sh" > "$contract_tmp/boot-console.log" 2>&1; then
-    fail "Simulator preflight accepted an invalid destination."
-  fi
-  assert_file_contains "$contract_tmp/boot-console.log" 'Expected a concrete iOS simulator destination.'
-done
+check_simulator_boot() {
+  local source="$1" step="$2" log_var="$3" boot_exit actual invalid_destination
+  awk -v step="$step" '
+    /^      - name:/ { in_boot = ($0 == "      - name: " step); in_run = 0 }
+    in_boot && /^        run: \|$/ { in_run = 1; next }
+    in_boot && in_run { sub(/^          /, ""); print }
+  ' "$source" > "$contract_tmp/boot.sh"
+  for boot_exit in 0 42; do
+    actual=0
+    env PATH="$contract_tmp/bin:$PATH" BOOT_EXIT_CODE="$boot_exit" \
+      IOS_TEST_DESTINATION='platform=iOS Simulator,id=00000000-0000-0000-0000-000000000001' \
+      "$log_var=$contract_tmp/boot.log" \
+      bash "$contract_tmp/boot.sh" > "$contract_tmp/boot-console.log" 2>&1 || actual=$?
+    [[ "$actual" == "$boot_exit" ]] || fail "Simulator preflight swallowed exit $boot_exit."
+    assert_file_contains "$contract_tmp/boot.log" "simulator boot fixture: $boot_exit"
+  done
+  for invalid_destination in '' 'generic/platform=iOS Simulator' 'platform=iOS Simulator,id='; do
+    if env PATH="$contract_tmp/bin:$PATH" BOOT_EXIT_CODE=0 \
+      IOS_TEST_DESTINATION="$invalid_destination" "$log_var=$contract_tmp/boot.log" \
+      bash "$contract_tmp/boot.sh" > "$contract_tmp/boot-console.log" 2>&1; then
+      fail "Simulator preflight accepted an invalid destination."
+    fi
+    assert_file_contains "$contract_tmp/boot-console.log" 'Expected a concrete iOS simulator destination.'
+  done
+}
+check_simulator_boot "$ui_job" 'Wait for UI simulator boot readiness' XCODE_UI_BOOT_LOG
+check_simulator_boot "$startup_workflow" 'Wait for startup simulator boot readiness' XCODE_STARTUP_BOOT_LOG
 
 # Execute the actual readiness shell for every completion combination. Failure,
 # cancellation, missing output, or skipped UI may never produce a release pass.
@@ -1497,6 +1516,12 @@ for startup_suite in \
   "StoreRecoveryArtifactArchiverTests" \
   "StoreRecoveryArchitectureTests" \
   "ModelContainerBootstrapperTests" \
+  "PersistentStoreBootstrapSessionTests" \
+  "StartupStoreFenceTests" \
+  "SharedMediaNativeAppAdmissionTests" \
+  "SharedMediaNativeAccountLifetimeTests" \
+  "NativeMediaSceneLifecycleTests" \
+  "AppLifecycleManagerTests" \
   "AppRootArchitectureTests" \
   "AppRootPresentationTests" \
   "LocalImageLoaderTests" \
