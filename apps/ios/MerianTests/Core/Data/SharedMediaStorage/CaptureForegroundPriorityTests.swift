@@ -15,6 +15,10 @@ struct CaptureForegroundPriorityTests {
     private final class HeldReply: Sendable {
         private let entered = AsyncStream<Void>.makeStream()
         private let release = DispatchSemaphore(value: 0)
+        private let maximumHold: Int
+        private enum GateError: Error { case foregroundWorkDidNotReleaseReply }
+
+        init(maximumHold: Int = 90) { self.maximumHold = maximumHold }
         private let attempts = OSAllocatedUnfairLock(initialState: 0)
 
         var calls: Int { attempts.withLock { $0 } }
@@ -26,7 +30,9 @@ struct CaptureForegroundPriorityTests {
             if first {
                 entered.continuation.yield(())
                 entered.continuation.finish()
-                guard release.wait(timeout: .now() + 90) == .success else { throw URLError(.timedOut) }
+                guard release.wait(timeout: .now() + .seconds(maximumHold)) == .success else {
+                    throw GateError.foregroundWorkDidNotReleaseReply
+                }
             }
         }
     }
@@ -138,14 +144,24 @@ struct CaptureForegroundPriorityTests {
 
         // Keep fixture setup outside the mock's deadline. The first reply must
         // stay blocked through both discard and durable Identify acceptance.
-        let gate = HeldReply()
+        // A slow simulator held this reply for 126 s. Keep the gate finite
+        // and make it expire before the mock transport's own cleanup bound.
+        let gate = CaptureStageTransport.$holdingFixtureReply.withValue(true) {
+            HeldReply(maximumHold: CaptureStageTransport.requestSeconds == 300 ? 240 : 90)
+        }
         try await owner.whileRetainingCapture(scanID: earlier.scanID) {
             await #expect(throws: SharedMediaStorageFailure.busy) { try await fixture.stage(earlier, owner: owner) }
         }
         let upload = Task {
             defer { gate.finished() }
-            try await fixture.stage(earlier, owner: owner, beforeReply: gate.beforeReply)
+            try await CaptureStageTransport.$holdingFixtureReply.withValue(true) {
+                #if targetEnvironment(simulator)
+                #expect(CaptureStageTransport.requestSeconds == 300)
+                #endif
+                try await fixture.stage(earlier, owner: owner, beforeReply: gate.beforeReply)
+            }
         }
+        #expect(CaptureStageTransport.requestSeconds == 130)
         var step = "wait for earlier upload"
         do {
             guard await gate.waitForRequest() else { try await upload.value; Issue.record("Earlier upload did not start"); return }

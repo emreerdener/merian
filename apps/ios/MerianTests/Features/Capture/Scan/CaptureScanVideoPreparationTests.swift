@@ -47,8 +47,10 @@ struct CaptureScanVideoPreparationTests {
         let expected = rotated ? CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 128, ty: 0)
             : CGAffineTransform(translationX: 0, y: -64)
         #expect(start == expected)
-        let result = try await CaptureScanVideoMediaPreparer.prepare(.init(videoURL: fixture.videoURL,
-            duration: 1, composingCenter: 0.75, isProActive: true))
+        let result = try await CaptureScanVideoMediaPreparer.$preparingFixtureVideo.withValue(true) {
+            try await CaptureScanVideoMediaPreparer.prepare(.init(videoURL: fixture.videoURL,
+                duration: 1, composingCenter: 0.75, isProActive: true))
+        }
         defer {
             try? FileManager.default.removeItem(at: result.playback.fileURL)
             if let audio = result.audioFilePath { try? FileManager.default.removeItem(at: URL.documentsDirectory.appendingPathComponent(audio)) }
@@ -116,8 +118,10 @@ struct CaptureScanVideoPreparationTests {
         let visible = try #require(UIGraphicsImageRenderer(size: displayed.size, format: format).image { _ in
             displayed.draw(in: CGRect(origin: .zero, size: displayed.size))
         }.cgImage)
-        let result = try await CaptureScanVideoMediaPreparer.prepare(.init(videoURL: fixture.videoURL,
-            duration: 1, composingCenter: 0.5, isProActive: true, framing: editor.framing))
+        let result = try await CaptureScanVideoMediaPreparer.$preparingFixtureVideo.withValue(true) {
+            try await CaptureScanVideoMediaPreparer.prepare(.init(videoURL: fixture.videoURL,
+                duration: 1, composingCenter: 0.5, isProActive: true, framing: editor.framing))
+        }
         defer { try? FileManager.default.removeItem(at: result.playback.fileURL) }
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: result.playback.fileURL))
         generator.appliesPreferredTrackTransform = true

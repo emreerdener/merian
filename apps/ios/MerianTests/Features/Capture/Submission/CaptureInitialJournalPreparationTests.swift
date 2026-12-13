@@ -19,7 +19,15 @@ struct CaptureInitialJournalPreparationTests {
         let companion = try await session.retain(itemID: itemID,
             bytes: makeInferenceTestPCM16WAVData(sampleRate: 44_100, sampleAt: { _ in 12 }), role: .sourceCompanionAudio,
             contentType: "audio/wav", context: .init(origin: .videoAudio, cameraVerticalCenter: nil))
-        let plan = try await session.prepareReview()
+        let plan = try await CaptureScanVideoMediaPreparer.$preparingFixtureVideo.withValue(true) {
+            #if targetEnvironment(simulator)
+            #expect(CaptureScanVideoMediaPreparer.framePreparationTimeout == 60)
+            #expect(CaptureScanVideoMediaPreparer.playbackPreparationTimeout == 60)
+            #endif
+            return try await session.prepareReview()
+        }
+        #expect(CaptureScanVideoMediaPreparer.framePreparationTimeout == 8)
+        #expect(CaptureScanVideoMediaPreparer.playbackPreparationTimeout == 10)
         guard case let .video(video) = plan.items.first else { Issue.record("Expected retained video"); return }
         #expect(video.source.mediaID == source.mediaID && video.source.sha256 == source.sha256)
         #expect(video.audio?.source.mediaID == companion.mediaID && video.audio?.source.sha256 == companion.sha256)

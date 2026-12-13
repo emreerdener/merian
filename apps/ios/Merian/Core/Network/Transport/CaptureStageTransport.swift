@@ -3,7 +3,21 @@ import Foundation
 /// One pinned, account-bound attempt. The durable media owner supplies bytes,
 /// dispatch/settlement fences and any preceding receipt. No automatic retry.
 struct CaptureStageTransport {
+    #if DEBUG
+    // The foreground-ordering fixture keeps an intercepted reply open while
+    // SwiftData finishes a second observation. Scope all three transport timers
+    // to that upload task, including the joined data task's independent timer.
+    @TaskLocal static var holdingFixtureReply = false
+    static var requestSeconds: TimeInterval {
+        #if targetEnvironment(simulator)
+        if holdingFixtureReply && TestExecutionCoordinator.isRunningUnitTests &&
+            TestExecutionCoordinator.isXCTestRuntimeLoaded { return 300 }
+        #endif
+        return 130
+    }
+    #else
     static let requestSeconds: TimeInterval = 130
+    #endif
     private let baseURL: String
     private let dispatcher: AuthenticatedTransportDispatcher
     private let authorizeSend: @MainActor @Sendable () throws -> Void
