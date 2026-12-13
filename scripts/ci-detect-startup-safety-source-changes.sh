@@ -48,6 +48,7 @@ resolve_local_changes() {
 
 is_startup_runtime_file() {
   case "$1" in
+    scripts/config/ios-internal-testflight.json | \
     .github/workflows/ios-startup-safety.yml | \
     Makefile | \
     scripts/ci-detect-startup-safety-source-changes.sh | \

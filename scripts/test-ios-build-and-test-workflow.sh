@@ -422,11 +422,11 @@ assert_file_contains "$project_guardrails_workflow" 'bundler-cache: true'
 assert_count 2 "bash scripts/check-ios-project-source-membership.sh"
 assert_count 2 "bash scripts/test-ios-project-source-membership.sh"
 assert_contains "fetch-depth: 0"
-assert_count 6 "persist-credentials: false"
+assert_count 7 "persist-credentials: false"
 # Lock the reviewed Node.js 24 action major releases while allowing Dependabot
 # to advance commit-pinned patch/minor releases. Major upgrades remain an
 # explicit review boundary.
-assert_action_release "actions/checkout" 6 7
+assert_action_release "actions/checkout" 7 7
 assert_action_release "actions/cache/restore" 3 6
 assert_action_release "actions/cache/save" 1 6
 assert_action_release "actions/upload-artifact" 14 7
@@ -667,7 +667,7 @@ for should_run in true false "" invalid; do
           expected=0
         fi
         actual=0
-        SCOPE_RESULT=success SHOULD_RUN="$should_run" SCOPE_REASON=fixture \
+        INTERNAL_ONLY=false SCOPE_RESULT=success SHOULD_RUN="$should_run" SCOPE_REASON=fixture \
           UNIT_TEST_RESULT="$unit_result" UI_TEST_RESULT="$ui_result" \
           RELEASE_ARCHIVE_RESULT="$archive_result" GITHUB_STEP_SUMMARY=/dev/null \
           bash "$contract_tmp/readiness.sh" > "$contract_tmp/result.log" 2>&1 || actual=$?
@@ -676,6 +676,13 @@ for should_run in true false "" invalid; do
       done
     done
   done
+done
+for internal in true unknown ""; do
+  if INTERNAL_ONLY="$internal" SCOPE_RESULT=success SHOULD_RUN=true SCOPE_REASON=fixture \
+    UNIT_TEST_RESULT=success UI_TEST_RESULT=success RELEASE_ARCHIVE_RESULT=success \
+    GITHUB_STEP_SUMMARY=/dev/null bash "$contract_tmp/readiness.sh" > "$contract_tmp/result.log" 2>&1; then
+    fail "Mixed or missing execution mode counted as production evidence."
+  fi
 done
 for scope_result in failure cancelled skipped ""; do
   if SCOPE_RESULT="$scope_result" SHOULD_RUN=true SCOPE_REASON=fixture \

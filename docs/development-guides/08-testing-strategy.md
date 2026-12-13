@@ -2512,6 +2512,81 @@ required before consolidation, together with its scoped backend/web and external
 control prerequisites. Dedicated native/SQL and app acceptance remain separate
 activation/distribution requirements; the hosted result does not clear them.
 
+### Reviewed unit results for internal TestFlight
+
+For an internal build, an owner may request reuse of passing unit groups when
+only test inputs changed. The original run keeps its actual conclusion.
+`scripts/ios-internal-testflight.py` assesses the new commit separately. This
+route cannot qualify an external beta, App Review, production release or backend
+change. A manual **iOS Build and Test** dispatch always runs the full matrix.
+
+1. Wait for the source run to finish. Use the previous `main` tip and a
+   completed first-attempt **iOS Build and Test** push or manual run on that
+   tip. Retain the original plan, compiled-product and requalification artifact
+   identities, plus group executions. Product retention is seven days. A group
+   can only contribute its own direct execution. Never carry forward another
+   combined assessment as if it were a new execution.
+2. Compare the complete source trees. Only existing regular Swift files under
+   `apps/ios/MerianTests/` and `apps/ios/TestSupport/` are eligible. For each
+   file, review its definitions, extensions, target memberships, consumers,
+   process state and fixtures. Record **every** affected ordinary suite,
+   including all users of shared helpers. Require a full run when impact is
+   uncertain or shared performance or separate integration behavior changes.
+   Never remove, skip or weaken coverage to make a failing case eligible.
+   Changes to the app, dependencies, project, database, workflow or verifier
+   take the full route.
+3. In the same reviewed source, prepare
+   [the impact record](../../scripts/config/ios-internal-testflight.json) with
+   `purpose` set to `internal-testflight`, the source `origin_sha` and numeric
+   `origin_run`. Map each changed path in `changes` to the full Git blob IDs
+   `before` and `after`, plus sorted unique `suites` using compiled
+   `merianTests/SuiteName` names. In `arguments`, record the positive expected
+   case count for every parameterized method in those suites under its full
+   compiled identifier. Use an empty object if there are none. Omit
+   `reviewed_sha` at this point. Independent review must check the entire diff
+   and this mapping. A filename cannot establish the callers of a helper. Record
+   the review and owner decision with the release evidence.
+4. After review, add only `reviewed_sha` with that commit's full SHA in a
+   separate final commit changing only the impact record. Push both together to
+   protected `main` under the usual authorization rules. Missing or disabled
+   branch protection requires the full matrix. The verifier compares Git modes,
+   names and objects and binds the mapping to the immediate parent. Inherited
+   records, pull requests, merge groups, forced pushes, dispatches and other
+   ordinary changes cannot request a smaller matrix. A push can also wake
+   pending production work. Review the undeployed range first.
+5. CI reads original job and artifact metadata from GitHub, checks ZIP digests
+   and revalidates each usable execution under its own source, run, plan,
+   artifact IDs, runtime and attempt. Failed, missing and affected groups run in
+   full on the new product. The fresh build enumerates the entire target. A
+   changed inventory, partition, compiler or runtime prevents partial reuse. An
+   unfinished origin stops selection. An invalid classification or unusable
+   baseline falls back to the full matrix. If evidence changes between selection
+   and aggregation, verification stops.
+6. Check `internal-coverage.json` in the new unit evidence artifact. Confirm
+   every ordinary method appears exactly once, every affected group ran fresh,
+   the reviewed argument counts match and protected regression validation
+   succeeded. Keep original failures and candidate retry failures. The opt-in
+   native/SQL integration remains separate. The **Internal TestFlight evidence**
+   job requires fresh runtime requalification, all six UI checks, the unsigned
+   Release archive and a successful, fully executed Startup Safety run on this
+   SHA. If Startup Safety finishes later, rerun only this final evidence job
+   after it succeeds. The completed unit aggregate remains usable.
+7. The production verifier checks the workflow conclusion. A mixed run must
+   therefore show **Production readiness** as failed and the overall run as
+   unsuccessful. Only the independently successful **Internal TestFlight
+   evidence** job counts for this internal path. Inspect any other failure
+   separately. Do not request a blanket retry to turn the production indicator
+   green. Follow the [iOS release procedure](14-ios-release-versioning.md) for
+   the separate archive, backend, consent, device and distribution checks.
+
+The December recovery has a one-time reviewed exception. Run `49038589568` on
+`42fa2cdd5058` precedes the exact repair `8f41654dd85` and one commit
+introducing the explicitly listed controls. The repair changes one Capture test,
+Startup Safety simulator boot, its contract and the guide. The affected Capture
+group runs fresh with all eight methods and the two, two and three parameter
+cases. All 23 Startup Safety suites run again. Neither the exception nor these
+checks authorize a release.
+
 ### Consolidation evidence recovery and proportionate acceptance — November 25, 2026
 
 The November 28 native-recovery successor retains this route. Its four focused

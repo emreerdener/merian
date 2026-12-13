@@ -25,11 +25,15 @@ concurrency:
 
 jobs:
   scope:
+    permissions:
+      contents: read
+      actions: read
     name: Determine iOS build scope
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       should_run: ${{ steps.ios-scope.outputs.should_run }}
+      selection: ${{ steps.internal.outputs.selection }}
       reason: ${{ steps.ios-scope.outputs.reason }}
 
     steps:
@@ -54,6 +58,13 @@ jobs:
         id: ios-scope
         run: bash scripts/ci-detect-ios-build-source-changes.sh
 
+      - name: Verify internal TestFlight origin
+        id: internal
+        if: steps.ios-scope.outputs.should_run == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/ios-internal-testflight.py scope
+
   ios-unit-build:
     name: Compile and inventory iOS unit tests
     needs: scope
@@ -62,7 +73,8 @@ jobs:
     timeout-minutes: 340
     outputs:
       build_attempt: ${{ steps.plan.outputs.build_attempt }}
-      matrix: ${{ steps.plan.outputs.matrix }}
+      matrix: ${{ steps.internal.outputs.matrix || steps.plan.outputs.matrix }}
+      internal: ${{ steps.internal.outputs.internal || 'false' }}
       plan_sha256: ${{ steps.plan.outputs.plan_sha256 }}
       products_id: ${{ steps.products.outputs.artifact-id }}
       plan_id: ${{ steps.plan-artifact.outputs.artifact-id }}
@@ -276,6 +288,14 @@ jobs:
             --products "$RUNNER_TEMP/ios-unit-products.tar.gz" \
             --weights scripts/config/ios-unit-shard-weights.json \
             --output "$RUNNER_TEMP/ios-unit-plan.json"
+
+      - name: Compare reviewed coverage with the complete compiled plan
+        id: internal
+        if: needs.scope.outputs.selection != ''
+        env:
+          INTERNAL_SELECTION: ${{ needs.scope.outputs.selection }}
+          IOS_UNIT_PLAN_SHA256: ${{ steps.plan.outputs.plan_sha256 }}
+        run: python3 -B scripts/ios-internal-testflight.py matrix --plan "$RUNNER_TEMP/ios-unit-plan.json"
 
       - name: Verify focused compiled products
         timeout-minutes: 5
@@ -577,6 +597,9 @@ jobs:
           retention-days: 14
 
   ios-unit-tests:
+    permissions:
+      contents: read
+      actions: read
     name: Hosted iOS unit tests
     needs: [scope, ios-unit-build, ios-unit-shards]
     if: always() && needs.scope.outputs.should_run == 'true'
@@ -600,6 +623,7 @@ jobs:
       - name: Checkout exact workflow SHA
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Verify aggregate source revision
@@ -632,18 +656,41 @@ jobs:
           digest-mismatch: error
           path: ${{ runner.temp }}/ios-unit-requalification
 
-      - name: Reconcile hosted suites and protected regressions
+      - name: Verify internal TestFlight coverage
+        if: needs.ios-unit-build.outputs.internal == 'true'
+        env:
+          INTERNAL_SELECTION: ${{ needs.scope.outputs.selection }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          python3 -B scripts/ios-unit-shards.py aggregate \
+          python3 -B scripts/ios-internal-testflight.py aggregate \
             --plan "$RUNNER_TEMP/ios-unit-input/ios-unit-plan.json" \
             --directory "$RUNNER_TEMP/ios-unit-shards" \
             --requalification-directory "$RUNNER_TEMP/ios-unit-requalification" --output "$RUNNER_TEMP/ios-unit-aggregate"
+
+      - name: Reconcile hosted suites and protected regressions
+        env:
+          INTERNAL_ONLY: ${{ needs.ios-unit-build.outputs.internal }}
+        run: |
+          if [ "$INTERNAL_ONLY" = true ]; then
+            test -s "$RUNNER_TEMP/ios-unit-aggregate/internal-coverage.json"
+            report=internal-coverage.json
+          else
+            test "$INTERNAL_ONLY" = false
+            report=coverage.json
+            python3 -B scripts/ios-unit-shards.py aggregate \
+              --plan "$RUNNER_TEMP/ios-unit-input/ios-unit-plan.json" \
+              --directory "$RUNNER_TEMP/ios-unit-shards" \
+              --requalification-directory "$RUNNER_TEMP/ios-unit-requalification" --output "$RUNNER_TEMP/ios-unit-aggregate"
+          fi
           bash scripts/validate-ios-critical-test-results.sh \
             "$RUNNER_TEMP/ios-unit-aggregate/summary.json" "$RUNNER_TEMP/ios-unit-aggregate/tests.json"
           {
             echo '### Hosted compiled iOS unit coverage'
             echo 'Every ordinary inventoried method and observed parameter leaf passed; no skipped or duplicated hosted coverage. The opt-in native/SQL integration requires separate qualification.'
-            cat "$RUNNER_TEMP/ios-unit-aggregate/coverage.json"
+            if [ "$INTERNAL_ONLY" = true ]; then
+              echo 'Internal TestFlight only. Original and current executions are reported separately.'
+            fi
+            cat "$RUNNER_TEMP/ios-unit-aggregate/$report"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Retain hosted unit coverage evidence
@@ -1411,6 +1458,7 @@ jobs:
     name: Production readiness
     needs:
       - scope
+      - ios-unit-build
       - ios-unit-tests
       - ios-critical-scan-ui
       - ios-release-archive
@@ -1421,6 +1469,7 @@ jobs:
     steps:
       - name: Enforce iOS verification result
         env:
+          INTERNAL_ONLY: ${{ needs.ios-unit-build.outputs.internal }}
           SCOPE_RESULT: ${{ needs.scope.result }}
           SHOULD_RUN: ${{ needs.scope.outputs.should_run }}
           SCOPE_REASON: ${{ needs.scope.outputs.reason }}
@@ -1460,6 +1509,12 @@ jobs:
             exit 0
           fi
 
+          # Production evidence consumers check the workflow conclusion itself.
+          # A skipped readiness job would incorrectly turn a mixed run green.
+          if [ "$INTERNAL_ONLY" != false ]; then
+            echo "Full production evidence unavailable. For a selective run see Internal TestFlight evidence. Use workflow_dispatch for full qualification." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           if [ "$UNIT_TEST_RESULT" != "success" ] \
             || [ "$UI_TEST_RESULT" != "success" ] \
             || [ "$RELEASE_ARCHIVE_RESULT" != "success" ]; then
@@ -1472,3 +1527,37 @@ jobs:
           fi
 
           echo "The exact workflow SHA passed hosted unit suites, all six critical scan UI smokes, and Release archive validation. Dedicated native/SQL integration is not qualified by this workflow; app activation and distribution require separate evidence."
+
+  internal-testflight:
+    name: Internal TestFlight evidence
+    permissions:
+      contents: read
+      actions: read
+    needs: [scope, ios-unit-build, ios-unit-tests, ios-critical-scan-ui, ios-release-archive]
+    if: always() && needs.ios-unit-build.outputs.internal == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact workflow SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify independent Startup Safety run
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/ios-internal-testflight.py startup
+      - name: Require all internal evidence
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          BUILD: ${{ needs.ios-unit-build.result }}
+          COVERAGE: ${{ needs.ios-unit-tests.result }}
+          UI: ${{ needs.ios-critical-scan-ui.result }}
+          ARCHIVE: ${{ needs.ios-release-archive.result }}
+        run: |
+          set -eu
+          test "$SCOPE" = success
+          test "$BUILD" = success
+          test "$COVERAGE" = success
+          test "$UI" = success
+          test "$ARCHIVE" = success
+          echo "Internal iOS checks passed. Separate backend, signing, device and authorization requirements remain." >> "$GITHUB_STEP_SUMMARY"

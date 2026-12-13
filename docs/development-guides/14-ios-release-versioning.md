@@ -218,12 +218,20 @@ make validate-ios-transport-security
 make validate-ios-versioning
 ```
 
-The checkout must be clean. Obtain **iOS Build and Test** on that SHA or, for
-this reviewed consolidation beta only, a passed policy-bound TestFlight
-assessment before distributing. The alternative is an explicit operator
-prerequisite; the existing Organizer preflight checks source/signing/version
-only and does not evaluate the assessment. CI's unsigned archive is evidence
-that Release compiles; it is not the archive uploaded to Apple.
+The checkout must be clean. Obtain **iOS Build and Test** on that SHA before
+distributing. The reviewed November consolidation beta retains its policy-bound
+assessment. An internal-only upload can instead use the
+[reviewed unit results procedure](08-testing-strategy.md#reviewed-unit-results-for-internal-testflight).
+Verify the exact new SHA, the successful **Internal TestFlight evidence** job,
+the source and fresh group records, independent impact review and the expected
+production refusal. Reject unrelated failures. Require the fresh unsigned
+archive, exact-SHA backend validation, applicable consent and device gates, and
+a new signed Organizer archive from that same clean SHA. Retain the original run
+identities. Approval for a different backend SHA does not transfer. The
+alternative is an explicit operator prerequisite; the existing Organizer
+preflight checks source/signing/version only and does not evaluate the
+assessment. CI's unsigned archive is evidence that Release compiles; it is not
+the archive uploaded to Apple.
 
 ### 2. Create one local archive
 
@@ -274,7 +282,10 @@ In the Organizer archive window:
 
 1. Select the archive just created.
 2. Click **Distribute App**.
-3. Choose **TestFlight & App Store**.
+3. For a build qualified with reviewed unit results, choose **TestFlight
+   Internal Only** and restrict assignment to the explicitly authorized internal
+   group. For a normally qualified distributable build, choose **TestFlight &
+   App Store**.
 4. Choose **Upload** and the recommended distribution options.
 5. Keep **Manage version and build number** enabled.
 6. Keep automatic signing enabled and allow Xcode to manage distribution
@@ -301,8 +312,11 @@ After processing completes in App Store Connect:
 6. Submit the same uploaded binary to App Review when it becomes the release
    candidate.
 
-Internal TestFlight, external TestFlight, and App Review promote the same
-uploaded binary. Never rebuild merely to move a tested build to the next stage.
+An internal-only upload cannot advance to external testing or App Review. Those
+destinations still require their existing qualification and distribution
+authority. For normally distributable builds, internal TestFlight, external
+TestFlight and App Review promote the same uploaded binary. Never rebuild merely
+to move a tested build to the next stage.
 
 ## Schema Upgrade Acceptance Gate
 

@@ -42,11 +42,40 @@ def validate(workflow):
     check(shards["needs"] == "ios-unit-build" and shards["if"] == "needs.ios-unit-build.result == 'success'", "Shard build bypass")
     check(shards["strategy"] == {"fail-fast": False, "max-parallel": 4,
           "matrix": "${{ fromJSON(needs.ios-unit-build.outputs.matrix) }}"}, "Incomplete/unbounded matrix")
-    check(build["outputs"] == {"build_attempt": "${{ steps.plan.outputs.build_attempt }}", "matrix": "${{ steps.plan.outputs.matrix }}",
+    check(build["outputs"] == {"build_attempt": "${{ steps.plan.outputs.build_attempt }}", "matrix": "${{ steps.internal.outputs.matrix || steps.plan.outputs.matrix }}",
+          "internal": "${{ steps.internal.outputs.internal || 'false' }}",
           "plan_sha256": "${{ steps.plan.outputs.plan_sha256 }}",
           "products_id": "${{ steps.products.outputs.artifact-id }}",
           "plan_id": "${{ steps.plan-artifact.outputs.artifact-id }}",
           "requalification_id": "${{ steps.requalification-artifact.outputs.artifact-id }}"}, "Unbound build outputs")
+    selection = step(jobs["scope"], "Verify internal TestFlight origin")
+    check(selection["if"] == "steps.ios-scope.outputs.should_run == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected"
+          and selection["id"] == "internal" and selection["run"] == "python3 -B scripts/ios-internal-testflight.py scope"
+          and jobs["scope"]["outputs"]["selection"] == "${{ steps.internal.outputs.selection }}", "Unexpected opt-in scope")
+    choose = step(build, "Compare reviewed coverage with the complete compiled plan")
+    check(choose["if"] == "needs.scope.outputs.selection != ''" and choose["id"] == "internal"
+          and choose["env"] == {"INTERNAL_SELECTION": "${{ needs.scope.outputs.selection }}",
+                                "IOS_UNIT_PLAN_SHA256": "${{ steps.plan.outputs.plan_sha256 }}"}
+          and "scripts/ios-internal-testflight.py matrix" in choose["run"], "Incomplete candidate comparison")
+    combined_step = step(aggregate, "Verify internal TestFlight coverage")
+    flag = "${{ needs.ios-unit-build.outputs.internal }}"
+    check(combined_step["if"] == "needs.ios-unit-build.outputs.internal == 'true'"
+          and combined_step["env"]["INTERNAL_SELECTION"] == "${{ needs.scope.outputs.selection }}"
+          and "scripts/ios-internal-testflight.py aggregate" in combined_step["run"]
+          and step(aggregate, "Reconcile hosted suites and protected regressions")["env"]["INTERNAL_ONLY"] == flag,
+          "Unverified mixed coverage")
+    check("ios-unit-build" in jobs["production-readiness"]["needs"] and
+          step(jobs["production-readiness"], "Enforce iOS verification result")["env"]["INTERNAL_ONLY"] == flag,
+          "Production mode is not bound to the actual matrix")
+    internal = jobs["internal-testflight"]
+    check(internal["if"] == "always() && needs.ios-unit-build.outputs.internal == 'true'"
+          and internal["needs"] == ["scope", "ios-unit-build", "ios-unit-tests", "ios-critical-scan-ui", "ios-release-archive"],
+          "Internal evidence bypasses a prerequisite")
+    script(internal, "Verify independent Startup Safety run", "scripts/ios-internal-testflight.py startup")
+    evidence = step(internal, "Require all internal evidence")
+    for key, job in zip(("SCOPE", "BUILD", "COVERAGE", "UI", "ARCHIVE"), internal["needs"]):
+        check(evidence["env"][key] == "${{ needs." + job + ".result }}" and
+              f'test "${key}" = success' in evidence["run"], "Unverified internal job")
     for job, name in ((build, "Prepare candidate unit-test simulator"), (shards, "Prepare candidate shard simulator")):
         check(step(job, name)["timeout-minutes"] == 20, "Qualification deadline changed")
         script(job, name, "python3 -B scripts/discover-ios27-simulator.py", "--prepare-only", "--evidence")
@@ -187,7 +216,8 @@ def validate(workflow):
     check("ios-unit-tests" in jobs["production-readiness"]["needs"], "Production readiness bypasses aggregate")
     script(jobs["production-readiness"], "Enforce iOS verification result",
            "Dedicated native/SQL integration is not qualified by this workflow")
-    for path in ("scripts/ios-unit-shards.py", "scripts/test-ios-unit-shards.py",
+    for path in ("scripts/ios-internal-testflight.py", "scripts/test-ios-internal-testflight.py",
+                 "scripts/config/ios-internal-testflight.json", "scripts/ios-unit-shards.py", "scripts/test-ios-unit-shards.py",
                  "scripts/test-ios-unit-shard-workflow.py", "scripts/config/ios-unit-shard-weights.json",
                  "scripts/discover-ios27-simulator.py", "scripts/test-discover-ios27-simulator.py"):
         check((ROOT / ".github/workflows/ios-project-guardrails.yml").read_text().count('"' + path + '"') == 2,
@@ -205,6 +235,11 @@ class WorkflowTests(unittest.TestCase):
 
     def test_mutated_gates_fail_closed(self):
         mutations = [
+            lambda j: j["ios-unit-build"]["outputs"].update(internal="false"),
+            lambda j: j["internal-testflight"]["needs"].remove("ios-critical-scan-ui"),
+            lambda j: j["production-readiness"]["steps"][0]["env"].update(INTERNAL_ONLY="false"),
+            lambda j: j["ios-unit-tests"]["steps"][-3].update(run="echo ignored"),
+            lambda j: j["scope"]["outputs"].update(selection="[]"),
             lambda j: j["ios-unit-build"]["outputs"].update(build_attempt="${{ github.run_attempt }}"),
             lambda j: j["ios-unit-shards"]["env"].update(IOS_UNIT_BUILD_ATTEMPT="${{ github.run_attempt }}"),
             lambda j: j["ios-unit-tests"]["env"].update(IOS_UNIT_PLAN_ID="arbitrary"),

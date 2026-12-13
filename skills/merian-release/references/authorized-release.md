@@ -32,6 +32,13 @@ Canonical procedure: `docs/development-guides/14-ios-release-versioning.md`.
   November 25 consolidation acceptance route for this beta/TestFlight candidate
   only (not App Review/public release), archive privacy and transport checks,
   and every release-specific legal/product hold in the canonical docs.
+- For explicitly requested **internal-only** TestFlight builds only, the
+  [reviewed unit results procedure](../../../docs/development-guides/08-testing-strategy.md#reviewed-unit-results-for-internal-testflight)
+  may satisfy the native prerequisite. Verify the exact reviewed source,
+  complete mixed coverage, successful Internal TestFlight evidence job and
+  expected production refusal. Require fresh Startup Safety, UI, archive,
+  exact-source backend and all other applicable checks. Use TestFlight Internal
+  Only. Never count this as an external beta, App Review or deployment pass.
 - Xcode Organizer is the sole distribution authority: Product → Archive, then
   Organizer → Distribute App. Do not add CI/Fastlane signing or upload logic.
 - Treat upload, processing, internal distribution, external distribution, and

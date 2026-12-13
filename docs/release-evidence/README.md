@@ -78,6 +78,16 @@ relabelling. The consolidation exception records original compiled revisions and
 validates the final combined delta. See the
 [testing strategy](../development-guides/08-testing-strategy.md).
 
+The
+[reviewed unit results procedure](../development-guides/08-testing-strategy.md#reviewed-unit-results-for-internal-testflight)
+applies solely to an authorized internal-only TestFlight upload. Record the
+successful **Internal TestFlight evidence** job, exact candidate SHA, original
+and current run IDs, reviewed change classification, fresh checks and archive.
+The mixed workflow deliberately fails **Production readiness** so a production
+verifier cannot consume its overall conclusion as a pass. The original failed
+run remains failed. External distribution and backend mutation requirements are
+unchanged.
+
 Only production mutation jobs share the production concurrency lock; validation
 runs remain independent so later pushes cannot cancel an earlier candidate's
 coverage. GitHub's pending-production queue may supersede an older pending job;

@@ -1,0 +1,19 @@
+{
+  "purpose": "internal-testflight",
+  "origin_sha": "42fa2cdd50586ea04ee846f01f9185168b3d256b",
+  "origin_run": 49038589568,
+  "changes": {
+    "apps/ios/MerianTests/Core/Data/SharedMediaStorage/CaptureForegroundPriorityTests.swift": {
+      "before": "dd56404983e595f3c1d985821a7e46b127b46eb3",
+      "after": "931d268aed2c4b4aeae29002a2576a979d7bcfae",
+      "suites": [
+        "merianTests/CaptureForegroundPriorityTests"
+      ]
+    }
+  },
+  "arguments": {
+    "merianTests/CaptureForegroundPriorityTests/movieAndRecordingBecomeReadyWhileEarlierUploadWaits(unexplainedRevision:)": 2,
+    "merianTests/CaptureForegroundPriorityTests/photoBecomesReviewableWhileEarlierPrimaryWaits(invalidateBeforeSettlement:)": 2,
+    "merianTests/CaptureForegroundPriorityTests/replacedUploadClaimCannotBindOrStartAnotherMember(point:)": 3
+  }
+}

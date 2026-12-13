@@ -225,3 +225,11 @@ for history_path in \
   push_event "$history_base" "$history_head"
   assert_event true push "$test_root/event.json"
 done
+
+mkdir -p "$test_repo/scripts/config"
+before_policy="$(git -C "$test_repo" rev-parse HEAD)"
+printf '{}\n' > "$test_repo/scripts/config/ios-internal-testflight.json"
+git -C "$test_repo" add scripts/config/ios-internal-testflight.json
+git -C "$test_repo" commit -qm 'Internal TestFlight selection'
+push_event "$before_policy" "$(git -C "$test_repo" rev-parse HEAD)"
+assert_event true push "$test_root/event.json"

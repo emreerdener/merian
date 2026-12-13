@@ -165,6 +165,7 @@ test-ios-ci-tooling:
 	python3 -B scripts/test-ios-native-baseline.py
 	python3 -B scripts/test-ios-consolidation-incident.py
 	python3 -B scripts/test-ios-unit-shards.py
+	python3 -B scripts/test-ios-internal-testflight.py
 	python3 -B scripts/test-prepare-ios-unit-simulator.py
 	python3 -B scripts/test-discover-ios27-simulator.py
 	python3 -B scripts/test-ios-fast-preflight.py
