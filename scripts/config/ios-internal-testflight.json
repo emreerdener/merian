@@ -35,5 +35,6 @@
     "merianTests/CaptureScanVideoPreparationTests/editedPlaybackAndInferenceMatchTheVisibleCrop(width:turns:)": 4,
     "merianTests/CaptureScanVideoPreparationTests/failureOrCancellationCleansUnacceptedParallelArtifacts(cancel:)": 2,
     "merianTests/CaptureScanVideoPreparationTests/preferredTrackOrientationAndInteractiveRotationMatchPixels(turns:)": 2
-  }
+  },
+  "reviewed_sha": "15c4154fad9b8c40cf8cd7a4f34f6b3c9caaf2be"
 }
