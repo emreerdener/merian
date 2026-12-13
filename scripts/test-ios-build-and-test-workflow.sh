@@ -648,6 +648,118 @@ check_simulator_boot() {
 check_simulator_boot "$ui_job" 'Wait for UI simulator boot readiness' XCODE_UI_BOOT_LOG
 check_simulator_boot "$startup_workflow" 'Wait for startup simulator boot readiness' XCODE_STARTUP_BOOT_LOG
 
+# Exercise both real shells with synthetic Xcode output. Discovery must
+# finish before the timed step, and their simulator and selectors must agree.
+assert_file_before "$startup_workflow" 'mkdir "$XCODE_DERIVED_DATA"' 'xcodebuild build-for-testing'
+assert_file_contains "$startup_workflow" '            -only-testing:merianTests \'
+assert_file_contains "$startup_workflow" 'timeout-minutes: 8'
+assert_file_contains "$startup_workflow" '${{ runner.temp }}/startup-inventory.txt'
+assert_file_before "$startup_workflow" '-enumerate-tests' 'name: Run startup and migration safety tests'
+assert_file_count "$startup_workflow" 3 'IOS_TEST_DESTINATION: ${{ steps.ios-test-simulator.outputs.destination }}'
+startup_shell() {
+  awk -v step="$1" '
+    /^      - name:/ { selected = ($0 == "      - name: " step); body = 0 }
+    selected && /^        run: \|$/ { body = 1; next }
+    selected && body { sub(/^          /, ""); print }
+  ' "$startup_workflow"
+}
+startup_shell 'Discover compiled startup tests on the selected simulator' > "$contract_tmp/discover.sh"
+startup_shell 'Run startup and migration safety tests' > "$contract_tmp/startup-run.sh"
+python3 - "$contract_tmp" <<'PY'
+import json, os, plistlib, re, subprocess, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+script = root / "startup-run.sh"
+discovery = root / "discover.sh"
+selectors = re.findall(r"^ +(-only-testing:merianTests/\w+)$", discovery.read_text(), re.M)
+assert len(set(selectors)) == len(selectors) == 23
+derived = root / "Startup Products"
+products = derived / "Build/Products"
+products.mkdir(parents=True)
+host = "Debug-iphonesimulator/Merian.app"
+bundle = "PlugIns/merianTests.xctest"
+manifest = products / "Merian_iphonesimulator27.0-arm64.xctestrun"
+target = dict(BlueprintName="merianTests", TestHostPath="__TESTROOT__/" + host,
+              TestBundlePath="__TESTHOST__/" + bundle)
+def write_manifest(**override):
+    manifest.write_bytes(plistlib.dumps({"merianTests": {**target, **override}}))
+
+destination = "platform=iOS Simulator,id=00000000-0000-0000-0000-000000000001"
+result = str(root / "startup.xcresult")
+base = ["test-without-building", "-xctestrun", str(manifest), "-destination", destination]
+flags = ["-parallel-testing-enabled", "NO", *selectors]
+discover = base + flags + ["-enumerate-tests", "-test-enumeration-style", "flat",
+                          "-test-enumeration-format", "text", "-test-enumeration-output-path",
+                          str(root / "startup-inventory.txt")]
+execute = base + ["-resultBundlePath", result, *flags]
+cases = [{"nodeType": "Test Case", "nodeIdentifier": flag.split("/")[1] + "/test()", "result": "Passed"}
+         for flag in selectors]
+cases.append(dict(cases[0], nodeIdentifier=cases[0]["nodeIdentifier"].replace("test()", "other()")))
+inventory = "Plan Merian\n" + "".join("\tmerianTests/" + c["nodeIdentifier"][:-2] + "\n" for c in cases)
+inventory += "\tmerianTests/OtherSuite/test (disabled)\n"
+def check(code, *, launched=False, reported=cases, build_exit=0, discovery_exit=0, plan=inventory, invalid_plan=False):
+    args = root / "invocation"
+    args.write_text("")
+    exports = root / "env"
+    exports.write_text("")
+    tree = [{"nodeType": "Unit test bundle", "name": "merianTests", "result": "Passed", "children": reported}]
+    env = dict(os.environ, IOS_TEST_DESTINATION=destination, XCODE_DERIVED_DATA=str(derived),
+               XCODE_RESULT_BUNDLE=result, XCODE_BUILD_LOG=str(root / "startup.log"),
+               RUNNER_TEMP=str(root), GITHUB_ENV=str(exports), INVENTORY=plan,
+               ARGS=str(args), REPORT=json.dumps(tree), BUILD_EXIT=str(build_exit))
+    doubles = r"""
+xcodebuild() {
+  printf '%s\n' "$@" >> "$ARGS"
+  if [[ "$*" == *-enumerate-tests* ]]; then
+    printf '%s' "$INVENTORY" > "$RUNNER_TEMP/startup-inventory.txt"
+  fi
+  return "$BUILD_EXIT"
+}
+xcrun() {
+  [[ "$*" == "xcresulttool get test-results tests --path $XCODE_RESULT_BUNDLE" ]] || return 99
+  echo "$REPORT"
+}
+source "$1"
+"""
+    command = ["bash", "-c", doubles, "fixture"]
+    run = subprocess.run(command + [str(discovery)], env=dict(env, BUILD_EXIT=str(discovery_exit)), capture_output=True)
+    expected = discover if launched else []
+    if launched:
+        assert run.returncode == (discovery_exit or int(invalid_plan)), run.stderr
+    if run.returncode == 0:
+        env.update(line.split("=", 1) for line in exports.read_text().splitlines())
+        run = subprocess.run(command + [str(script)], env=env, capture_output=True)
+        expected = expected + execute
+    assert run.returncode == code, (run.returncode, run.stderr)
+    assert args.read_text().splitlines() == expected
+
+check(1)
+write_manifest()
+check(1)  # missing host bundle
+(products / host / bundle).mkdir(parents=True)
+write_manifest(BlueprintName="merianUITests")
+check(1)
+write_manifest(SkipTestIdentifiers=["MigrationPlanTests"])
+check(1)
+write_manifest()
+check(0, launched=True)
+check(41, launched=True, discovery_exit=41)
+check(42, launched=True, build_exit=42)
+check(1, launched=True, reported=[])
+check(1, launched=True, reported=cases[:-1])  # all suites present, one method missing
+check(1, launched=True, reported=cases[:-1], invalid_plan=True, plan=inventory.replace("/other\n", "/other (disabled)\n"))
+check(1, launched=True, reported=cases + [cases[0]])
+parameter = dict(cases[-1], nodeIdentifier=cases[-1]["nodeIdentifier"].replace("other()", "other(flag:)"))
+plan = inventory.replace("/other\n", "/other(flag:)\n")
+check(1, launched=True, reported=[*cases[:-1], parameter], plan=plan)
+parameter["children"] = [{"nodeType": "Arguments", "result": "Passed"}]
+check(0, launched=True, reported=[*cases[:-1], parameter], plan=plan)
+check(1, launched=True, reported=[dict(cases[0], result="Skipped"), *cases[1:]])
+manifest.with_name("Merian_iphonesimulator27.0-x86_64.xctestrun").write_bytes(manifest.read_bytes())
+check(1)
+PY
+
 # Execute the actual readiness shell for every completion combination. Failure,
 # cancellation, missing output, or skipped UI may never produce a release pass.
 awk '

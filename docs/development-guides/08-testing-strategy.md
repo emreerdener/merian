@@ -3024,11 +3024,24 @@ log, and `xcodebuild` log. The validation archive must never be exported or
 uploaded to App Store Connect.
 
 The startup-safety lane allows 35 minutes for a cold build within a 65-minute
-job. After the build, it waits up to five minutes for the selected simulator to
-finish booting with `simctl bootstatus -b`. The selected runtime tests retain
-their separate 12-minute limit. A build or boot failure stops the job before
-test execution. The failure artifact includes the simulator boot log when
-available.
+job. The build creates a fresh DerivedData directory and compiles the
+`merianTests` target with the locked packages. After the build, the lane waits
+up to five minutes for the selected simulator to finish booting with
+`simctl bootstatus -b`. A build or boot failure stops the job before test
+execution. The failure artifact includes the simulator boot log when available.
+
+After boot, the lane has up to eight minutes to discover the selected methods
+with `-enumerate-tests`. This launches the test host without executing the tests
+and records the compiled inventory before the 12-minute execution step.
+Discovery and execution both use `test-without-building -xctestrun` with the
+same single Merian simulator manifest, destination and 23 suite selectors.
+Neither invocation reopens the project or resolves Swift packages. The job
+rejects missing, ambiguous or filtered products and checks the Debug host and
+test bundle. Xcode runner parallelism is disabled on the selected simulator.
+Swift Testing peers can still overlap within that process. Discovery rejects
+disabled methods within selected suites. The failure artifact includes the
+compiled inventory when available. The result must contain the expected unit
+target, every selected method exactly once and only passing results.
 
 The cheap workflow contracts run with:
 

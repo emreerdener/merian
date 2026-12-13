@@ -134,7 +134,9 @@ jobs:
           XCODE_BUILD_LOG: ${{ runner.temp }}/startup-safety-xcodebuild.log
           XCODE_DERIVED_DATA: ${{ runner.temp }}/startup-safety-derived-data
         run: |
-          set -o pipefail
+          set -euo pipefail
+          # Only this job may supply the manifest and its adjacent test host.
+          mkdir "$XCODE_DERIVED_DATA"
           xcode_project="Merian.xcodeproj"
           if [ ! -d "$xcode_project" ]; then
             xcode_project="merian.xcodeproj"
@@ -149,6 +151,7 @@ jobs:
             -skipPackageUpdates \
             -disableAutomaticPackageResolution \
             -derivedDataPath "$XCODE_DERIVED_DATA" \
+            -only-testing:merianTests \
             2>&1 | tee "$XCODE_BUILD_LOG"
 
       - name: Wait for startup simulator boot readiness
@@ -166,55 +169,129 @@ jobs:
           fi
           xcrun simctl bootstatus "$simulator_id" -b 2>&1 | tee "$XCODE_STARTUP_BOOT_LOG"
 
+      - name: Discover compiled startup tests on the selected simulator
+        if: steps.startup-scope.outputs.should_run == 'true'
+        timeout-minutes: 8
+        env:
+          XCODE_BUILD_LOG: ${{ runner.temp }}/startup-safety-xcodebuild.log
+          XCODE_DERIVED_DATA: ${{ runner.temp }}/startup-safety-derived-data
+          IOS_TEST_DESTINATION: ${{ steps.ios-test-simulator.outputs.destination }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          manifests=("$XCODE_DERIVED_DATA"/Build/Products/Merian_iphonesimulator*.xctestrun)
+          if (( ${#manifests[@]} != 1 )); then
+            echo "Expected exactly one Merian simulator test manifest." >&2
+            exit 1
+          fi
+          manifest="${manifests[0]}"
+          python3 - "$manifest" <<'PY'
+          from pathlib import Path
+          import plistlib, sys
+
+          path = Path(sys.argv[1])
+          if any(c in path.name for c in "\r\n") or path.is_symlink() or not path.is_file() or not path.stat().st_size:
+              sys.exit("Missing or invalid startup test manifest.")
+          target = plistlib.loads(path.read_bytes()).get("merianTests", {})
+          host = "Debug-iphonesimulator/Merian.app"
+          bundle = "PlugIns/merianTests.xctest"
+          if (target.get("BlueprintName") != "merianTests"
+                  or target.get("TestHostPath") != "__TESTROOT__/" + host
+                  or target.get("TestBundlePath") != "__TESTHOST__/" + bundle
+                  or target.get("OnlyTestIdentifiers") or target.get("SkipTestIdentifiers")
+                  or not (path.parent / host / bundle).is_dir()):
+              sys.exit("Expected the unfiltered Debug merianTests bundle.")
+          PY
+
+          selectors=(
+            -only-testing:merianTests/ModelStoreRecoveryCoordinatorTests
+            -only-testing:merianTests/StartupStoreDiagnosticTests
+            -only-testing:merianTests/StoreRecoveryArtifactArchiverTests
+            -only-testing:merianTests/StoreRecoveryArchitectureTests
+            -only-testing:merianTests/ModelContainerBootstrapperTests
+            -only-testing:merianTests/PersistentStoreBootstrapSessionTests
+            -only-testing:merianTests/StartupStoreFenceTests
+            -only-testing:merianTests/SharedMediaNativeAppAdmissionTests
+            -only-testing:merianTests/SharedMediaNativeAccountLifetimeTests
+            -only-testing:merianTests/NativeMediaSceneLifecycleTests
+            -only-testing:merianTests/AppLifecycleManagerTests
+            -only-testing:merianTests/AppRootArchitectureTests
+            -only-testing:merianTests/AppRootPresentationTests
+            -only-testing:merianTests/LocalImageLoaderTests
+            -only-testing:merianTests/LocalScanMediaRecoveryRevisionTests
+            -only-testing:merianTests/ScanThumbnailLoaderTests
+            -only-testing:merianTests/CloudScanImageRepairActorTests
+            -only-testing:merianTests/ScanMediaRecoveryRegistrationTests
+            -only-testing:merianTests/ImageLoadingArchitectureTests
+            -only-testing:merianTests/CoreDataIntegrationArchitectureTests
+            -only-testing:merianTests/QueueActorCacheTests
+            -only-testing:merianTests/ProfileActorCacheTests
+            -only-testing:merianTests/MigrationPlanTests
+          )
+          # Discover the selected cases and warm the test host before the timed run.
+          xcodebuild test-without-building \
+            -xctestrun "$manifest" \
+            -destination "$IOS_TEST_DESTINATION" \
+            -parallel-testing-enabled NO \
+            "${selectors[@]}" \
+            -enumerate-tests -test-enumeration-style flat -test-enumeration-format text \
+            -test-enumeration-output-path "$RUNNER_TEMP/startup-inventory.txt" \
+            2>&1 | tee -a "$XCODE_BUILD_LOG"
+          # The flat plan also contains unselected methods marked disabled.
+          # Reject a disabled member of a required suite before running tests.
+          jq -Rse --args '
+            ($ARGS.positional | sort) as $suites |
+            split("\n") as $lines |
+            [$lines[1:][] | select(length > 0) | ltrimstr("\tmerianTests/")] as $rows |
+            [$rows[] | select(endswith(" (disabled)") | not) | sub("\\(\\)$"; "")] as $enabled |
+            select($lines[0] == "Plan Merian" and
+              ([$enabled[] | split("/")[0]] | unique) == $suites and
+              ($enabled | unique | length) == ($enabled | length) and
+              ([$rows[] | select(endswith(" (disabled)")) | split("/")[0]] | unique |
+                all(. as $suite | $suites | index($suite) == null))) |
+            $enabled | sort
+          ' "${selectors[@]#-only-testing:merianTests/}" < "$RUNNER_TEMP/startup-inventory.txt" \
+            > "$RUNNER_TEMP/startup-methods.json" || {
+              echo "Compiled startup selection is incomplete or ambiguous." >&2
+              exit 1
+            }
+          {
+            echo "STARTUP_MANIFEST=$manifest"
+            echo "STARTUP_SELECTORS=${selectors[*]}"
+          } >> "$GITHUB_ENV"
+
       - name: Run startup and migration safety tests
         if: steps.startup-scope.outputs.should_run == 'true'
         timeout-minutes: 12
         env:
           XCODE_BUILD_LOG: ${{ runner.temp }}/startup-safety-xcodebuild.log
           XCODE_RESULT_BUNDLE: ${{ runner.temp }}/startup-safety.xcresult
-          XCODE_DERIVED_DATA: ${{ runner.temp }}/startup-safety-derived-data
+          IOS_TEST_DESTINATION: ${{ steps.ios-test-simulator.outputs.destination }}
         run: |
-          set -o pipefail
-          xcode_project="Merian.xcodeproj"
-          if [ ! -d "$xcode_project" ]; then
-            xcode_project="merian.xcodeproj"
-          fi
+          set -euo pipefail
+          read -r -a selectors <<< "$STARTUP_SELECTORS"
+          echo "Launching startup tests from the compiled simulator bundle."
           xcodebuild test-without-building \
-            -scheme Merian \
-            -project "$xcode_project" \
-            -destination "${{ steps.ios-test-simulator.outputs.destination }}" \
-            -clonedSourcePackagesDirPath "$SWIFT_PACKAGE_CLONES" \
-            -packageCachePath "$SWIFT_PACKAGE_CACHE" \
-            -disablePackageRepositoryCache \
-            -skipPackageUpdates \
-            -disableAutomaticPackageResolution \
-            -derivedDataPath "$XCODE_DERIVED_DATA" \
+            -xctestrun "$STARTUP_MANIFEST" \
+            -destination "$IOS_TEST_DESTINATION" \
             -resultBundlePath "$XCODE_RESULT_BUNDLE" \
             -parallel-testing-enabled NO \
-            -only-testing:merianTests/ModelStoreRecoveryCoordinatorTests \
-            -only-testing:merianTests/StartupStoreDiagnosticTests \
-            -only-testing:merianTests/StoreRecoveryArtifactArchiverTests \
-            -only-testing:merianTests/StoreRecoveryArchitectureTests \
-            -only-testing:merianTests/ModelContainerBootstrapperTests \
-            -only-testing:merianTests/PersistentStoreBootstrapSessionTests \
-            -only-testing:merianTests/StartupStoreFenceTests \
-            -only-testing:merianTests/SharedMediaNativeAppAdmissionTests \
-            -only-testing:merianTests/SharedMediaNativeAccountLifetimeTests \
-            -only-testing:merianTests/NativeMediaSceneLifecycleTests \
-            -only-testing:merianTests/AppLifecycleManagerTests \
-            -only-testing:merianTests/AppRootArchitectureTests \
-            -only-testing:merianTests/AppRootPresentationTests \
-            -only-testing:merianTests/LocalImageLoaderTests \
-            -only-testing:merianTests/LocalScanMediaRecoveryRevisionTests \
-            -only-testing:merianTests/ScanThumbnailLoaderTests \
-            -only-testing:merianTests/CloudScanImageRepairActorTests \
-            -only-testing:merianTests/ScanMediaRecoveryRegistrationTests \
-            -only-testing:merianTests/ImageLoadingArchitectureTests \
-            -only-testing:merianTests/CoreDataIntegrationArchitectureTests \
-            -only-testing:merianTests/QueueActorCacheTests \
-            -only-testing:merianTests/ProfileActorCacheTests \
-            -only-testing:merianTests/MigrationPlanTests \
+            "${selectors[@]}" \
             2>&1 | tee -a "$XCODE_BUILD_LOG"
+
+          xcrun xcresulttool get test-results tests --path "$XCODE_RESULT_BUNDLE" |
+            jq -e --slurpfile expected "$RUNNER_TEMP/startup-methods.json" '
+              [.. | objects | select(.nodeType != null)] as $nodes |
+              [$nodes[] | select(.nodeType == "Test Case")] as $cases |
+              [$nodes[] | select(.nodeType == "Unit test bundle") | .name] == ["merianTests"] and
+              ($nodes | all(.result == "Passed")) and
+              ($cases | all((.nodeIdentifier | contains(":") | not) or
+                any(.children[]?; .nodeType == "Arguments"))) and
+              ([$cases[].nodeIdentifier | sub("\\(\\)$"; "")] | sort) == $expected[0]
+            ' >/dev/null || {
+              echo "Startup results do not match the selected compiled methods." >&2
+              exit 1
+            }
 
       - name: Save Swift package checkouts
         if: steps.startup-scope.outputs.should_run == 'true' && steps.swift-package-cache.outputs.cache-hit != 'true'
@@ -325,5 +402,6 @@ jobs:
             ${{ runner.temp }}/startup-safety-xcodebuild.log
             ${{ runner.temp }}/startup-safety-package-resolution.log
             ${{ runner.temp }}/startup-safety-simulator-boot.log
+            ${{ runner.temp }}/startup-inventory.txt
             ${{ runner.temp }}/startup-safety-build-diagnostics.txt
           if-no-files-found: ignore
