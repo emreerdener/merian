@@ -15,5 +15,6 @@
     "merianTests/CaptureForegroundPriorityTests/movieAndRecordingBecomeReadyWhileEarlierUploadWaits(unexplainedRevision:)": 2,
     "merianTests/CaptureForegroundPriorityTests/photoBecomesReviewableWhileEarlierPrimaryWaits(invalidateBeforeSettlement:)": 2,
     "merianTests/CaptureForegroundPriorityTests/replacedUploadClaimCannotBindOrStartAnotherMember(point:)": 3
-  }
+  },
+  "reviewed_sha": "b92ee913a4b61577372d491c78315dc975f6891d"
 }
