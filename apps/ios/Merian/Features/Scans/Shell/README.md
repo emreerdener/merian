@@ -71,13 +71,23 @@ shipping test behavior in Release builds.
 ## Queue, media, and incident contract
 
 `ScansShellDataStore` copies visible queue rows into `QueuedScanSnapshot` values
-before any backing SwiftData model can detach. Only ordinary work becomes a
-standalone queued card; qualified reanalysis and malformed linkage remain held
-for observation-scoped presentation and cannot duplicate the parent in the grid.
-`ScansShellViewModel` owns the bounded 1.5-second presentation refresh and the
-state-bearing task identity. It polls only while at least one visible row can
-progress under current online, constrained-network, large-upload, and
-explicit-override policy. Retry authority remains in `OfflineQueueManager`.
+before any backing SwiftData model can detach. Ordinary work, including accepted
+captures owned by the native capture worker, becomes a standalone queued card;
+qualified reanalysis and malformed linkage remain held for observation-scoped
+presentation and cannot duplicate the parent in the grid. `ScansShellViewModel`
+owns the bounded 1.5-second presentation refresh and the state-bearing task
+identity. It polls only while at least one visible row can progress under
+current online, constrained-network, large-upload, and explicit-override policy.
+Retry authority remains in `OfflineQueueManager`.
+
+Captures that have not been accepted appear in the same grid. Capture lends
+Scans `CaptureLibraryDraftActions` for listing, opening, previewing and
+discarding an exact draft; `CaptureLibraryDraftStore` reads their journals
+without opening native media. Previews share one storage audit per batch and
+yield to capture and active requests. Queue retry and deletion do not support
+native captures, so their tiles and queued Insight omit those actions. An
+unaccepted draft can be discarded through Capture. An accepted capture cannot
+yet be deleted before it finishes.
 
 `ScansThumbnailPipeline` prefetches only the leading 18 scan presentations,
 submits deduplicated cloud-image repairs to their serial actor, and delegates

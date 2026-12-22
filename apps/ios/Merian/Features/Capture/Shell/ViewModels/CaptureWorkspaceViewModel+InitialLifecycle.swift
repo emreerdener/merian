@@ -95,15 +95,16 @@ extension CaptureWorkspaceViewModel {
         for itemID in Array(initialDraftTemporaryFiles.keys) { try await retireInitialTemporaryFiles(itemID: itemID) }
     }
 
-    /// Reopening saved media starts only after the user selects an exact draft.
-    func resumeSavedInitialDraft(_ entry: CaptureInitialDraftAccess.Entry) {
-        guard activeSheet == .savedObservations, canOpenSavedObservations,
+    /// Reopening saved media starts only after the user selects an exact draft
+    /// in Scans. Returns false when Capture already holds other work.
+    func resumeSavedInitialDraft(_ entry: CaptureInitialDraftAccess.Entry) -> Bool {
+        guard activeSheet == .scans, canOpenSavedDraft,
               !draftSession.hasUnresolvedWork,
               let account = dependencies.submission.admission.accountID(),
               account == entry.identity.ownerID,
               !dependencies.submission.admission.isLibraryAccessBlocked(),
               !diContainer.supabaseManager.isAuthTransitionInProgress,
-              bindDraftToCurrentAccount() else { return }
+              bindDraftToCurrentAccount() else { return false }
         dismissActivePresentation()
         let generation = draftSession.generation
         let lifecycleID = UUID()
@@ -175,6 +176,7 @@ extension CaptureWorkspaceViewModel {
                 offlineToastMessage = initialMediaFailureToast("Your retained observation couldn’t be restored yet. Its media is kept.")
             }
         }
+        return true
     }
 
     /// The old runtime is terminal after suspension. Preserve same-account

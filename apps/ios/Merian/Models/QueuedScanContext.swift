@@ -29,6 +29,8 @@ struct QueuedScanContext: Identifiable, Equatable, Sendable {
     let queueNeedsAttention: Bool
     let approximateQueuedBytes: Int64
     let visualMediaItemsJSON: String?
+    /// False when legacy queue retry and deletion cannot act on this scan.
+    let supportsQueueActions: Bool
 
     var capturedMediaSnapshot: CapturedMediaSnapshot {
         CapturedMediaSnapshot(items: capturedMediaItems)
@@ -49,7 +51,7 @@ struct QueuedScanContext: Identifiable, Equatable, Sendable {
     }
 
     var canRetryNow: Bool {
-        queueState.isManualRetryEligible(
+        supportsQueueActions && queueState.isManualRetryEligible(
             needsAttention: queueNeedsAttention,
             nextRetryAt: queueNextRetryAt
         )
@@ -72,7 +74,8 @@ struct QueuedScanContext: Identifiable, Equatable, Sendable {
         queueLastErrorMessage: String? = nil,
         queueNeedsAttention: Bool = false,
         approximateQueuedBytes: Int64 = 0,
-        visualMediaItemsJSON: String? = nil
+        visualMediaItemsJSON: String? = nil,
+        supportsQueueActions: Bool = true
     ) {
         self.id = id
         self.capturedMediaItems = capturedMediaItems
@@ -91,5 +94,6 @@ struct QueuedScanContext: Identifiable, Equatable, Sendable {
         self.queueNeedsAttention = queueNeedsAttention
         self.approximateQueuedBytes = approximateQueuedBytes
         self.visualMediaItemsJSON = visualMediaItemsJSON
+        self.supportsQueueActions = supportsQueueActions
     }
 }

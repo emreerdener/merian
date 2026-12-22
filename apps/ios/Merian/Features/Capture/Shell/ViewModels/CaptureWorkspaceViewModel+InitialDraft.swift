@@ -9,33 +9,6 @@ extension CaptureWorkspaceViewModel {
             && dependencies.photoOriginalPreparation == nil && !usesNativePhotoComposition)
     }
 
-    var canOpenSavedObservations: Bool {
-        usesInitialDraftComposition && stagedCapture.isEmpty && descriptionDraft.isEmpty && !hasInitialDraftLiability
-            && !areCaptureActionsBlocked && !isCapturing && !isVideoRecording && !isPreparingVideo
-            && dependencies.submission.admission.accountID() != nil
-            && !dependencies.submission.admission.isLibraryAccessBlocked()
-    }
-
-    func loadSavedInitialDrafts() async throws -> [CaptureInitialDraftAccess.Entry] {
-        guard activeSheet == .savedObservations, let account = dependencies.submission.admission.accountID() else {
-            throw SharedMediaStorageFailure.closed
-        }
-        let access = CaptureInitialDraftAccess(ownerID: account, diContainer: diContainer)
-        var entries = try await access.savedEntries()
-        guard activeSheet == .savedObservations else { throw CancellationError() }
-        let savedIDs = Set(entries.map(\.id))
-        for (id, parked) in parkedInitialDrafts where parked.identity.ownerID == account &&
-            !savedIDs.contains(id) && !retiringParkedDraftIDs.contains(id) {
-            let dates = parked.sources.compactMap { $0.context.facts?.addedAt } + parked.videos.values.map { $0.facts.addedAt }
-            entries.append(.init(identity: parked.identity, date: dates.max()))
-        }
-        return entries.sorted { lhs, rhs in
-            let firstDate = lhs.date ?? .distantPast, secondDate = rhs.date ?? .distantPast
-            if firstDate != secondDate { return firstDate > secondDate }
-            return lhs.id.uuidString < rhs.id.uuidString
-        }
-    }
-
     func requireInitialDraft(_ session: CaptureInitialDraftSession, generation: UUID) throws {
         guard !Task.isCancelled, initialDraftSession === session,
               draftSession.generation == generation, isDraftAccountCurrent,

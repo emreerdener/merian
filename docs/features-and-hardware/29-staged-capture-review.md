@@ -20,8 +20,8 @@ Field notes, effective Field Trip goal and funding before rendering. Once this
 local save commits, a later foreground launch can finish the same request for
 the same account with current required consent. It can enqueue offline.
 Rejoining the app leaves the camera available. An ordinary saved observation
-continues to open from Saved observations. The previous identification and
-History behavior use their existing reanalysis workflow.
+continues to open from its tile in the scan library. The previous identification
+and History behavior use their existing reanalysis workflow.
 
 An interruption during derivative creation can leave a partial file. The owner
 may retire that exact attempt before the parent is reserved and prepare again
@@ -88,12 +88,16 @@ progress while the user reopens a selected observation.
 Capture opens with an empty editor and the live camera. Opening Capture or
 returning to it does not discover or render another observation. The shutter
 uses a fresh draft identity without opening the native media store before
-capture. Retained originals remain available through **Saved observations**,
-where the user chooses the draft to reopen. Durable journals survive a cold
-reopen. Within the same process, retry bytes and temporary video files stay
-attached to their original draft until resumed. An account change retires
-temporary files that still belong to the previous account. The existing storage
-limits and account checks apply to new saves and recovery.
+capture. Retained originals appear as queued tiles in the scan library, where
+the user chooses the draft to reopen. Capture has no separate list of saved
+drafts. A draft that was never submitted uses the needs-attention tile; a saved
+Identify request uses the waiting tile. Selecting either returns to Capture and
+reopens it, unless Capture already holds other work. **Delete capture** discards
+it through the native owner. Durable journals survive a cold reopen. Within the
+same process, retry bytes and temporary video files stay attached to their
+original draft until resumed. An account change retires temporary files that
+still belong to the previous account. The existing storage limits and account
+checks apply to new saves and recovery.
 
 ## Media preparation and failure feedback — December 1, 2026
 

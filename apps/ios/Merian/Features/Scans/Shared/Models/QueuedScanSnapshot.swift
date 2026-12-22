@@ -16,6 +16,13 @@ struct QueuedScanSnapshot: Identifiable, Equatable, Sendable {
     let queueLastErrorMessage: String?
     let queueNeedsAttention: Bool
     let approximateQueuedBytes: Int64
+    /// A capture that has not been accepted into the queue. Opening it returns
+    /// to Capture; there is no queued Insight for it yet.
+    var captureDraft: CaptureInitialDraftAccess.Entry?
+    /// Retained native photo for a tile without a legacy media path.
+    var previewSource: SharedMediaCaptureDraftSourceInput?
+    /// False when legacy queue retry and deletion cannot act on this row.
+    var supportsQueueActions = true
 
     var capturedMediaItems: [SerializedMediaItem] {
         var items = CapturedMediaSnapshot(
@@ -72,7 +79,7 @@ struct QueuedScanSnapshot: Identifiable, Equatable, Sendable {
     }
 
     var canRetryNow: Bool {
-        queueState.isManualRetryEligible(
+        supportsQueueActions && queueState.isManualRetryEligible(
             needsAttention: queueNeedsAttention,
             nextRetryAt: queueNextRetryAt
         )

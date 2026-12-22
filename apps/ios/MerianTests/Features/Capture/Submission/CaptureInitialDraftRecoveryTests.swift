@@ -46,6 +46,49 @@ struct CaptureInitialDraftRecoveryTests {
         #expect(await cold.invalidateAndAwaitForAccountTransition())
     }
 
+    @Test func scanLibraryListsPreviewsAndDiscardsRetainedDrafts() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let ownerID = store.base.ownerID
+        let photo = makeSession(store, owner: owner), audio = makeSession(store, owner: owner)
+        let open = makeSession(store, owner: owner), accepted = makeSession(store, owner: owner)
+        let still = cameraStill()
+        let retained = try await photo.retainSources([still.request], coalesceNewStill: true)
+        let input = try #require(retained.first)
+        for draft in [audio, open] {
+            _ = try await draft.retain(itemID: UUID(), bytes: store.bytes, role: .sourceAudio,
+                contentType: "audio/wav", context: .init(origin: .microphone, cameraVerticalCenter: nil))
+        }
+        let recording = try await accepted.retain(itemID: UUID(), bytes: store.bytes, role: .sourceAudio,
+            contentType: "audio/wav", context: .init(origin: .microphone, cameraVerticalCenter: nil))
+        let plan = try await accepted.prepare(items: [.audio(recording)])
+        _ = try await accepted.accept(context: SharedMediaCaptureSubmissionContextTests.context(plan))
+
+        let library = CaptureLibraryDraftStore()
+        let unsaved = CaptureInitialDraftSession.Identity(ownerID: ownerID, scanID: UUID(), generation: UUID())
+        let parked = [CaptureInitialDraftAccess.Entry(identity: unsaved, date: nil),
+                      .init(identity: photo.identity, date: nil)]
+        func read() -> CaptureLibraryDraftStore.Projection {
+            library.projection(container: store.container, ownerID: ownerID,
+                openGeneration: open.identity.generation, parked: parked)
+        }
+        let listed = read()
+        #expect(Set(listed.drafts.map(\.identity.generation)) == [photo.identity.generation, audio.identity.generation, unsaved.generation])
+        #expect(listed.drafts.first { $0.identity == photo.identity }?.receipt == photo.journal)
+        #expect(listed.previewSources == [photo.identity.scanID.uuidString.lowercased(): input])
+        #expect(library.projection(container: store.container, ownerID: UUID(), openGeneration: nil, parked: []).drafts.isEmpty)
+        #expect(read().drafts == listed.drafts)
+
+        await library.loadPreviews([input]) { owner }
+        #expect(library.previews[input.id] != nil)
+        #expect(owner.isReadyForCaptureSettlement)
+
+        try await photo.discard(itemID: still.request.itemID)
+        let remaining = library.projection(container: store.container, ownerID: ownerID,
+            openGeneration: open.identity.generation, parked: [])
+        #expect(remaining.drafts.map(\.identity) == [audio.identity])
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
     @Test func consecutiveCameraStillsStageFromTheirReadyReceiptsAndSurviveReopen() async throws {
         let store = try await Store(), owner = try await store.open()
         let session = makeSession(store, owner: owner)

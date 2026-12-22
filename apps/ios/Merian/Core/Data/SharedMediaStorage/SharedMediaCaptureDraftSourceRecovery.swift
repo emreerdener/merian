@@ -77,6 +77,31 @@ enum SharedMediaCaptureDraftSourceRecovery {
         let before = try authority.header(container)
         _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
+        return try await readAudited(expected, container: container, authority: authority, files: files)
+    }
+
+    /// Library tiles share one root audit. A source that changed since the list
+    /// was drawn is omitted; it keeps its placeholder and stays recoverable.
+    static func previews(_ inputs: [SharedMediaCaptureDraftSourceInput], maxDimension: CGFloat,
+                         container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
+                         files: SharedMediaCaptureArtifactFiles) async throws -> [UUID: ImageDownsampler.SendableImage] {
+        let before = try authority.header(container)
+        _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
+        guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
+        var result: [UUID: ImageDownsampler.SendableImage] = [:]
+        for input in inputs where input.role == .sourceImage {
+            try Task.checkCancellation()
+            guard let bytes = try? await readAudited(input, container: container, authority: authority, files: files) else { continue }
+            result[input.id] = await Task.detached(priority: .utility) {
+                ImageDownsampler.downsampledSendableImage(data: bytes, maxSize: maxDimension)
+            }.value
+        }
+        return result
+    }
+
+    private static func readAudited(_ expected: SharedMediaCaptureDraftSourceInput, container: ModelContainer,
+                                    authority: SharedMediaNativeAppOperationAuthority,
+                                    files: SharedMediaCaptureArtifactFiles) async throws -> Data {
         let context = ModelContext(container); context.autosaveEnabled = false
         try SharedMediaCaptureDraftJournalReceipt.requireSource(expected, states: [.ready], phases: [.editing, .preparing, .submitting, .accepted], context: context)
         let value = try SharedMediaCaptureArtifactLedger.read(id: expected.id, profile: authority.profile,

@@ -73,6 +73,49 @@ final class ScansShellDataStoreTests: XCTestCase {
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<OfflineQueuedScan>()), 4)
     }
 
+    func testAcceptedAndUnfinishedCapturesShareTheQueuedGrid() throws {
+        let context = try makeContext()
+        let owner = UUID(), acceptedID = UUID(), waitingID = UUID(), completedID = UUID()
+        let accepted = OfflineQueuedScan(
+            id: acceptedID.uuidString.lowercased(),
+            timestamp: Date(timeIntervalSinceReferenceDate: 1)
+        )
+        accepted.mediaAuthorityRaw = SharedMediaCaptureAcceptance.mediaAuthority
+        let reanalysis = OfflineQueuedScan(id: UUID().uuidString.lowercased())
+        reanalysis.workKindRaw = "reanalysis"
+        reanalysis.mediaAuthorityRaw = SharedMediaCaptureAcceptance.mediaAuthority
+        context.insert(accepted)
+        context.insert(reanalysis)
+        context.insert(makeRecord(
+            id: completedID.uuidString.lowercased(),
+            timestamp: Date(timeIntervalSinceReferenceDate: 3)
+        ))
+        try context.save()
+
+        let drafts = [acceptedID, waitingID, completedID].map { scanID in
+            CaptureInitialDraftAccess.Entry(
+                identity: .init(ownerID: owner, scanID: scanID, generation: UUID()),
+                date: Date(timeIntervalSinceReferenceDate: 2)
+            )
+        }
+        let result = ScansShellDataStore().queuedSnapshots(
+            in: context.container,
+            captures: .init(drafts: drafts)
+        )
+
+        XCTAssertEqual(
+            result.snapshots.map(\.id),
+            [waitingID, acceptedID].map { $0.uuidString.lowercased() }
+        )
+        XCTAssertEqual(result.snapshots.first?.captureDraft, drafts[1])
+        XCTAssertEqual(result.snapshots.first?.queueNeedsAttention, true)
+        XCTAssertNil(result.snapshots.last?.captureDraft)
+        XCTAssertTrue(result.snapshots.allSatisfy {
+            !$0.supportsQueueActions && !$0.canRetryNow
+        })
+        XCTAssertFalse(accepted.queuedScanContext().supportsQueueActions)
+    }
+
     func testRecordQueriesApplyBiologicalSelectionAndLimitPolicies() throws {
         let context = try makeContext()
         let oldest = makeRecord(

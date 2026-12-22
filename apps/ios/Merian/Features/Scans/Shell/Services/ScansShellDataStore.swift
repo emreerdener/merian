@@ -38,7 +38,10 @@ struct ScansShellDataStore {
 
     /// Reads the live queue through a fresh context and projects every row to a
     /// value snapshot before SwiftData can detach a deleted backing model.
-    func queuedSnapshots(in modelContainer: ModelContainer) -> QueuedSnapshotResult {
+    func queuedSnapshots(
+        in modelContainer: ModelContainer,
+        captures: CaptureLibraryDraftStore.Projection = .init()
+    ) -> QueuedSnapshotResult {
         let readContext = ModelContext(modelContainer)
         let firstNonRunnableRaw = ScanQueueState.externalImport.rawValue
         let descriptor = FetchDescriptor<OfflineQueuedScan>(
@@ -50,13 +53,20 @@ struct ScansShellDataStore {
         let fetched = (try? readContext.fetch(descriptor)) ?? []
         let queuedIDs = fetched.map(\.id)
 
+        let drafts = captures.drafts.map { draft in
+            var value = Self.snapshot(draft: draft)
+            value.previewSource = captures.previewSources[value.id]
+            return value
+        }
+        let candidateIDs = queuedIDs + drafts.map(\.id)
+
         let completedIDs: Set<String>
-        if queuedIDs.isEmpty {
+        if candidateIDs.isEmpty {
             completedIDs = []
         } else {
             let recordDescriptor = FetchDescriptor<LocalScanRecord>(
                 predicate: #Predicate<LocalScanRecord> {
-                    queuedIDs.contains($0.id)
+                    candidateIDs.contains($0.id)
                 }
             )
             completedIDs = Set(
@@ -65,9 +75,24 @@ struct ScansShellDataStore {
         }
 
         let visibleQueuedScans = fetched.filter {
-            $0.permitsOrdinaryInference && !completedIDs.contains($0.id)
+            ($0.permitsOrdinaryInference || $0.isNativeCapture)
+                && !completedIDs.contains($0.id)
         }
-        let snapshots = visibleQueuedScans.map(Self.snapshot)
+        let queuedIDSet = Set(queuedIDs)
+        let visibleDrafts = drafts.filter {
+            !queuedIDSet.contains($0.id) && !completedIDs.contains($0.id)
+        }
+        let queuedSnapshots = visibleQueuedScans.map { scan in
+            var value = Self.snapshot(from: scan)
+            if scan.isNativeCapture {
+                value.supportsQueueActions = false
+                value.previewSource = captures.previewSources[scan.id.lowercased()]
+            }
+            return value
+        }
+        let snapshots = (queuedSnapshots + visibleDrafts).sorted {
+            $0.timestamp > $1.timestamp
+        }
 
         return QueuedSnapshotResult(
             snapshots: snapshots,
@@ -77,7 +102,7 @@ struct ScansShellDataStore {
                 .map { "\($0.key):\($0.value.count)" }
                 .sorted()
                 .joined(separator: ","),
-            visibleIDSummary: visibleQueuedScans.map(\.id).joined(separator: ",")
+            visibleIDSummary: snapshots.map(\.id).joined(separator: ",")
         )
     }
 
@@ -116,6 +141,28 @@ struct ScansShellDataStore {
         for record in records {
             dependencies.eradicateScan(record, modelContext)
         }
+    }
+
+    /// An Identify request is waiting for its turn. Anything else waits for the
+    /// person, so it uses the tile's existing needs-attention state.
+    private static func snapshot(
+        draft: CaptureInitialDraftAccess.Entry
+    ) -> QueuedScanSnapshot {
+        let isRequested = draft.receipt?.value.identifyIntent != nil
+        return QueuedScanSnapshot(
+            id: draft.identity.scanID.uuidString.lowercased(),
+            imagePath: nil,
+            capturedMediaJSON: nil,
+            queueState: .pending,
+            timestamp: draft.date ?? .distantPast,
+            queueNextRetryAt: nil,
+            queueLastErrorMessage: nil,
+            queueNeedsAttention: !isRequested,
+            approximateQueuedBytes: 0,
+            captureDraft: draft,
+            previewSource: nil,
+            supportsQueueActions: false
+        )
     }
 
     private static func snapshot(

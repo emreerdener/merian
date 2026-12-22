@@ -76,6 +76,7 @@ final class ScansShellViewModel {
     @ObservationIgnored private let dataStore: ScansShellDataStore
     @ObservationIgnored private let thumbnailPipeline: ScansThumbnailPipeline
     @ObservationIgnored private var didApplyInitialRecoveryFilter = false
+    @ObservationIgnored var captureDrafts: CaptureLibraryDraftActions?
     @ObservationIgnored private var lastQueuedPipelineKickAt = Date.distantPast
     @ObservationIgnored private var lastExploreMediaIncidentRefreshAt =
         Date.distantPast
@@ -263,7 +264,10 @@ final class ScansShellViewModel {
     }
 
     func refreshQueuedScans(in modelContainer: ModelContainer) {
-        let result = dataStore.queuedSnapshots(in: modelContainer)
+        let result = dataStore.queuedSnapshots(
+            in: modelContainer,
+            captures: captureDrafts?.read(modelContainer) ?? .init()
+        )
         guard queuedScans != result.snapshots else { return }
 
         MerianLog.data.debug(

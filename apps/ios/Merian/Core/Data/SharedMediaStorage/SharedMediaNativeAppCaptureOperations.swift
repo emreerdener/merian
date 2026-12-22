@@ -542,6 +542,12 @@ final class SharedMediaNativeAppCaptureOperations {
                 authority: authority, files: capture)
         }
     }
+    func readAppCapturePreviews(_ inputs: [SharedMediaCaptureDraftSourceInput], maxDimension: CGFloat) async throws -> [UUID: ImageDownsampler.SendableImage] {
+        try await withFiles { scope, capture, authority in
+            try await SharedMediaCaptureDraftSourceRecovery.previews(inputs, maxDimension: maxDimension,
+                container: scope.container, authority: authority, files: capture)
+        }
+    }
     func captureDraftSourcePage(after cursor: String?) async throws -> SharedMediaCaptureDraftSourceRecovery.Page {
         try await withFiles { scope, capture, authority in
             try await SharedMediaCaptureDraftSourceRecovery.page(after: cursor, container: scope.container,

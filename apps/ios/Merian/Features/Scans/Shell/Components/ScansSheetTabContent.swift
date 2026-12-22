@@ -5,6 +5,8 @@ struct ScansLibraryTabContent: View {
     @Bindable var searchManager: ScansManager
     let filterCategories: [String]
     let queuedScans: [QueuedScanSnapshot]
+    let captureDrafts: CaptureLibraryDraftActions?
+    let onCaptureDraftsChanged: () -> Void
     let unavailableMediaScanCount: Int
     let isUnavailableMediaOverviewVisible: Bool
     let isExploreMediaIncidentRefreshRunning: Bool
@@ -25,6 +27,8 @@ struct ScansLibraryTabContent: View {
             filterCategories: filterCategories,
             isSearchFocused: isSearchFocused,
             queuedScans: queuedScans,
+            captureDrafts: captureDrafts,
+            onCaptureDraftsChanged: onCaptureDraftsChanged,
             unavailableMediaScanCount: unavailableMediaScanCount,
             isUnavailableMediaOverviewVisible:
                 isUnavailableMediaOverviewVisible,

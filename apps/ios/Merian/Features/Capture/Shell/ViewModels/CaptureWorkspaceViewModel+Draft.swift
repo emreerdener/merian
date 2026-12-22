@@ -19,7 +19,6 @@ extension CaptureWorkspaceViewModel {
     /// fresh capture remains unowned; a same-account token refresh preserves it.
     func handleDraftAccountChange() {
         retireForeignParkedDrafts(currentAccount: dependencies.submission.admission.accountID())
-        if activeSheet == .savedObservations { dismissActivePresentation() }
         if initialDraftSession != nil || initialDraftPresentation != nil || initialDraftProducerResources != nil || hasInitialDraftLiability {
             if !isDraftAccountCurrent || initialDraftAuthGeneration != diContainer.supabaseManager.authSessionGeneration
                 || dependencies.submission.admission.isLibraryAccessBlocked() {

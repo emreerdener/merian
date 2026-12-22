@@ -7,7 +7,7 @@ struct CaptureInitialDraftAccess {
     typealias Receipt = SharedMediaCaptureDraftJournalReceipt.Snapshot
     typealias Identity = CaptureInitialDraftSession.Identity
 
-    struct Entry: Identifiable, Sendable {
+    struct Entry: Identifiable, Equatable, Sendable {
         let identity: Identity
         let receipt: Receipt?
         let date: Date?

@@ -15,6 +15,8 @@ struct LibraryView: View {
     let filterCategories: [String]
     let isSearchFocused: Bool
     var queuedScans: [QueuedScanSnapshot] = []
+    var captureDrafts: CaptureLibraryDraftActions?
+    var onCaptureDraftsChanged: (() -> Void)?
     var unavailableMediaScanCount = 0
     var isUnavailableMediaOverviewVisible = true
     var isExploreMediaIncidentRefreshRunning = false
@@ -76,11 +78,20 @@ struct LibraryView: View {
                                     },
                                     onQueuedScanDelete: { snapshot in
                                         guard !searchManager.isDownloading else { return }
+                                        if let draft = snapshot.captureDraft {
+                                            discardCaptureDraft(draft)
+                                            return
+                                        }
                                         Task {
                                             await offlineQueueManager.deleteQueuedScan(scanId: snapshot.id, userInitiated: true)
                                             await MainActor.run {
                                                 toastMessage = .success("Scan cancelled & deleted")
                                             }
+                                        }
+                                    },
+                                    queuedPreview: { snapshot in
+                                        snapshot.previewSource.flatMap {
+                                            captureDrafts?.preview($0.id)
                                         }
                                     },
                                     customMenuItems: { scan in
@@ -273,7 +284,25 @@ struct LibraryView: View {
         searchManager.searchQuery.isEmpty ? "Search library" : "Search results"
     }
 
+    private func discardCaptureDraft(_ draft: CaptureInitialDraftAccess.Entry) {
+        guard let captureDrafts else { return }
+        Task {
+            let discarded = await captureDrafts.discard(draft)
+            onCaptureDraftsChanged?()
+            toastMessage = discarded
+                ? .success("Capture deleted")
+                : .error("Couldn’t delete this capture. It’s still saved; try again.")
+        }
+    }
+
     private func openQueuedScan(_ snapshot: QueuedScanSnapshot) {
+        if let draft = snapshot.captureDraft {
+            if captureDrafts?.open(draft) != true {
+                toastMessage = .information("Finish or discard your current capture first.")
+            }
+            return
+        }
+
         if let completedRecord = localScanRecord(id: snapshot.id) {
             MerianLog.data.debug(
                 "LibraryView.openQueuedScan: opening completed record scanId=\(snapshot.id, privacy: .private)"

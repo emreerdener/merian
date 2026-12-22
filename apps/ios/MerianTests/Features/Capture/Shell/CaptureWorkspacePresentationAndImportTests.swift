@@ -59,9 +59,9 @@ extension CaptureWorkspaceViewModelRefinementTests {
         let model = CaptureWorkspaceViewModel(diContainer: .preview, dependencies: dependencies, prewarmHeadersOnInit: false)
         model.initialDraftSession = .init(identity: .init(ownerID: account, scanID: UUID(), generation: UUID()),
             requireCurrent: {}, resolveOwner: { throw SharedMediaStorageFailure.unavailable })
-        XCTAssertTrue(model.canOpenSavedObservations)
+        XCTAssertTrue(model.canOpenSavedDraft)
         model.descriptionDraft = .init(freeText: "Unstaged observation note")
-        XCTAssertFalse(model.canOpenSavedObservations)
+        XCTAssertFalse(model.canOpenSavedDraft)
     }
 
     func testStillCaptureKeepsProgressVisibleWhenPendingOriginalFillsLastSlot() {

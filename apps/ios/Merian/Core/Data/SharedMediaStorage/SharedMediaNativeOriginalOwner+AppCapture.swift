@@ -377,6 +377,18 @@ extension SharedMediaNativeOriginalOwner {
     func readAppCaptureSource(_ expected: SharedMediaCaptureDraftSourceInput) async throws -> Data {
         try await captureRootWorkflow(waitForDraftSlot: true) { try await $0.readAppCaptureSource(expected) }
     }
+    /// Decorative reads yield to capture and skip while a request is active.
+    /// Requalifying restores the phase that dispatch and settlement require,
+    /// so a request that began while this waited must not make the body throw.
+    func readAppCapturePreviews(_ inputs: [SharedMediaCaptureDraftSourceInput], maxDimension: CGFloat) async throws -> [UUID: ImageDownsampler.SendableImage] {
+        guard !captureNetwork.isActive else { throw SharedMediaStorageFailure.busy }
+        let images: [UUID: ImageDownsampler.SendableImage]? = try await captureRootWorkflow(requalify: true, background: true) { [self] operations in
+            guard !captureNetwork.isActive else { return nil }
+            return try await operations.readAppCapturePreviews(inputs, maxDimension: maxDimension)
+        }
+        guard let images else { throw SharedMediaStorageFailure.busy }
+        return images
+    }
     func captureDraftSourcePage(after cursor: String? = nil) async throws -> SharedMediaCaptureDraftSourceRecovery.Page {
         try await captureRootWorkflow { try await $0.captureDraftSourcePage(after: cursor) }
     }

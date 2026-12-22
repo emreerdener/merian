@@ -329,7 +329,6 @@ struct CaptureWorkspaceView: View {
                             )
                             .disabled(viewModel.areCaptureActionsBlocked)
                             .frame(maxWidth: .infinity)
-                            .overlay(alignment: .trailing) { CaptureSavedObservationsButton(viewModel: viewModel) }
                             .overlay(alignment: .leading) {
                                 if viewModel.shouldPresentActiveScanToolbar {
                                     CaptureStagingCancelButton { viewModel.requestDraftDiscard() }

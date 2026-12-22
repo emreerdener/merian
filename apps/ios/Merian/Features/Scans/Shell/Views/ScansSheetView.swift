@@ -3,12 +3,15 @@ import SwiftUI
 
 struct ScansSheetView: View {
     let recoveryContext: ExploreMediaRecoveryRouteContext?
+    let captureDrafts: CaptureLibraryDraftActions?
 
     init(
         recoveryContext: ExploreMediaRecoveryRouteContext? = nil,
-        initiallyShowsNonBiologicalScans: Bool = false
+        initiallyShowsNonBiologicalScans: Bool = false,
+        captureDrafts: CaptureLibraryDraftActions? = nil
     ) {
         self.recoveryContext = recoveryContext
+        self.captureDrafts = captureDrafts
         let initialNavigation = ScansSheetInitialNavigation(
             initiallyShowsNonBiologicalScans:
                 initiallyShowsNonBiologicalScans
@@ -85,11 +88,20 @@ struct ScansSheetView: View {
                     .synchronizeUnavailableMediaOverviewPreference()
             }
             .onChange(of: shellViewModel.currentExploreMediaOwnerID) { _, _ in
+                refreshQueuedScans()
                 shellViewModel
                     .synchronizeUnavailableMediaOverviewPreference()
             }
             .onChange(of: offlineQueueManager.unsyncedItemsCount) { _, _ in
                 handleOfflineQueueCountChange()
+            }
+            .onChange(of: offlineQueueManager.requestedIdentificationRevision) { _, _ in
+                refreshQueuedScans()
+            }
+            .task(id: capturePreviewSourceIDs) { @MainActor in
+                await captureDrafts?.loadPreviews(
+                    shellViewModel.queuedScans.compactMap(\.previewSource)
+                )
             }
             .onChange(of: scenePhase) { _, newPhase in
                 handleScenePhaseChange(newPhase)
@@ -217,6 +229,8 @@ struct ScansSheetView: View {
             searchManager: searchManager,
             filterCategories: filterCategories,
             queuedScans: shellViewModel.queuedScans,
+            captureDrafts: captureDrafts,
+            onCaptureDraftsChanged: refreshQueuedScans,
             unavailableMediaScanCount: shellViewModel
                 .exploreMediaIncidentSummary
                 .unavailablePublishedScanCount,
@@ -320,7 +334,16 @@ struct ScansSheetView: View {
         )
     }
 
+    private var capturePreviewSourceIDs: [UUID] {
+        shellViewModel.queuedScans.compactMap(\.previewSource?.id)
+    }
+
+    private func refreshQueuedScans() {
+        shellViewModel.refreshQueuedScans(in: modelContext.container)
+    }
+
     private func handleAppear() {
+        shellViewModel.captureDrafts = captureDrafts
         searchManager.bindSettings(appSettings)
         shellViewModel.applyInitialRecoveryFilterIfNeeded(
             recoveryContext: recoveryContext,

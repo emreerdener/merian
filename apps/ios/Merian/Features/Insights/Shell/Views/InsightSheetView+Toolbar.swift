@@ -175,7 +175,7 @@ extension InsightSheetView {
                     dependencies.audioBoostDisabledFeedback()
                 }
             },
-            showsQueuedDeleteAction: toolbarQueuedScanId != nil,
+            showsQueuedDeleteAction: toolbarQueuedScanId != nil && viewModel.queuedContext?.supportsQueueActions != false,
             isAnalyzing: viewModel.isProcessing,
             isProActive: dependencies.isProActive()
         )

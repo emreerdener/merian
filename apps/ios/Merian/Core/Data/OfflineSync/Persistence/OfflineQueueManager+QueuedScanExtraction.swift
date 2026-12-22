@@ -32,8 +32,16 @@ extension OfflineQueuedScan {
                 mediaItems: capturedMediaItems,
                 inferenceImagePaths: inferenceImagePaths
             ),
-            visualMediaItemsJSON: visualMediaItemsJSON
+            visualMediaItemsJSON: visualMediaItemsJSON,
+            supportsQueueActions: !isNativeCapture
         )
+    }
+
+    /// An accepted Capture whose media and execution belong to the native
+    /// capture worker. Legacy queue retry and deletion refuse these rows.
+    @MainActor
+    var isNativeCapture: Bool {
+        work == .ordinary && mediaAuthorityRaw == SharedMediaCaptureAcceptance.mediaAuthority && sharedMediaConsumerID == nil
     }
 }
 

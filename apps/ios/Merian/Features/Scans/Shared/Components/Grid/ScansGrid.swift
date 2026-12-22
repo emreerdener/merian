@@ -12,6 +12,7 @@ struct ScansGrid<MenuContent: View>: View {
     var onQueuedScanTapped: ((QueuedScanSnapshot) -> Void)?
     var onQueuedScanRetry: ((QueuedScanSnapshot) -> Void)?
     var onQueuedScanDelete: ((QueuedScanSnapshot) -> Void)?
+    var queuedPreview: ((QueuedScanSnapshot) -> UIImage?)?
 
     @ViewBuilder var customMenuItems: (LocalScanRecord) -> MenuContent
 
@@ -32,6 +33,7 @@ struct ScansGrid<MenuContent: View>: View {
         onQueuedScanTapped: ((QueuedScanSnapshot) -> Void)? = nil,
         onQueuedScanRetry: ((QueuedScanSnapshot) -> Void)? = nil,
         onQueuedScanDelete: ((QueuedScanSnapshot) -> Void)? = nil,
+        queuedPreview: ((QueuedScanSnapshot) -> UIImage?)? = nil,
         @ViewBuilder customMenuItems: @escaping (
             LocalScanRecord
         ) -> MenuContent,
@@ -47,6 +49,7 @@ struct ScansGrid<MenuContent: View>: View {
         self.onQueuedScanTapped = onQueuedScanTapped
         self.onQueuedScanRetry = onQueuedScanRetry
         self.onQueuedScanDelete = onQueuedScanDelete
+        self.queuedPreview = queuedPreview
         self.customMenuItems = customMenuItems
         self.isSelectionMode = isSelectionMode
         self.interactions = interactions ?? ScansGridInteractions()
@@ -106,6 +109,17 @@ struct ScansGrid<MenuContent: View>: View {
                 maxDimension: thumbnailSize
             )
             .overlay {
+                if let preview = queuedPreview?(queued) {
+                    Color.clear
+                        .overlay {
+                            Image(uiImage: preview)
+                                .resizable()
+                                .scaledToFill()
+                        }
+                        .clipped()
+                }
+            }
+            .overlay {
                 queuedScanStatusOverlay(queued)
             }
         }
@@ -120,10 +134,17 @@ struct ScansGrid<MenuContent: View>: View {
                     Label("Retry now", systemImage: "arrow.clockwise")
                 }
             }
-            Button(role: .destructive) {
-                onQueuedScanDelete?(queued)
-            } label: {
-                Label("Cancel upload & delete", systemImage: "trash")
+            if queued.supportsQueueActions || queued.captureDraft != nil {
+                Button(role: .destructive) {
+                    onQueuedScanDelete?(queued)
+                } label: {
+                    Label(
+                        queued.captureDraft == nil
+                            ? "Cancel upload & delete"
+                            : "Delete capture",
+                        systemImage: "trash"
+                    )
+                }
             }
         }
     }
