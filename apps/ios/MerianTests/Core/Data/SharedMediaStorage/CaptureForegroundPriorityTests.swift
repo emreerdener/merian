@@ -345,6 +345,76 @@ struct CaptureForegroundPriorityTests {
         #expect(await owner.invalidateAndAwaitForAccountTransition())
     }
 
+    /// The next queued upload borrows the root before the person's qualified
+    /// request resumes. That request must join the queue instead of failing.
+    @Test func qualifiedForegroundRequestSurvivesTheNextBackgroundBorrow() async throws {
+        let store = try await Store(), owner = try await store.open()
+        _ = try await SharedMediaCaptureResultWriterTests().prepare(store, owner: owner)
+        let held = AsyncStream<Void>.makeStream(), releaseHold = AsyncStream<Void>.makeStream()
+        let holder = Task {
+            defer { held.continuation.finish() }
+            try await owner.captureRootWorkflow(waitForDraftSlot: true) { _ in
+                held.continuation.yield(())
+                _ = await releaseHold.stream.first(where: { _ in true })
+            }
+        }
+        guard await held.stream.first(where: { _ in true }) != nil else { try await holder.value; Issue.record("Missing local borrow"); return }
+        let borrowed = AsyncStream<Void>.makeStream(), releaseBorrow = AsyncStream<Void>.makeStream()
+        let background = Task {
+            defer { borrowed.continuation.finish() }
+            try await owner.captureRootWorkflow(requalify: true, background: true) { _ in
+                borrowed.continuation.yield(())
+                _ = await releaseBorrow.stream.first(where: { _ in true })
+            }
+        }
+        let queued = AsyncStream<Void>.makeStream()
+        let foreground = Task {
+            queued.continuation.yield(()); queued.continuation.finish()
+            try await owner.qualifyCaptureRootForAdmission(waitForDraftSlot: true)
+        }
+        _ = await queued.stream.first(where: { _ in true })
+        releaseHold.continuation.yield(()); releaseHold.continuation.finish()
+        try await holder.value
+        try await foreground.value
+        #expect(await borrowed.stream.first(where: { _ in true }) != nil)
+        #expect(owner.requiresCaptureRecovery && !owner.isReadyForCaptureDraft)
+        #expect(owner.permitsCaptureDraftAccess(forSavedObservation: false))
+        let fresh = newSession(owner, account: store.base.ownerID)
+        let retaining = Task {
+            _ = try await fresh.retain(itemID: UUID(), bytes: PhotoPreparationTestHarness.image(), role: .sourceImage,
+                contentType: "image/png", context: .init(origin: .imported, cameraVerticalCenter: nil))
+        }
+        releaseBorrow.continuation.yield(()); releaseBorrow.continuation.finish()
+        try await background.value
+        try await retaining.value
+        #expect(fresh.journal?.value.sources.allSatisfy { $0.state == .ready } == true)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+        #expect(!owner.permitsCaptureDraftAccess(forSavedObservation: false))
+    }
+
+    @Test func admissionWaitsForAnUnsavedEditorChange() async throws {
+        let store = try await Store(), owner = try await store.open()
+        _ = try await SharedMediaCaptureResultWriterTests().prepare(store, owner: owner)
+        try await owner.captureRootWorkflow { _ in }
+        try #require(owner.requiresCaptureRecovery)
+        var checks = 0
+        try await owner.qualifyCaptureRootForAdmission(waitForDraftSlot: true) { checks += 1; return checks < 3 }
+        #expect(checks >= 3 && owner.isReadyForCaptureDraft)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
+    @Test func onlyBriefContentionIsRetried() {
+        for error: any Error in [SharedMediaStorageFailure.busy, SharedMediaStorageFailure.stale, PhotoPreparationFailure.busy] {
+            #expect(SharedMediaStorageFailure.isContention(error) && CaptureRequestedIdentification.mayRetryOnce(after: error))
+        }
+        #expect(!SharedMediaStorageFailure.isContention(SharedMediaStorageFailure.closed))
+        #expect(CaptureRequestedIdentification.mayRetryOnce(after: SharedMediaStorageFailure.closed))
+        for error: any Error in [SharedMediaStorageFailure.capacity, SharedMediaStorageFailure.conflict, SharedMediaStorageFailure.invalid,
+                                 SharedMediaStorageFailure.unavailable, PhotoPreparationFailure.storageLimit, CancellationError()] {
+            #expect(!CaptureRequestedIdentification.mayRetryOnce(after: error))
+        }
+    }
+
     private func replaceQueueAttempt(_ container: ModelContainer) throws {
         let write = ModelContext(container); write.autosaveEnabled = false
         let job = try #require(try write.fetch(FetchDescriptor<OfflineJobRecord>()).first)

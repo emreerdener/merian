@@ -488,7 +488,7 @@ final class NativeMediaLifetimeCoordinator {
             if owner.requiresCaptureRecovery {
                 let task = Task { @MainActor [self] in
                     defer { nativeMediaOpening = nil }
-                    try await owner.qualifyCaptureRootForAdmission(waitForDraftSlot: true)
+                    try await owner.qualifyCaptureRootForAdmission(waitForDraftSlot: true, hasUnsavedEdits: { self.nativeMediaStartup?.container.mainContext.hasChanges == true })
                     guard nativeMediaLifetime === lifetime, nativeMediaOwner === owner else { throw SharedMediaStorageFailure.closed }
                     return owner
                 }
@@ -513,7 +513,7 @@ final class NativeMediaLifetimeCoordinator {
                     let opened = try await owner.openApp(container: startup.container, discovery: discovery)
                     // Feature admission is explicit. Passive startup discovery
                     // never repairs the journal or publishes a pending owner.
-                    if case .captureRootRecovery = opened { try await owner.qualifyCaptureRootForAdmission() }
+                    if case .captureRootRecovery = opened { try await owner.qualifyCaptureRootForAdmission(hasUnsavedEdits: { startup.container.mainContext.hasChanges }) }
                     guard nativeMediaLifetime === lifetime, nativeMediaOwner === owner,
                           nativeMediaStartup?.container === startup.container,
                           owner.permitsCaptureDraftAccess(forSavedObservation: true) else {

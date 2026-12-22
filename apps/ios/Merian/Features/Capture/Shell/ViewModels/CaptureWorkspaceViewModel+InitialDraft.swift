@@ -151,86 +151,102 @@ extension CaptureWorkspaceViewModel {
         isCheckingScanAdmission = true
         defer { isCheckingScanAdmission = false }
         do {
-            try await diContainer.nativeMediaLifecycle.runCaptureDraftWork(ownerID: session.identity.ownerID) { [self] in
+            do {
+                try await requestInitialIdentify(session, generation: generation, preferredGoal: preferredGoal)
+            } catch where CaptureRequestedIdentification.mayRetryOnce(after: error) && !UsageManager.shared.showPaywall {
+                // The same step the person's own Try again takes: it rereads the
+                // durable request first, so an accepted one is never sent twice.
+                try await Task.sleep(for: .milliseconds(500))
                 try requireInitialDraft(session, generation: generation)
-                if session.frozenPlan == nil {
-                    try await SharedMediaOpeningDiagnostics.captureOperation(.sourceRecovery) {
-                        try await recoverInitialDraftSources(session, generation: generation)
-                    }
-                }
-                try requireInitialDraft(session, generation: generation)
-                guard let journal = session.journal, let facts = journal.value.primarySourceFacts else {
-                    throw SharedMediaStorageFailure.conflict
-                }
-                let goal = CaptureSubmissionPolicy.preferredGoal(preferredGoal,
-                    hasCameraStill: journal.value.sources.contains { $0.input.role == .sourceImage && $0.input.context.origin == .camera },
-                    hasGalleryStill: journal.value.sources.contains { $0.input.role == .sourceImage && $0.input.context.origin == .imported },
-                    hasAudio: journal.value.sources.contains { $0.input.role == .sourceAudio || $0.input.role == .sourceCompanionAudio },
-                    hasVideo: journal.value.sources.contains { $0.input.role == .sourceVideo })
-                let queue = diContainer.offlineQueueManager
-                let admission = CaptureInitialSubmissionAccess.live(queue: queue)
-                let access = CaptureInitialDraftAccess(ownerID: session.identity.ownerID, diContainer: diContainer)
-                var ownsAdmission = false
-                defer { if ownsAdmission { admission.end(session.identity.scanID) } }
-                var requested = session.requestedReceipt
-                if let attempted = requested, journal.value.identifyIntent == nil {
-                    guard let current = try await access.currentReceipt(session.identity) else { throw SharedMediaStorageFailure.stale }
-                    if try access.isAccepted(current, for: attempted) { return }
-                    if current == journal {
-                        session.settleUncommittedIdentify(at: current)
-                        requested = nil
-                    }
-                }
-                if journal.value.phase == .editing && requested == nil && session.frozenPlan == nil {
-                    let owner = try await diContainer.nativeMediaLifecycle.nativeMediaOwnerForCaptureDraft()
-                    try await admission.prepare(owner)
-                    try requireInitialDraft(session, generation: generation)
-                    let items = reviewedItems(journal.value)
-                    let funding = try queue.beginRequestedIdentification(journal.value, items: items)
-                    ownsAdmission = true
-                    do {
-                        try await session.updateReview(items: items, identifyIntent: .init(funding: funding, preferredGoal: goal))
-                    } catch {
-                        // updateReview retains the attempted receipt across an uncertain write.
-                        // A failure before that write has no durable funding owner.
-                        if session.requestedReceipt == nil { CaptureFundingAdmission.releaseUnsubmittedRequest(funding) }
-                        diContainer.nativeMediaLifecycle.requestPendingIdentify()
-                        throw error
-                    }
-                } else if let requested {
-                    let id = session.identity.scanID.uuidString.lowercased()
-                    guard queue.inFlightInitialCaptureIDs.insert(id).inserted else { throw SharedMediaStorageFailure.closed }
-                    ownsAdmission = true
-                    guard let current = try await access.currentReceipt(session.identity) else { throw SharedMediaStorageFailure.stale }
-                    if try access.isAccepted(current, for: requested) { return }
-                    // The previous attempt may have crossed a save boundary before its reply was lost.
-                    guard current.value.identifyIntent == requested.value.identifyIntent, current.value.sources == requested.value.sources,
-                          current.value.items == requested.value.items else { throw SharedMediaStorageFailure.stale }
-                    defer { admission.acceptanceAttemptFinished() }
-                    try await CaptureRequestedIdentification.resume(current, requireCurrent: { [self] in
-                        try requireInitialDraft(session, generation: generation)
-                    }, resolveOwner: { [self] saved in
-                        try await diContainer.nativeMediaLifecycle.nativeMediaOwnerForCaptureDraft(forSavedObservation: saved)
-                    })
-                    return
-                }
-                try await retireInitialInboxCopies(session, generation: generation)
-                if let requested = session.journal, requested.value.identifyIntent != nil {
-                    defer { admission.acceptanceAttemptFinished() }
-                    _ = try await CaptureRequestedIdentification.finish(session, expected: requested)
-                } else {
-                    _ = try await session.submit(using: admission) { plan, funding in
-                        try .init(plan: plan, funding: funding, timestamp: facts.captureDate ?? facts.addedAt,
-                            telemetry: facts.telemetry, blurScore: nil, preferredGoal: goal)
-                    }
-                }
+                try await requestInitialIdentify(session, generation: generation, preferredGoal: preferredGoal)
             }
             try await finishAcceptedEditor(session, generation: generation)
         } catch {
+            // A saved request also continues without another tap.
+            if session.requestedReceipt != nil { diContainer.nativeMediaLifecycle.requestPendingIdentify() }
             guard initialDraftSession === session, isDraftAccountCurrent else { return }
             offlineToastMessage = .error("Your observation is retained. Identification couldn’t finish; try again.")
         }
     }
+
+    private func requestInitialIdentify(_ session: CaptureInitialDraftSession, generation: UUID,
+                                        preferredGoal: FieldTripPreferredGoal?) async throws {
+        try await diContainer.nativeMediaLifecycle.runCaptureDraftWork(ownerID: session.identity.ownerID) { [self] in
+            try requireInitialDraft(session, generation: generation)
+            if session.frozenPlan == nil {
+                try await SharedMediaOpeningDiagnostics.captureOperation(.sourceRecovery) {
+                    try await recoverInitialDraftSources(session, generation: generation)
+                }
+            }
+            try requireInitialDraft(session, generation: generation)
+            guard let journal = session.journal, let facts = journal.value.primarySourceFacts else {
+                throw SharedMediaStorageFailure.conflict
+            }
+            let goal = CaptureSubmissionPolicy.preferredGoal(preferredGoal,
+                hasCameraStill: journal.value.sources.contains { $0.input.role == .sourceImage && $0.input.context.origin == .camera },
+                hasGalleryStill: journal.value.sources.contains { $0.input.role == .sourceImage && $0.input.context.origin == .imported },
+                hasAudio: journal.value.sources.contains { $0.input.role == .sourceAudio || $0.input.role == .sourceCompanionAudio },
+                hasVideo: journal.value.sources.contains { $0.input.role == .sourceVideo })
+            let queue = diContainer.offlineQueueManager
+            let admission = CaptureInitialSubmissionAccess.live(queue: queue)
+            let access = CaptureInitialDraftAccess(ownerID: session.identity.ownerID, diContainer: diContainer)
+            var ownsAdmission = false
+            defer { if ownsAdmission { admission.end(session.identity.scanID) } }
+            var requested = session.requestedReceipt
+            if let attempted = requested, journal.value.identifyIntent == nil {
+                guard let current = try await access.currentReceipt(session.identity) else { throw SharedMediaStorageFailure.stale }
+                if try access.isAccepted(current, for: attempted) { return }
+                if current == journal {
+                    session.settleUncommittedIdentify(at: current)
+                    requested = nil
+                }
+            }
+            if journal.value.phase == .editing && requested == nil && session.frozenPlan == nil {
+                let owner = try await diContainer.nativeMediaLifecycle.nativeMediaOwnerForCaptureDraft()
+                try await admission.prepare(owner)
+                try requireInitialDraft(session, generation: generation)
+                let items = reviewedItems(journal.value)
+                let funding = try queue.beginRequestedIdentification(journal.value, items: items)
+                ownsAdmission = true
+                do {
+                    try await session.updateReview(items: items, identifyIntent: .init(funding: funding, preferredGoal: goal))
+                } catch {
+                    // updateReview retains the attempted receipt across an uncertain write.
+                    // A failure before that write has no durable funding owner.
+                    if session.requestedReceipt == nil { CaptureFundingAdmission.releaseUnsubmittedRequest(funding) }
+                    diContainer.nativeMediaLifecycle.requestPendingIdentify()
+                    throw error
+                }
+            } else if let requested {
+                let id = session.identity.scanID.uuidString.lowercased()
+                guard queue.inFlightInitialCaptureIDs.insert(id).inserted else { throw SharedMediaStorageFailure.closed }
+                ownsAdmission = true
+                guard let current = try await access.currentReceipt(session.identity) else { throw SharedMediaStorageFailure.stale }
+                if try access.isAccepted(current, for: requested) { return }
+                // The previous attempt may have crossed a save boundary before its reply was lost.
+                guard current.value.identifyIntent == requested.value.identifyIntent, current.value.sources == requested.value.sources,
+                      current.value.items == requested.value.items else { throw SharedMediaStorageFailure.stale }
+                defer { admission.acceptanceAttemptFinished() }
+                try await CaptureRequestedIdentification.resume(current, requireCurrent: { [self] in
+                    try requireInitialDraft(session, generation: generation)
+                }, resolveOwner: { [self] saved in
+                    try await diContainer.nativeMediaLifecycle.nativeMediaOwnerForCaptureDraft(forSavedObservation: saved)
+                })
+                return
+            }
+            try await retireInitialInboxCopies(session, generation: generation)
+            if let requested = session.journal, requested.value.identifyIntent != nil {
+                defer { admission.acceptanceAttemptFinished() }
+                _ = try await CaptureRequestedIdentification.finish(session, expected: requested)
+            } else {
+                _ = try await session.submit(using: admission) { plan, funding in
+                    try .init(plan: plan, funding: funding, timestamp: facts.captureDate ?? facts.addedAt,
+                        telemetry: facts.telemetry, blurScore: nil, preferredGoal: goal)
+                }
+            }
+        }
+    }
+
     func reconcileRequestedIdentification() async {
         guard let session = initialDraftSession, let expected = session.requestedReceipt,
               !isCheckingScanAdmission, !isInitialDraftWorkActive else { return }

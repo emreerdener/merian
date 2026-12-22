@@ -8,7 +8,7 @@ final class SharedMediaNativeOriginalOwner {
     private var appProfile: SharedMediaNativeAppProfile?, appParent: URL?
     private let account: PhotoOriginalPreparationOwner.AccountAccess, drain: SharedMediaNativeOriginalDrain
     private var registration: SharedMediaNativeOriginalDrain.Registration?
-    private var phase = SharedMediaNativeOriginalPhase.unopened
+    private var phase = SharedMediaNativeOriginalPhase.unopened { didSet { draftProof.observe(phase) } }
     private let writerEpoch = UUID()
     private(set) lazy var recoveryPresentationLive = SharedMediaNativeRecoveryPresentationRegistry(writerEpoch: writerEpoch)
     private var pendingSettlement: SharedMediaNativeOriginalPendingSettlement?
@@ -28,7 +28,7 @@ final class SharedMediaNativeOriginalOwner {
     private var storage: SharedMediaNativeStorageRepository?
     private var cancelActive: (() -> Void)?, awaitActive: (() async -> Void)?
     private let draftAdmission = SharedMediaCaptureDraftAdmission()
-    let captureNetwork = SharedMediaCaptureNetworkWork()
+    let captureNetwork = SharedMediaCaptureNetworkWork(), draftProof = SharedMediaCaptureDraftProof()
     private func capturePhaseIs(_ eligible: SharedMediaNativeOriginalPhase...) -> Bool {
         guard openKind == .appDispatch, let registration else { return false }
         return eligible.contains(phase) && drain.isCurrent(registration)

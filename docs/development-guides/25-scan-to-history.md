@@ -1029,6 +1029,22 @@ cleanup remain with their original owners; neither timeout nor an empty lookup
 is cleanup permission. Terminal adoption must preserve these rules before it is
 enabled.
 
+### Overlapping Capture work
+
+Capture requests share one exclusive storage slot. A queued background upload
+can take that slot after a foreground request qualifies the root but before that
+request resumes. The foreground request then joins the queue; it does not fail.
+An owner that is suspended, failed, or holding an interrupted preparation still
+refuses a fresh draft, and each operation repeats its own audit before it
+writes.
+
+Qualification repeats at most twice after contention (`busy` or `stale`) or
+while the main context has unsaved edits. Identify repeats once for contention
+or a closed slot, and never while the paywall is showing. The repeat rereads the
+durable request first, so an accepted request is not submitted again. If both
+attempts fail after the request was saved, background recovery continues it.
+Storage limits, damaged media, and cancellation are never repeated.
+
 ## Validate and diagnose
 
 Use the [testing strategy](08-testing-strategy.md) for local checkpoints,

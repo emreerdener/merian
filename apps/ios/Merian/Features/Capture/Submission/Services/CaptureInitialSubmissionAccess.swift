@@ -37,6 +37,12 @@ enum CaptureRequestedIdentification {
     struct MissingDerivative: Error {}
     typealias Receipt = SharedMediaCaptureDraftJournalReceipt.Snapshot
 
+    /// `.closed` also covers a root another capture is using. Storage limits,
+    /// damaged media, network refusal and cancellation go straight to the person.
+    static func mayRetryOnce(after error: any Error) -> Bool {
+        !Task.isCancelled && (SharedMediaStorageFailure.isContention(error) || (error as? SharedMediaStorageFailure) == .closed)
+    }
+
     static func resume(_ saved: Receipt, requireCurrent: @escaping () throws -> Void,
                        resolveOwner: @escaping (Bool) async throws -> SharedMediaNativeOriginalOwner) async throws {
         let session = try await CaptureInitialDraftSession.reopen(saved, requireCurrent: requireCurrent,

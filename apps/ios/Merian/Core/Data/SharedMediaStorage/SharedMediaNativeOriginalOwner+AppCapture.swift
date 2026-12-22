@@ -6,10 +6,23 @@ import Foundation
 extension SharedMediaNativeOriginalOwner {
     /// Ordinary dispatch stays closed while a single interrupted preparation is
     /// held. The typed recovery audit validates the journal and file namespace.
-    func qualifyCaptureRootForAdmission(waitForDraftSlot: Bool = false) async throws {
+    ///
+    /// The audit can repeat safely after brief contention. It refuses to run
+    /// beside unsaved main-context edits, so give those a bounded moment to save.
+    func qualifyCaptureRootForAdmission(waitForDraftSlot: Bool = false,
+                                        hasUnsavedEdits: @MainActor () -> Bool = { false }) async throws {
         do {
-            try await resumeAppCaptureRoot(waitForDraftSlot: waitForDraftSlot)
+            for remaining in (0...2).reversed() {
+                for _ in 0..<5 where hasUnsavedEdits() { try await Task.sleep(for: .milliseconds(100)) }
+                do {
+                    return try await resumeAppCaptureRoot(waitForDraftSlot: waitForDraftSlot)
+                } catch where remaining > 0 && (SharedMediaStorageFailure.isContention(error) || hasUnsavedEdits()) {
+                    try await Task.sleep(for: .milliseconds(200))
+                }
+            }
         } catch SharedMediaStorageFailure.closed {
+            // Queued work may have published readiness while this audit waited.
+            draftProof.clear()
             guard requiresCaptureRecovery, try await capturePreparationAbortRecovery(forAdmission: true).count == 1 else {
                 throw SharedMediaStorageFailure.closed
             }
@@ -17,7 +30,7 @@ extension SharedMediaNativeOriginalOwner {
     }
 
     func permitsCaptureDraftAccess(forSavedObservation: Bool) -> Bool {
-        isReadyForCaptureDraft || (forSavedObservation && requiresCaptureRecovery)
+        isReadyForCaptureDraft || (requiresCaptureRecovery && (forSavedObservation || draftProof.isCurrent))
     }
 
     /// A failed handoff preserves the draft, its stable plan and funding. A
@@ -468,5 +481,34 @@ final class SharedMediaCaptureDraftAdmission {
         let continuations = waiting.values
         waiting.removeAll()
         for continuation in continuations { continuation.resume() }
+    }
+}
+
+/// Another capture's queued work can borrow the root between a successful
+/// qualification and its caller resuming. That borrow is not a held partial
+/// preparation, so the caller may still join the queue; every operation repeats
+/// its own audit before it writes. A failed or held qualification clears this.
+@MainActor
+final class SharedMediaCaptureDraftProof {
+    private(set) var isCurrent = false
+
+    func observe(_ phase: SharedMediaNativeOriginalPhase) {
+        switch phase {
+        case .ready, .captureReady, .capturePending: isCurrent = true
+        case .captureRootRecovery: break
+        default: isCurrent = false
+        }
+    }
+
+    func clear() { isCurrent = false }
+}
+
+extension SharedMediaStorageFailure {
+    /// Another operation holds the root, or a concurrent save moved its header.
+    static func isContention(_ error: any Error) -> Bool {
+        switch error {
+        case SharedMediaStorageFailure.busy, SharedMediaStorageFailure.stale, PhotoPreparationFailure.busy: true
+        default: false
+        }
     }
 }
