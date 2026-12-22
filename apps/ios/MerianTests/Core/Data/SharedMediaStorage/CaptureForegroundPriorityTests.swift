@@ -389,7 +389,10 @@ struct CaptureForegroundPriorityTests {
         let fresh = newSession(owner, account: store.base.ownerID)
         let retaining = Task {
             _ = try await fresh.retain(itemID: UUID(), bytes: PhotoPreparationTestHarness.image(), role: .sourceImage,
-                contentType: "image/png", context: .init(origin: .imported, cameraVerticalCenter: nil))
+                contentType: "image/png", context: .init(origin: .imported, cameraVerticalCenter: nil),
+                review: .photo(.init(format: .selectedStillImage, isPro: false, cropDisplaySize: 100,
+                    quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0,
+                    sourceSelection: .init(x: 0.2, y: 0.2, width: 0.6, height: 0.6, source: .userSelection))))
         }
         releaseBorrow.continuation.yield(()); releaseBorrow.continuation.finish()
         try await background.value
