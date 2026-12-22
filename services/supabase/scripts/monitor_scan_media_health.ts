@@ -93,8 +93,26 @@ export interface ScanMediaHealthMonitorSummary {
     fail_on: MonitorFailurePolicy;
     should_fail: boolean;
   };
-  health: ScanMediaHealthResponse;
+  health: PublishedScanMediaHealth;
   incident_actions: ScanMediaHealthIncidentAction[];
+}
+
+/**
+ * The workflow publishes this report to job summaries and artifacts that anyone
+ * who can read the repository can open. It is an explicit allowlist: row samples
+ * carry scan IDs, user-scoped storage keys, URLs, and raw errors, so they never
+ * leave the authenticated endpoint response.
+ */
+export interface PublishedScanMediaHealth {
+  generated_at: string;
+  status: ScanMediaHealthStatus;
+  thresholds: ScanMediaHealthResponse["thresholds"];
+  asset_breakdown: {
+    stale_capture_upload_assets: ScanMediaAssetBreakdown[];
+    failed_assets: ScanMediaAssetBreakdown[];
+  };
+  counts: Record<string, number>;
+  issues: Array<Omit<ScanMediaHealthIssue, "sample">>;
 }
 
 export interface ScanMediaHealthIncidentAction {
@@ -224,8 +242,41 @@ export function buildMonitorSummary(
       fail_on: args.failOn,
       should_fail: shouldFailForPolicy(health.status, args.failOn),
     },
-    health,
+    health: publishableHealth(health),
     incident_actions: health.issues.map(issueActionFor),
+  };
+}
+
+/** Copies only aggregate fields, so new endpoint fields stay private by default. */
+export function publishableHealth(
+  health: ScanMediaHealthResponse,
+): PublishedScanMediaHealth {
+  const breakdown = (rows: ScanMediaAssetBreakdown[] | undefined) =>
+    (rows ?? []).map(({ kind, role, count }) => ({ kind, role, count }));
+  return {
+    generated_at: health.generated_at,
+    status: health.status,
+    thresholds: {
+      stuck_after_minutes: health.thresholds?.stuck_after_minutes,
+      stale_asset_after_minutes: health.thresholds?.stale_asset_after_minutes,
+    },
+    asset_breakdown: {
+      stale_capture_upload_assets: breakdown(
+        health.asset_breakdown?.stale_capture_upload_assets,
+      ),
+      failed_assets: breakdown(health.asset_breakdown?.failed_assets),
+    },
+    counts: Object.fromEntries(
+      Object.entries(health.counts).filter(([, value]) =>
+        typeof value === "number"
+      ),
+    ),
+    issues: health.issues.map(({ code, severity, message, count }) => ({
+      code,
+      severity,
+      message,
+      count,
+    })),
   };
 }
 
@@ -331,9 +382,8 @@ export function renderMonitorMarkdown(
       ),
   ];
 
-  const staleBreakdown = health.asset_breakdown?.stale_capture_upload_assets ??
-    [];
-  const failedBreakdown = health.asset_breakdown?.failed_assets ?? [];
+  const staleBreakdown = health.asset_breakdown.stale_capture_upload_assets;
+  const failedBreakdown = health.asset_breakdown.failed_assets;
   if (staleBreakdown.length > 0 || failedBreakdown.length > 0) {
     lines.push(
       "",
@@ -375,42 +425,11 @@ export function renderMonitorMarkdown(
       ),
     );
 
-    const samplePreviewRows = health.issues
-      .filter((issue) => issue.sample.length > 0)
-      .map((issue) =>
-        `| \`${escapeMarkdownCell(issue.code)}\` | ${
-          escapeMarkdownCell(JSON.stringify(issue.sample[0]))
-        } |`
-      );
-    if (samplePreviewRows.length > 0) {
-      lines.push(
-        "",
-        "## Sample Preview",
-        "",
-        "| Code | First sample row |",
-        "| --- | --- |",
-        ...samplePreviewRows,
-      );
-    }
-
-    for (const issue of health.issues) {
-      if (issue.sample.length === 0) continue;
-      const action = summary.incident_actions.find((entry) =>
-        entry.code === issue.code
-      );
-      lines.push(
-        "",
-        `<details><summary>${escapeMarkdownCell(issue.code)} sample</summary>`,
-        "",
-        action ? `Sample hint: ${action.sample_hint}` : "",
-        action ? "" : "",
-        "```json",
-        JSON.stringify(issue.sample, null, 2),
-        "```",
-        "",
-        "</details>",
-      );
-    }
+    lines.push(
+      "",
+      "Affected rows are withheld because this report is public. Query them with",
+      "authorized database access using the runbook for each code.",
+    );
   } else {
     lines.push("", "## Issues", "", "No scan media health issues reported.");
   }

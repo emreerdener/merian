@@ -7930,12 +7930,12 @@ withheld. It writes JSON and Markdown summary artifacts and appends the Markdown
 report to the job summary after a successful endpoint response. The Markdown
 report includes an **Incident Actions** table that maps each issue code to an
 owner, next step, runbook, and sample-field hint; use that table as the first
-triage view before opening raw database rows. It also includes a visible
-**Sample Preview** table with the first sample row for each issue code. Expand
-the per-issue sample blocks or download the
-`scan-media-health-summary-<run_number>-attempt-<run_attempt>` artifact when you
-need the complete sample set. Attempt-specific names preserve evidence from
-workflow reruns.
+triage view before opening raw database rows. Job summaries and the
+`scan-media-health-summary-<run_number>-attempt-<run_attempt>` artifacts are
+public, so both contain only counts, codes, fixed messages, and guidance. Row
+samples can include scan IDs, user-scoped storage keys, and raw errors; obtain
+them from the authenticated endpoint or database, and never copy them into a
+workflow. Attempt-specific names preserve evidence from workflow reruns.
 
 Scheduled runs use:
 

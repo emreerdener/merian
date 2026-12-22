@@ -185,7 +185,7 @@ Deno.test("assertSuccessfulHealthResponse validates endpoint shape", () => {
   );
 });
 
-Deno.test("renderMonitorMarkdown includes counts, breakdowns, and samples", () => {
+Deno.test("renderMonitorMarkdown includes counts, breakdowns, and actions", () => {
   const health = healthResponse({
     status: "critical",
     counts: {
@@ -234,13 +234,57 @@ Deno.test("renderMonitorMarkdown includes counts, breakdowns, and samples", () =
     markdown,
     "Refresh ready scan_media_assets from captured_media",
   );
-  assertStringIncludes(markdown, "## Sample Preview");
-  assertStringIncludes(
-    markdown,
-    '{"scan_id":"scan-1","ready_video_asset_count":0}',
+});
+
+Deno.test("published monitor report withholds every row sample and unknown field", () => {
+  const privateValues = [
+    "11111111-2222-4333-8444-555555555555",
+    "staging/99999999-8888-4777-8666-555555555555/photo.jpg",
+    "private provider failure detail",
+    "https://media.example.test/private.jpg",
+  ];
+  const sample = [{
+    scan_id: privateValues[0],
+    storage_key: privateValues[1],
+    last_error: privateValues[2],
+    url: privateValues[3],
+  }];
+  const health = {
+    ...healthResponse({
+      status: "critical",
+      counts: { issues: 1, critical_issues: 1, warning_issues: 0 },
+      asset_breakdown: {
+        failed_assets: [
+          { kind: "image", role: "original", count: 2, sample } as never,
+        ],
+      },
+      issues: [{
+        code: "stuck_ingestion_jobs",
+        severity: "critical",
+        message: "Jobs are stuck.",
+        count: 1,
+        sample,
+      }],
+    }),
+    future_rows: sample,
+  };
+  const summary = buildMonitorSummary(
+    health,
+    parseMonitorArgs([]),
+    new Date("2026-07-05T15:00:00.000Z"),
   );
-  assertStringIncludes(markdown, "Sample hint:");
-  assertStringIncludes(markdown, '"scan_id": "scan-1"');
+  const published = [JSON.stringify(summary), renderMonitorMarkdown(summary)];
+  for (const output of published) {
+    for (const value of privateValues) {
+      assertEquals(output.includes(value), false);
+    }
+    assertStringIncludes(output, "stuck_ingestion_jobs");
+  }
+  assertEquals(summary.failure_policy.should_fail, true);
+  assertEquals(summary.health.issues[0].count, 1);
+  assertEquals(summary.health.asset_breakdown.failed_assets, [
+    { kind: "image", role: "original", count: 2 },
+  ]);
 });
 
 Deno.test("issueActionFor maps known and future issue codes to operator guidance", () => {
