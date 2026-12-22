@@ -85,6 +85,11 @@ struct SharedMediaNativeAppAdmissionTests {
             generation: plan.generation, context: context))
         #expect(saved.value.phase == .preparing)
         #expect(try context.fetchCount(FetchDescriptor<OfflineQueuedScan>()) == 0)
+        // This owner was ready before the interruption. That earlier readiness
+        // must not admit a fresh draft beside the held partial file.
+        try await owner.qualifyCaptureRootForAdmission()
+        #expect(owner.permitsCaptureDraftAccess(forSavedObservation: true))
+        #expect(!owner.permitsCaptureDraftAccess(forSavedObservation: false))
         try #require(await h.shutdown())
 
         let next = AppDIContainer.preview.nativeMediaLifecycle

@@ -1041,9 +1041,10 @@ writes.
 Qualification repeats at most twice after contention (`busy` or `stale`) or
 while the main context has unsaved edits. Identify repeats once for contention
 or a closed slot, and never while the paywall is showing. The repeat rereads the
-durable request first, so an accepted request is not submitted again. If both
-attempts fail after the request was saved, background recovery continues it.
-Storage limits, damaged media, and cancellation are never repeated.
+durable request first, so an accepted request is not submitted again. The
+foreground never repeats storage limits, damaged media, or cancellation. If
+Identify still fails after its request may have been saved, background recovery
+rereads that request and continues it when it can.
 
 ## Validate and diagnose
 

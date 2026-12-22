@@ -162,7 +162,8 @@ extension CaptureWorkspaceViewModel {
             }
             try await finishAcceptedEditor(session, generation: generation)
         } catch {
-            // A saved request also continues without another tap.
+            // Wake recovery only now: it claims the same scan and would refuse
+            // the repeat above. A possibly saved request needs no further tap.
             if session.requestedReceipt != nil { diContainer.nativeMediaLifecycle.requestPendingIdentify() }
             guard initialDraftSession === session, isDraftAccountCurrent else { return }
             offlineToastMessage = .error("Your observation is retained. Identification couldn’t finish; try again.")
@@ -214,7 +215,6 @@ extension CaptureWorkspaceViewModel {
                     // updateReview retains the attempted receipt across an uncertain write.
                     // A failure before that write has no durable funding owner.
                     if session.requestedReceipt == nil { CaptureFundingAdmission.releaseUnsubmittedRequest(funding) }
-                    diContainer.nativeMediaLifecycle.requestPendingIdentify()
                     throw error
                 }
             } else if let requested {

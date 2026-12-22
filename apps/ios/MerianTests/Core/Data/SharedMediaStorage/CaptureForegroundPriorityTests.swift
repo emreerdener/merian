@@ -367,6 +367,13 @@ struct CaptureForegroundPriorityTests {
                 _ = await releaseBorrow.stream.first(where: { _ in true })
             }
         }
+        // Only a regression reaches this limit; it turns a hang into a failure.
+        let watchdog = Task {
+            try await Task.sleep(for: .seconds(90))
+            Issue.record("The foreground request waited behind background work")
+            releaseBorrow.continuation.yield(()); releaseBorrow.continuation.finish()
+        }
+        defer { watchdog.cancel(); releaseBorrow.continuation.finish() }
         let queued = AsyncStream<Void>.makeStream()
         let foreground = Task {
             queued.continuation.yield(()); queued.continuation.finish()
