@@ -41,6 +41,7 @@ private extension QueuedScanContext {
         self.queueNeedsAttention = queueNeedsAttention
         self.approximateQueuedBytes = approximateQueuedBytes
         visualMediaItemsJSON = nil
+        supportsQueueActions = true
     }
 
     static var preview: QueuedScanContext {
