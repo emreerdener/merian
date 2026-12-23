@@ -188,10 +188,6 @@ extension SharedMediaNativeOriginalOwner {
     func setPreparationFault(_ fault: ((SharedMediaNativePreparationBoundary) throws -> Void)?, availableBytes: Int64? = nil, focusFactory: ImageFocusWorkFactory = .init(), fileEpochObserved: ((UUID) -> Void)? = nil) throws {
         try configureIdleDebugHooksForTesting(.preparation(fault, availableBytes, focusFactory, fileEpochObserved))
     }
-    func configureCaptureByteAuditForTesting(_ observed: (() throws -> Void)?) throws {
-        guard TestExecutionCoordinator.isRunningTests, cancelActive == nil else { throw SharedMediaStorageFailure.closed }
-        debug.captureByteAudit = observed
-    }
 }
 #endif
 

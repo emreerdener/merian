@@ -126,6 +126,10 @@ final class SharedMediaNativeOriginalOwner {
         debug.captureArtifactWriteFault = fault
         debug.captureArtifactWritePause = pause
     }
+    func configureCaptureByteAuditForTesting(_ observed: (() throws -> Void)?) throws {
+        guard TestExecutionCoordinator.isRunningTests, cancelActive == nil else { throw SharedMediaStorageFailure.closed }
+        debug.captureByteAudit = observed
+    }
     func configureCaptureSubmissionWritingForTesting(fault: ((SharedMediaCaptureReservationBoundary) throws -> Void)? = nil,
                                                      availableBytes: Int64? = nil) throws {
         guard TestExecutionCoordinator.isRunningTests, cancelActive == nil else { throw SharedMediaStorageFailure.closed }
