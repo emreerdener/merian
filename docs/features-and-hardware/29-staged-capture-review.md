@@ -120,6 +120,15 @@ While that root stays locked, ledger verification checks the published control
 bytes and file identities without synchronizing the same controls at each read.
 Original writes retain their file, directory, and journal durability checks.
 
+Every capture audit follows one rule. Each row checks the live grant, the held
+store identity, the exact database header, and that the held capture directories
+are still the named and marked ones. The full check of roots, bindings and
+published controls runs before the first row and after the last, and again
+before every write. Damage found only by the closing check still discards the
+audit, so no write can use its totals. Saving, discarding, releasing and erasing
+keep the full check at each step. Retained captures therefore add only row
+checks to the next capture.
+
 A new original runs the full admission graph and capacity calculation within one
 verified storage scope. A new camera still saves the pending journal, original,
 and ready journal under one native storage lock. Read-only audit pages check the

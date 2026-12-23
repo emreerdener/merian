@@ -287,7 +287,10 @@ final class SharedMediaNativeStorageRepository {
             var active = true
             defer { active = false }
             let authority = SharedMediaNativeAppOperationAuthority(container: self.container,
-                profile: grant.profile, writerEpoch: grant.writerEpoch) {
+                profile: grant.profile, writerEpoch: grant.writerEpoch, auditRead: {
+                    guard active else { throw SharedMediaStorageFailure.closed }
+                    return try self.readAppAuditHeader(grant)
+                }) {
                 guard active else { throw SharedMediaStorageFailure.closed }
                 try grant.validate(); try self.requireAppIdentity(profile: grant.profile, epoch: grant.writerEpoch, insideCaptureBorrow: true)
                 return try self.appHeader()
@@ -725,9 +728,20 @@ struct SharedMediaNativeAppOperationAuthority {
     let profile: SharedMediaNativeAppProfile, writerEpoch: UUID
     private let containerID: ObjectIdentifier
     private let check: () throws -> SharedMediaNativeAppEligibility.Header
+    private let auditRead: (() throws -> SharedMediaNativeAppEligibility.Header)?
     fileprivate init(container: ModelContainer, profile: SharedMediaNativeAppProfile, writerEpoch: UUID,
+                     auditRead: (() throws -> SharedMediaNativeAppEligibility.Header)? = nil,
                      check: @escaping () throws -> SharedMediaNativeAppEligibility.Header) {
-        containerID = ObjectIdentifier(container); self.profile = profile; self.writerEpoch = writerEpoch; self.check = check
+        containerID = ObjectIdentifier(container); self.profile = profile; self.writerEpoch = writerEpoch
+        self.auditRead = auditRead; self.check = check
+    }
+    /// Row checkpoint for a read-only audit that full `header` checks bracket.
+    /// It keeps the live grant, held store identity and exact header. It never
+    /// gates a write; an authority without a borrowed root stays fully checked.
+    func auditHeader(_ container: ModelContainer) throws -> SharedMediaNativeAppEligibility.Header {
+        guard let auditRead else { return try header(container) }
+        guard ObjectIdentifier(container) == containerID else { throw SharedMediaStorageFailure.closed }
+        try Task.checkCancellation(); return try auditRead()
     }
     func header(_ container: ModelContainer) throws -> SharedMediaNativeAppEligibility.Header {
         guard ObjectIdentifier(container) == containerID else { throw SharedMediaStorageFailure.closed }

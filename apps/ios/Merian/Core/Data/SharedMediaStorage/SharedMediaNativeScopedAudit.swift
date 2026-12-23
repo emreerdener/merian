@@ -103,14 +103,16 @@ struct SharedMediaNativeScopedAudit {
                               readCheckpoint: (() throws -> SharedMediaNativeAppEligibility.Header)? = nil,
                               betweenPages: @escaping () async throws -> Void,
                               configure: (inout Self) -> Void) async throws -> SharedMediaNativeScopedSnapshot {
-        let expected = try header()
-        return try await SharedMediaCaptureArtifactInspection.withVerifiedOrdinary(container: container, profile: profile,
+        let expected = try header(), read = readCheckpoint ?? header
+        let result = try await SharedMediaCaptureArtifactInspection.withVerifiedOrdinary(container: container, profile: profile,
             files: files, cleanupTarget: cleanupTarget, checkpoint: {
-                guard try header() == expected else { throw SharedMediaStorageFailure.stale }
+                guard try read() == expected else { throw SharedMediaStorageFailure.stale }
             }) { ordinary in
                 try await runAppRead(container: container, profile: { profile }, header: header,
                     readCheckpoint: readCheckpoint, betweenPages: betweenPages, configure: configure, ordinary: ordinary)
             }
+        guard try header() == expected else { throw SharedMediaStorageFailure.stale }
+        return result
     }
 
     static func verifyCaptureAdmission(container: ModelContainer, profile: SharedMediaNativeAppProfile,

@@ -195,6 +195,27 @@ struct SharedMediaCaptureArtifactFilesTests {
         await #expect(throws: (any Error).self) { _ = try await store.audit() }
     }
 
+    /// Rows use the held-root checkpoint, so the closing full check must be the
+    /// one that refuses controls damaged while the audit was running.
+    @Test func controlDamageDuringAnAuditCannotReturnAnInventory() async throws {
+        let store = try Store()
+        _ = try store.finish()
+        let control = store.parent.appendingPathComponent(SharedMediaCaptureRootJournal.finalName)
+        let original = try Data(contentsOf: control)
+        defer { store.files.afterByteAudit = nil }
+        store.files.afterByteAudit = {
+            try Data([1]).write(to: control)
+            try store.files.checkAuditRead()
+            #expect(throws: (any Error).self) { try store.files.check() }
+        }
+        await #expect(throws: (any Error).self) { _ = try await store.audit() }
+        store.files.afterByteAudit = nil
+        await #expect(throws: (any Error).self) { _ = try await store.audit() }
+        try original.write(to: control)
+        #expect(try await store.audit().ledger.artifacts == 1)
+        #expect(try Data(contentsOf: store.final) == store.bytes)
+    }
+
     @Test func cancellationAfterHashingCannotReturnAnInventory() async throws {
         let store = try Store()
         _ = try store.finish()

@@ -23,6 +23,7 @@ final class SharedMediaCaptureArtifactFiles {
     }
 
     private let validateControls: () throws -> Void
+    private let isErasure: Bool
     private let rootURL: URL
     private let root: Int32, child: Int32
     private let binding: SharedMediaNativeLockedRoot.CaptureBinding
@@ -35,7 +36,7 @@ final class SharedMediaCaptureArtifactFiles {
     init(controls: SharedMediaNativeCaptureRootFiles, rootURL: URL) throws {
         try controls.check()
         let transfer = try controls.take().consumeCapture(at: rootURL)
-        validateControls = { try controls.revalidatePublishedControls() }; self.rootURL = rootURL
+        validateControls = { try controls.revalidatePublishedControls() }; isErasure = false; self.rootURL = rootURL
         root = transfer.root; child = transfer.child; binding = transfer.binding
         rootBindingSHA256 = SharedMediaAcquisitionEncoding.digest(binding.marker)
     }
@@ -46,7 +47,7 @@ final class SharedMediaCaptureArtifactFiles {
          checkpoint: @escaping () throws -> Void) throws {
         try checkpoint()
         let transfer = try erasureRoot.consumeCapture(at: rootURL)
-        validateControls = checkpoint; self.rootURL = rootURL
+        validateControls = checkpoint; isErasure = true; self.rootURL = rootURL
         root = transfer.root; child = transfer.child; binding = transfer.binding
         rootBindingSHA256 = SharedMediaAcquisitionEncoding.digest(binding.marker)
     }
@@ -56,6 +57,16 @@ final class SharedMediaCaptureArtifactFiles {
     func check() throws {
         try Task.checkCancellation()
         try validateControls()
+        try SharedMediaNativeLockedRoot.requireCapture((root, child), at: rootURL, binding: binding)
+    }
+
+    /// Row checkpoint inside a read-only audit. It proves the held directories
+    /// are still the named, marked roots. `verify` runs the full control check
+    /// before its first row and after its last. Writers and releases use `check`,
+    /// and an erasure root never takes this path.
+    func checkAuditRead() throws {
+        if isErasure { return try check() }
+        try Task.checkCancellation()
         try SharedMediaNativeLockedRoot.requireCapture((root, child), at: rootURL, binding: binding)
     }
 
@@ -101,6 +112,7 @@ final class SharedMediaCaptureArtifactFiles {
         if let final = try identity(request.finalName) {
             try requireInode(final, saved: saved.partialIdentity)
             try await verifyBytes(request.finalName, identity: final, request: request)
+            try check()
         } else {
             guard let partial = try identity(request.partialName) else { throw SharedMediaStorageFailure.conflict }
             try requireInode(partial, saved: saved.partialIdentity)
@@ -119,6 +131,7 @@ final class SharedMediaCaptureArtifactFiles {
             guard try current() == value, let written = try identity(request.partialName) else { throw SharedMediaStorageFailure.stale }
             try requireInode(written, saved: saved.partialIdentity)
             try await verifyBytes(request.partialName, identity: written, request: request)
+            try check()
             guard try current() == value, try identity(request.partialName) == written else { throw SharedMediaStorageFailure.stale }
             guard renameatx_np(child, request.partialName, child, request.finalName, UInt32(RENAME_EXCL)) == 0,
                   fsync(child) == 0 else { throw SharedMediaStorageFailure.unavailable }
@@ -154,7 +167,7 @@ final class SharedMediaCaptureArtifactFiles {
                         checkpoint: () throws -> Void) async throws -> Inventory {
         var physical: Int64 = 0, ambiguous: Int64 = 0
         var readyFiles: [UUID: SharedMediaInboxFileIdentity] = [:]
-        func current() throws { try checkpoint(); try check(); try erasure?.requireCurrent(context) }
+        func current() throws { try checkpoint(); try checkAuditRead(); try erasure?.requireCurrent(context) }
         func read(_ id: UUID) throws -> SharedMediaCaptureArtifactLedger.Snapshot {
             if let erasure {
                 return try SharedMediaCaptureArtifactLedger.auditErasureRead(id: id, profile: profile,
@@ -171,7 +184,7 @@ final class SharedMediaCaptureArtifactFiles {
             return try SharedMediaCaptureArtifactStoreAudit.verify(context: context, profile: profile,
                 rootBindingSHA256: rootBindingSHA256, checkpoint: current, inspectArtifact: inspect)
         }
-        try current()
+        try check(); try current()
         let namespaceStamp = try directoryStamp()
         let ledger = try audit { value in
             let observed = try self.observe(value, allowTimestampDrift: !requireExactReadyIdentity)
@@ -185,7 +198,7 @@ final class SharedMediaCaptureArtifactFiles {
             guard let id = UUID(uuidString: token), id.uuidString.lowercased() == token,
                   name == token || name == token + ".partial" else { throw SharedMediaStorageFailure.conflict }
             let value = try read(id)
-            _ = try self.inspect(value, byteVerifiedReadyFile: readyFiles[id])
+            _ = try self.inspectAuditRead(value, byteVerifiedReadyFile: readyFiles[id])
             if !value.isRetiring, !name.hasSuffix(".partial"), let final = try self.identity(name) {
                 if let expected = readyFiles[id], final != expected { throw SharedMediaStorageFailure.stale }
                 try await self.verifyBytes(name, identity: final, request: value.request)
@@ -212,6 +225,7 @@ final class SharedMediaCaptureArtifactFiles {
               try directoryStamp() == namespaceStamp else {
             throw SharedMediaStorageFailure.stale
         }
+        try check()
         if !readyFiles.isEmpty { SharedMediaOpeningDiagnostics.captureReadyFile(.bytesVerifiedAfterTimestampChange) }
         return .init(ledger: ledger, physicalBytes: physical, ambiguousEmptyPartials: ambiguous,
             byteVerifiedReadyFiles: readyFiles)
@@ -221,13 +235,22 @@ final class SharedMediaCaptureArtifactFiles {
     /// never upgrades the reservation to writing or grants cleanup authority.
     func inspect(_ value: SharedMediaCaptureArtifactLedger.Snapshot,
                  byteVerifiedReadyFile: SharedMediaInboxFileIdentity? = nil) throws -> (bytes: Int64, ambiguous: Bool) {
+        try check()
+        let observed = try inspectAuditRead(value, byteVerifiedReadyFile: byteVerifiedReadyFile)
+        try check()
+        return observed
+    }
+
+    /// The same inspection for one row of an audit that `verify` brackets.
+    func inspectAuditRead(_ value: SharedMediaCaptureArtifactLedger.Snapshot,
+                          byteVerifiedReadyFile: SharedMediaInboxFileIdentity? = nil) throws -> (bytes: Int64, ambiguous: Bool) {
         let observed = try observe(value, allowTimestampDrift: byteVerifiedReadyFile != nil)
         guard observed.timestampDrift == byteVerifiedReadyFile else { throw SharedMediaStorageFailure.stale }
         return (observed.bytes, observed.ambiguous)
     }
 
     private func observe(_ value: SharedMediaCaptureArtifactLedger.Snapshot, allowTimestampDrift: Bool) throws -> Observation {
-        try check()
+        try checkAuditRead()
         let request = value.request
         try request.validate()
         guard request.rootBindingSHA256 == rootBindingSHA256 else { throw SharedMediaStorageFailure.conflict }
@@ -240,7 +263,7 @@ final class SharedMediaCaptureArtifactFiles {
                   release.releasedRevision == nil ? (final == nil || final?.exact == release.member.finalIdentity) : final == nil else {
                 throw SharedMediaStorageFailure.conflict
             }
-            try check()
+            try checkAuditRead()
             return .init(bytes: final?.bytes ?? 0)
         }
         if let retirement = value.retirement {
@@ -251,7 +274,7 @@ final class SharedMediaCaptureArtifactFiles {
                 guard partial == nil || partial?.exact == retirement.partialIdentity,
                       final == nil || final?.exact == retirement.finalIdentity else { throw SharedMediaStorageFailure.conflict }
             }
-            try check()
+            try checkAuditRead()
             return .init(bytes: (partial ?? final)?.bytes ?? 0)
         }
         switch value.phase {
@@ -269,10 +292,10 @@ final class SharedMediaCaptureArtifactFiles {
             if final != nil, present.bytes != request.byteCount { throw SharedMediaStorageFailure.conflict }
         case .ready:
             let ready = try requireReadyFile(value, partial: partial, final: final, allowTimestampDrift: allowTimestampDrift)
-            try check()
+            try checkAuditRead()
             return .init(bytes: ready.bytes, timestampDrift: ready.exact == value.stage?.finalIdentity ? nil : ready)
         }
-        try check()
+        try checkAuditRead()
         return .init(bytes: (partial ?? final)?.bytes ?? 0, ambiguous: value.phase == .reserved && partial != nil)
     }
 
@@ -409,7 +432,7 @@ final class SharedMediaCaptureArtifactFiles {
         // actor, with no pathname reopen, detached task or retained media Data.
         let reader = SharedMediaCaptureArtifactByteReader(descriptor: fd)
         try await reader.verify(expected: expected, request: request)
-        try check()
+        try checkAuditRead()
         guard try identity(name) == expected else { throw SharedMediaStorageFailure.conflict }
     }
 
@@ -445,7 +468,7 @@ final class SharedMediaCaptureArtifactFiles {
         defer { closedir(directory) }
         var count: Int64 = 0
         while true {
-            try check(); errno = 0
+            try checkAuditRead(); errno = 0
             guard let entry = readdir(directory) else {
                 guard errno == 0 else { throw SharedMediaStorageFailure.unavailable }
                 break

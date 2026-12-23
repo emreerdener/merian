@@ -88,13 +88,14 @@ final class SharedMediaCaptureArtifactInspection {
         return result
     }
 
-    /// The owner retains its store/account fence. Header checks keep page work
-    /// linear; full ledger and physical audits bracket the entire invocation.
+    /// The owner retains its store/account fence. Header and held-root checks
+    /// keep page work linear; full control, ledger and physical audits bracket
+    /// the entire invocation.
     func requireCurrent(_ context: ModelContext) throws {
         try Task.checkCancellation()
         guard active, ObjectIdentifier(context.container) == containerID,
               !context.hasChanges, !context.container.mainContext.hasChanges else { throw SharedMediaStorageFailure.closed }
-        try checkpoint(); try files.check()
+        try checkpoint(); try files.checkAuditRead()
         let scope = SharedMediaNativeScopeIdentity(inventoryID: profile.inventoryID, generation: profile.generation,
             ownerID: profile.ownerID, storeIdentity: profile.storeIdentity, rootBinding: try profile.rootIdentity)
         guard try SharedMediaNativeAppEligibility.snapshot(context: context, scope: scope) == inventory.ledger.header else {
@@ -110,7 +111,7 @@ final class SharedMediaCaptureArtifactInspection {
         guard rows.count == 1, let row = rows.first else { throw SharedMediaStorageFailure.conflict }
         let value = try SharedMediaCaptureArtifactLedger.auditRead(id: row.id, profile: profile,
             rootBindingSHA256: files.rootBindingSHA256, context: context)
-        let observed = try files.inspect(value, byteVerifiedReadyFile: inventory.byteVerifiedReadyFiles[value.request.id])
+        let observed = try files.inspectAuditRead(value, byteVerifiedReadyFile: inventory.byteVerifiedReadyFiles[value.request.id])
         guard !observed.ambiguous || value.request.id == cleanupTarget || initialErasure else { throw SharedMediaStorageFailure.closed }
         try requireCurrent(context)
     }

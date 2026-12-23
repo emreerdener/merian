@@ -11,7 +11,7 @@ enum SharedMediaCaptureBudget {
                          readCheckpoint: (() throws -> SharedMediaNativeAppEligibility.Header)? = nil) async throws
         -> SharedMediaStoragePolicy.Totals {
         let header = try authority.header(container)
-        let read = readCheckpoint ?? { try authority.header(container) }
+        let read = readCheckpoint ?? { try authority.auditHeader(container) }
         func check() throws {
             guard try read() == header else { throw SharedMediaStorageFailure.stale }
         }
@@ -19,7 +19,7 @@ enum SharedMediaCaptureBudget {
             files: files, cleanupTarget: cleanupTarget, checkpoint: check) { ordinary in
             if verifyAdmissionGraph {
                 try await SharedMediaNativeScopedAudit.verifyCaptureAdmission(container: container, profile: authority.profile,
-                    header: { try authority.header(container) }, readCheckpoint: readCheckpoint, ordinary: ordinary)
+                    header: { try authority.header(container) }, readCheckpoint: read, ordinary: ordinary)
             }
             let context = ModelContext(container); context.autosaveEnabled = false
             let inventory = try inventory(context, profile: authority.profile)
@@ -63,9 +63,9 @@ enum SharedMediaCaptureBudget {
             for (id, bytes) in packages { try totals.includePhotoPackage(id: id, bytes: bytes) }
             return totals
         }
-        if readCheckpoint != nil, try authority.header(container) != header {
-            throw SharedMediaStorageFailure.stale
-        }
+        // Row checks above are read-only. This full check closes the bracket
+        // before any caller can use the totals to admit a write.
+        guard try authority.header(container) == header else { throw SharedMediaStorageFailure.stale }
         return result
     }
 

@@ -66,6 +66,34 @@ struct SharedMediaCaptureArtifactWriterTests {
         #expect(await owner.invalidateAndAwaitForAccountTransition())
     }
 
+    /// Full root checks bracket each audit. Retaining more captures must add
+    /// only held-root row checks, or every capture slows the next one.
+    @Test func fullRootChecksDoNotGrowWithRetainedCaptures() async throws {
+        let store = try await Store()
+        let trace = SharedMediaNativeDebugHooks.InspectionTrace { _ in }
+        let owner = try await store.open(trace: trace)
+        func fullChecks() -> Int64 {
+            trace.componentSummaries.first { $0.component == .roots }?.calls ?? 0
+        }
+        func replay() async throws -> Int64 {
+            let before = fullChecks()
+            _ = try await owner.materializeAppCaptureArtifact(store.input, bytes: store.bytes)
+            return fullChecks() - before
+        }
+        _ = try await owner.materializeAppCaptureArtifact(store.input, bytes: store.bytes)
+        let single = try await replay()
+        #expect(single > 0)
+        for _ in 0..<3 {
+            let other = SharedMediaCaptureArtifactInput(id: UUID(), scanID: UUID(), submissionGeneration: UUID(), mediaID: UUID(),
+                planSHA256: store.input.planSHA256, itemIndex: 0, role: .sourceAudio, frameIndex: nil,
+                contentType: "audio/wav", byteCount: store.input.byteCount, sha256: store.input.sha256)
+            _ = try await owner.materializeAppCaptureArtifact(other, bytes: store.bytes)
+        }
+        #expect(try store.rows().count == 4)
+        #expect(try await replay() == single)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
     @Test func writesExactBytesAndReplaysAfterColdOpenWithoutNewOwnership() async throws {
         let store = try await Store(), owner = try await store.open(), controls = try store.base.controls()
         let first = try await owner.materializeAppCaptureArtifact(store.input, bytes: store.bytes)

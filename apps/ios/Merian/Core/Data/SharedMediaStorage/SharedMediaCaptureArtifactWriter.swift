@@ -265,7 +265,8 @@ enum SharedMediaCaptureArtifactWriter {
     private static func audit(_ container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
                               files: SharedMediaCaptureArtifactFiles) async throws -> SharedMediaNativeScopedSnapshot {
         try await SharedMediaNativeScopedAudit.runAppCapture(container: container, profile: authority.profile,
-            files: files, header: { try authority.header(container) }, betweenPages: { await Task.yield() }, configure: { _ in })
+            files: files, header: { try authority.header(container) },
+            readCheckpoint: { try authority.auditHeader(container) }, betweenPages: { await Task.yield() }, configure: { _ in })
     }
 
     private static func reserve(_ request: SharedMediaCaptureArtifactRequest, container: ModelContainer,
