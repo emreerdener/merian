@@ -129,6 +129,14 @@ audit, so no write can use its totals. Saving, discarding, releasing and erasing
 keep the full check at each step. Retained captures therefore add only row
 checks to the next capture.
 
+An audit that opens a step may reuse the audit that closed the previous step.
+Both must run under the same storage lock. Before the reuse, the full control
+check runs again, and the database header and the exact identity of every
+retained file must match the earlier audit. Any difference runs a new audit.
+Every save discards the earlier result first, so the audit after a save is
+always fresh. A result is never stored or carried past the lock, which is
+released before each network wait. Discard, release and erasure never reuse one.
+
 A new original runs the full admission graph and capacity calculation within one
 verified storage scope. A new camera still saves the pending journal, original,
 and ready journal under one native storage lock. Read-only audit pages check the

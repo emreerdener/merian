@@ -216,6 +216,56 @@ struct SharedMediaCaptureArtifactFilesTests {
         #expect(try Data(contentsOf: store.final) == store.bytes)
     }
 
+    @Test func anAuditIsReusedOnlyWhileNothingItCoveredChanged() async throws {
+        let store = try Store()
+        _ = try store.finish()
+        let header = try await store.audit().ledger.header
+        #expect(try store.files.unchangedAudit(header: header) == nil)
+        let before = try #require(store.files.physicalStamp())
+        store.files.rememberAudit(header: header, totals: nil, graph: nil, before: before)
+        #expect(try store.files.unchangedAudit(header: header)?.header == header)
+        #expect(try store.files.unchangedAudit(header: header) != nil)
+        store.files.forgetAudit()
+        #expect(try store.files.unchangedAudit(header: header) == nil)
+    }
+
+    @Test(arguments: ["missing", "orphan", "bytes", "header", "during"])
+    func anyChangeAfterAnAuditRefusesItsReuse(_ change: String) async throws {
+        let store = try Store()
+        _ = try store.finish()
+        let header = try await store.audit().ledger.header
+        let before = try #require(store.files.physicalStamp())
+        var current = header
+        func remember() { store.files.rememberAudit(header: header, totals: nil, graph: nil, before: before) }
+        if change != "during" { remember() }
+        switch change {
+        case "missing": try FileManager.default.removeItem(at: store.final)
+        case "orphan": try Data([1]).write(to: store.namespace.appendingPathComponent(UUID().uuidString.lowercased()))
+        case "bytes", "during": try Data(repeating: 8, count: 48).write(to: store.final)
+        case "header":
+            let old = header.inventory
+            current = .init(inventory: .init(generation: old.generation, revision: old.revision + 1, phase: old.phase, cursor: old.cursor),
+                bootstrapID: header.bootstrapID, bootstrapGeneration: header.bootstrapGeneration,
+                bootstrapContract: header.bootstrapContract, bootstrapRevision: header.bootstrapRevision)
+        default: Issue.record("Unknown change")
+        }
+        // A file changed while the audit ran must not be remembered at all.
+        if change == "during" { remember() }
+        #expect(try store.files.unchangedAudit(header: current) == nil)
+        // One refusal discards the audit, even if the old facts return.
+        #expect(try store.files.unchangedAudit(header: header) == nil)
+    }
+
+    @Test func damagedControlsRefuseAnUnchangedAudit() async throws {
+        let store = try Store()
+        _ = try store.finish()
+        let header = try await store.audit().ledger.header
+        store.files.rememberAudit(header: header, totals: nil, graph: nil, before: store.files.physicalStamp())
+        #expect(try store.files.unchangedAudit(header: header) != nil)
+        try Data([1]).write(to: store.parent.appendingPathComponent(SharedMediaCaptureRootJournal.finalName))
+        #expect(throws: (any Error).self) { _ = try store.files.unchangedAudit(header: header) }
+    }
+
     @Test func cancellationAfterHashingCannotReturnAnInventory() async throws {
         let store = try Store()
         _ = try store.finish()

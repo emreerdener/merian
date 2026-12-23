@@ -133,7 +133,7 @@ final class SharedMediaNativeAppCaptureOperations {
                           expected: SharedMediaCaptureUploadWorker.Target?) async throws -> SharedMediaCaptureUploadWorker.Step {
         try await withFiles { scope, capture, authority in
             try await scope.qualifyRoot(nil)
-            _ = try await SharedMediaCaptureBudget.evaluate(scope.container, authority: authority, files: capture)
+            _ = try await SharedMediaCaptureBudget.evaluate(scope.container, authority: authority, files: capture, reuseUnchanged: true)
             return try await SharedMediaCaptureUploadWorker.next(scanID: scanID, generation: generation, claim: claim, expected: expected,
                 container: scope.container, authority: authority, files: capture)
         }

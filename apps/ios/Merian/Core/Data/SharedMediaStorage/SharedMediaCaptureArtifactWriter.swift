@@ -79,6 +79,7 @@ enum SharedMediaCaptureArtifactWriter {
         guard try authority.header(container) == pendingHeader else { throw SharedMediaStorageFailure.stale }
         try reservation.checkAvailable(availableBytes())
         let original = try await SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoOriginalWrite) {
+            files.forgetAudit()
             try reserve(request, container: container, authority: authority, boundary: artifactBoundary)
             let reserved = try read(request, container: container, files: files)
             return try await writeReserved(reserved, bytes: bytes, container: container, authority: authority,
@@ -174,7 +175,7 @@ enum SharedMediaCaptureArtifactWriter {
         query.fetchLimit = 2
         if try ModelContext(container).fetchCount(query) > 0 {
             value = try read(request, container: container, files: files)
-            _ = try await audit(container, authority: authority, files: files)
+            _ = try await SharedMediaCaptureBudget.auditGraph(container, authority: authority, files: files, reuseUnchanged: true)
             guard try authority.header(container) == before,
                   try read(request, container: container, files: files) == value else { throw SharedMediaStorageFailure.stale }
             if value.phase == .ready { return value }
@@ -183,7 +184,7 @@ enum SharedMediaCaptureArtifactWriter {
                 throw SharedMediaStorageFailure.stale
             }
             var totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority,
-                files: files, verifyAdmissionGraph: true)
+                files: files, verifyAdmissionGraph: true, reuseUnchanged: true)
             guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
             let context = ModelContext(container); context.autosaveEnabled = false
             let savedParent: SharedMediaCaptureSubmissionReceipt.Snapshot?
@@ -208,12 +209,13 @@ enum SharedMediaCaptureArtifactWriter {
             }
             try totals.checkAvailable(availableBytes())
             guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
+            files.forgetAudit()
             try reserve(request, container: container, authority: authority, boundary: boundary)
             value = try read(request, container: container, files: files)
         }
         value = try await writeReserved(value, bytes: bytes, container: container, authority: authority,
             files: files, boundary: boundary)
-        _ = try await audit(container, authority: authority, files: files)
+        _ = try await SharedMediaCaptureBudget.auditGraph(container, authority: authority, files: files)
         guard try read(request, container: container, files: files) == value, value.phase == .ready else {
             throw SharedMediaStorageFailure.stale
         }
@@ -260,13 +262,6 @@ enum SharedMediaCaptureArtifactWriter {
             }
         }
         return value
-    }
-
-    private static func audit(_ container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
-                              files: SharedMediaCaptureArtifactFiles) async throws -> SharedMediaNativeScopedSnapshot {
-        try await SharedMediaNativeScopedAudit.runAppCapture(container: container, profile: authority.profile,
-            files: files, header: { try authority.header(container) },
-            readCheckpoint: { try authority.auditHeader(container) }, betweenPages: { await Task.yield() }, configure: { _ in })
     }
 
     private static func reserve(_ request: SharedMediaCaptureArtifactRequest, container: ModelContainer,
@@ -373,6 +368,7 @@ enum SharedMediaCaptureArtifactWriter {
         _ = try authority.header(container); try files.check()
         if final != nil { try boundary(.beforeReadySave) }
         _ = try authority.header(container)
+        files.forgetAudit()
         try SharedMediaCaptureStageRevision.save(context, scanID: request.scanID, authority: authority)
         try boundary(final == nil ? .afterPartialSave : .afterReadySave)
         _ = try authority.header(container)

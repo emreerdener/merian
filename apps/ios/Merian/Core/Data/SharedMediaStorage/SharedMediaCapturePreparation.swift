@@ -14,7 +14,7 @@ enum SharedMediaCapturePreparation {
                        readArtifact: SharedMediaCaptureDraftAcceptance.ReadArtifact,
                        artifactBoundary: SharedMediaCaptureArtifactWriter.Boundary = { _ in }) async throws -> Receipt.Snapshot {
         let before = try authority.header(container)
-        _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
+        _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files, reuseUnchanged: true)
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
         let read = ModelContext(container); read.autosaveEnabled = false
         guard var saved = try Receipt.matching(scanID: plan.scanID, generation: plan.generation, context: read),
@@ -62,7 +62,7 @@ enum SharedMediaCapturePreparation {
             _ = try await SharedMediaCaptureArtifactWriter.materialize(input, bytes: bytes, container: container,
                 authority: authority, files: files, availableBytes: availableBytes, boundary: artifactBoundary)
         }
-        _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
+        _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files, reuseUnchanged: true)
         let final = ModelContext(container); final.autosaveEnabled = false
         guard try Receipt.matching(scanID: plan.scanID, generation: plan.generation, context: final) == saved else {
             throw SharedMediaStorageFailure.stale

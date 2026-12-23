@@ -45,7 +45,7 @@ enum SharedMediaCaptureResultWriter {
         try completion.requireInitialSubmission(.init(ownerID: authority.profile.ownerID,
             scanID: scanID, generation: submissionGeneration))
         let before = try authority.header(container)
-        let totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
+        let totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files, reuseUnchanged: true)
         try completion.account.validate(); try files.check()
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
         let context = ModelContext(container); context.autosaveEnabled = false
@@ -101,6 +101,7 @@ enum SharedMediaCaptureResultWriter {
         try boundary(.beforeSave)
         try completion.account.validate(); try files.check()
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
+        files.forgetAudit()
         try context.save()
         try boundary(.afterSave)
         try completion.account.validate(); try files.check()
@@ -177,6 +178,7 @@ enum SharedMediaCaptureResultWriter {
         try files.check()
         job.metadataJSON = acknowledged
         job.nextRunAt = nil
+        files.forgetAudit()
         try context.save()
         try handoff.validate(); try files.check()
         let readback = ModelContext(container); readback.autosaveEnabled = false

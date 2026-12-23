@@ -5,68 +5,110 @@ import SwiftData
 /// and account fence. Both parent reservation and child writes use this audit.
 @MainActor
 enum SharedMediaCaptureBudget {
+    /// `reuseUnchanged` belongs only on an audit that precedes a write. The
+    /// borrow must already hold an audit of this exact header and these exact
+    /// files. Every audit after a save stays fresh.
     static func evaluate(_ container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
                          files: SharedMediaCaptureArtifactFiles, cleanupTarget: UUID? = nil,
-                         verifyAdmissionGraph: Bool = false,
+                         verifyAdmissionGraph: Bool = false, reuseUnchanged: Bool = false,
                          readCheckpoint: (() throws -> SharedMediaNativeAppEligibility.Header)? = nil) async throws
         -> SharedMediaStoragePolicy.Totals {
         let header = try authority.header(container)
+        if reuseUnchanged, cleanupTarget == nil, let saved = try files.unchangedAudit(header: header),
+           let totals = saved.totals, saved.graph != nil || !verifyAdmissionGraph {
+            return totals
+        }
+        files.forgetAudit()
+        let physical = cleanupTarget == nil ? files.physicalStamp() : nil
         let read = readCheckpoint ?? { try authority.auditHeader(container) }
         func check() throws {
             guard try read() == header else { throw SharedMediaStorageFailure.stale }
         }
+        var graph: SharedMediaNativeScopedSnapshot?
         let result = try await SharedMediaCaptureArtifactInspection.withVerifiedOrdinary(container: container, profile: authority.profile,
             files: files, cleanupTarget: cleanupTarget, checkpoint: check) { ordinary in
             if verifyAdmissionGraph {
-                try await SharedMediaNativeScopedAudit.verifyCaptureAdmission(container: container, profile: authority.profile,
+                graph = try await SharedMediaNativeScopedAudit.verifyCaptureAdmission(container: container, profile: authority.profile,
                     header: { try authority.header(container) }, readCheckpoint: read, ordinary: ordinary)
             }
-            let context = ModelContext(container); context.autosaveEnabled = false
-            let inventory = try inventory(context, profile: authority.profile)
-            var totals = try SharedMediaNativeAcquisitionBudget.evaluateScoped(context: context, inventory: inventory,
-                ownerID: authority.profile.ownerID, format: .appV2, ordinary: ordinary, checkpoint: check).totals
-            // The read audit charges physical liabilities once.
-            // Admission additionally enforces per-observation and
-            // pending-package limits, including prior artifacts.
-            let journals = try SharedMediaCaptureDraftJournalReceipt.inventory(context: context, profile: authority.profile,
-                rootBindingSHA256: files.rootBindingSHA256, checkpoint: check)
-            var packages = journals.packages, offset = 0
-            var query = FetchDescriptor<SharedMediaOrdinaryArtifactRecord>(sortBy: [SortDescriptor(\.cursorKey)])
-            query.fetchLimit = SharedMediaStoragePolicy.pageSize
-            while true {
-                try check(); query.fetchOffset = offset
-                let rows = try context.fetch(query)
-                for row in rows {
-                    let value = try SharedMediaCaptureArtifactLedger.auditReceipt(row), request = value.request
-                    if value.retirement != nil { continue }
-                    let generation = request.submissionGeneration, scan = request.scanID
-                    var parents = FetchDescriptor<SharedMediaOrdinarySubmissionRecord>(predicate: #Predicate {
-                        $0.submissionGeneration == generation || $0.recipientScanID == scan
-                    })
-                    parents.fetchLimit = 2
-                    let found = try context.fetch(parents)
-                    if !found.isEmpty {
-                        guard found.count == 1, found.first?.formatRaw == SharedMediaCaptureSubmission.Format.v1.rawValue else {
-                            throw SharedMediaStorageFailure.conflict
-                        }
-                        // Reserved parent packages were already included by the
-                        // scoped budget. Accepted retained cohorts are not pending.
-                        continue
-                    }
-                    packages[request.scanID] = try SharedMediaStoragePolicy.add(packages[request.scanID, default: 0],
-                        unboundPackageBytes(request))
-                    guard packages.count <= PhotoPreparationPolicy.maximumPackages else { throw SharedMediaStorageFailure.capacity }
-                }
-                if rows.count < SharedMediaStoragePolicy.pageSize { break }
-                offset += rows.count
-            }
-            for (id, bytes) in packages { try totals.includePhotoPackage(id: id, bytes: bytes) }
-            return totals
+            return try totals(container, authority: authority, files: files, ordinary: ordinary, check: check)
         }
         // Row checks above are read-only. This full check closes the bracket
         // before any caller can use the totals to admit a write.
         guard try authority.header(container) == header else { throw SharedMediaStorageFailure.stale }
+        files.rememberAudit(header: header, totals: result, graph: graph, before: physical)
         return result
+    }
+
+    /// The complete native graph audit. It also derives the totals inside the
+    /// same bracket, so a following budget need not audit the root again. Totals
+    /// that cannot be derived stay absent; the budget then reports the reason.
+    static func auditGraph(_ container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
+                           files: SharedMediaCaptureArtifactFiles, reuseUnchanged: Bool = false,
+                           betweenPages: @escaping () async throws -> Void = { await Task.yield() },
+                           configure: (inout SharedMediaNativeScopedAudit) -> Void = { _ in }) async throws -> SharedMediaNativeScopedSnapshot {
+        let header = try authority.header(container)
+        if reuseUnchanged, let graph = try files.unchangedAudit(header: header)?.graph { return graph }
+        files.forgetAudit()
+        let physical = files.physicalStamp()
+        let read = { try authority.auditHeader(container) }
+        var budget: SharedMediaStoragePolicy.Totals?
+        let result = try await SharedMediaNativeScopedAudit.runAppCapture(container: container, profile: authority.profile,
+            files: files, header: { try authority.header(container) }, readCheckpoint: read, betweenPages: betweenPages,
+            configure: configure, verified: { ordinary in
+                budget = try? totals(container, authority: authority, files: files, ordinary: ordinary, check: {
+                    guard try read() == header else { throw SharedMediaStorageFailure.stale }
+                })
+            })
+        guard try authority.header(container) == header else { throw SharedMediaStorageFailure.stale }
+        files.rememberAudit(header: header, totals: budget, graph: result, before: physical)
+        return result
+    }
+
+    private static func totals(_ container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
+                               files: SharedMediaCaptureArtifactFiles, ordinary: SharedMediaOrdinaryInspection,
+                               check: () throws -> Void) throws -> SharedMediaStoragePolicy.Totals {
+        let context = ModelContext(container); context.autosaveEnabled = false
+        let inventory = try inventory(context, profile: authority.profile)
+        var totals = try SharedMediaNativeAcquisitionBudget.evaluateScoped(context: context, inventory: inventory,
+            ownerID: authority.profile.ownerID, format: .appV2, ordinary: ordinary, checkpoint: check).totals
+        // The read audit charges physical liabilities once.
+        // Admission additionally enforces per-observation and
+        // pending-package limits, including prior artifacts.
+        let journals = try SharedMediaCaptureDraftJournalReceipt.inventory(context: context, profile: authority.profile,
+            rootBindingSHA256: files.rootBindingSHA256, checkpoint: check)
+        var packages = journals.packages, offset = 0
+        var query = FetchDescriptor<SharedMediaOrdinaryArtifactRecord>(sortBy: [SortDescriptor(\.cursorKey)])
+        query.fetchLimit = SharedMediaStoragePolicy.pageSize
+        while true {
+            try check(); query.fetchOffset = offset
+            let rows = try context.fetch(query)
+            for row in rows {
+                let value = try SharedMediaCaptureArtifactLedger.auditReceipt(row), request = value.request
+                if value.retirement != nil { continue }
+                let generation = request.submissionGeneration, scan = request.scanID
+                var parents = FetchDescriptor<SharedMediaOrdinarySubmissionRecord>(predicate: #Predicate {
+                    $0.submissionGeneration == generation || $0.recipientScanID == scan
+                })
+                parents.fetchLimit = 2
+                let found = try context.fetch(parents)
+                if !found.isEmpty {
+                    guard found.count == 1, found.first?.formatRaw == SharedMediaCaptureSubmission.Format.v1.rawValue else {
+                        throw SharedMediaStorageFailure.conflict
+                    }
+                    // Reserved parent packages were already included by the
+                    // scoped budget. Accepted retained cohorts are not pending.
+                    continue
+                }
+                packages[request.scanID] = try SharedMediaStoragePolicy.add(packages[request.scanID, default: 0],
+                    unboundPackageBytes(request))
+                guard packages.count <= PhotoPreparationPolicy.maximumPackages else { throw SharedMediaStorageFailure.capacity }
+            }
+            if rows.count < SharedMediaStoragePolicy.pageSize { break }
+            offset += rows.count
+        }
+        for (id, bytes) in packages { try totals.includePhotoPackage(id: id, bytes: bytes) }
+        return totals
     }
 
     nonisolated static func unboundPackageBytes(_ request: SharedMediaCaptureArtifactRequest) throws -> Int64 {

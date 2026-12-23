@@ -298,13 +298,14 @@ final class SharedMediaNativeStorageRepository {
             var hooks = SharedMediaNativeAppCaptureOperations.Hooks()
             #if DEBUG
             hooks.debug = self.debug
+            capture.afterByteAudit = self.debug?.captureByteAudit
             #endif
             return try await SharedMediaNativeAppCaptureOperations.withValidatedFiles(
                 container: self.container, capture: capture, authority: authority,
                 auditRead: { try self.readAppAuditHeader(grant) },
                 availableBytes: { try self.files.availableBytes() }, qualifyRoot: { partial in
                     _ = try authority.header(self.container)
-                    _ = try await self.inspectCaptureFiles(capture, grant: grant, qualify: true, cleanupTarget: partial)
+                    _ = try await self.inspectCaptureFiles(capture, grant: grant, qualify: true, cleanupTarget: partial, authority: authority)
                     _ = try authority.header(self.container)
                 }, hooks: hooks, revoke: { active = false }, body: body)
         }
@@ -327,7 +328,8 @@ final class SharedMediaNativeStorageRepository {
     /// Full native graph and physical-root proof stays inside the same held
     /// capture namespace as the target operation; budget checks cannot replace it.
     private func inspectCaptureFiles(_ captureFiles: SharedMediaCaptureArtifactFiles,
-                                     grant: SharedMediaNativeAppDispatchGrant, qualify: Bool, cleanupTarget: UUID? = nil) async throws
+                                     grant: SharedMediaNativeAppDispatchGrant, qualify: Bool, cleanupTarget: UUID? = nil,
+                                     authority: SharedMediaNativeAppOperationAuthority? = nil) async throws
         -> (snapshot: SharedMediaNativeScopedSnapshot, pending: Set<UUID>) {
         let before = try self.appHeader()
         let check = {
@@ -337,17 +339,27 @@ final class SharedMediaNativeStorageRepository {
         let pending = qualify ? try SharedMediaCaptureDispatchQualification.pendingGenerations(
             container: self.container, profile: grant.profile,
             rootBindingSHA256: captureFiles.rootBindingSHA256, checkpoint: check) : []
-        let result = try await SharedMediaNativeScopedAudit.runAppCapture(container: self.container, profile: grant.profile,
-            files: captureFiles, cleanupTarget: cleanupTarget, header: {
-                try grant.validate()
-                try self.requireAppIdentity(profile: grant.profile, epoch: grant.writerEpoch, insideCaptureBorrow: true)
-                return try self.appHeader()
-            }, readCheckpoint: { try self.readAppAuditHeader(grant) }, betweenPages: {
-                #if DEBUG
-                await self.debug?.scopedPagePause?()
-                #endif
-                await Task.yield()
-            }, configure: { grant.configureInspection(&$0) })
+        let betweenPages: () async throws -> Void = {
+            #if DEBUG
+            await self.debug?.scopedPagePause?()
+            #endif
+            await Task.yield()
+        }
+        let result: SharedMediaNativeScopedSnapshot
+        if let authority, cleanupTarget == nil {
+            // Always a fresh audit. The operation that asked for it may then
+            // use its result while this borrow and every audited fact hold.
+            result = try await SharedMediaCaptureBudget.auditGraph(self.container, authority: authority, files: captureFiles,
+                betweenPages: betweenPages, configure: { grant.configureInspection(&$0) })
+        } else {
+            result = try await SharedMediaNativeScopedAudit.runAppCapture(container: self.container, profile: grant.profile,
+                files: captureFiles, cleanupTarget: cleanupTarget, header: {
+                    try grant.validate()
+                    try self.requireAppIdentity(profile: grant.profile, epoch: grant.writerEpoch, insideCaptureBorrow: true)
+                    return try self.appHeader()
+                }, readCheckpoint: { try self.readAppAuditHeader(grant) }, betweenPages: betweenPages,
+                configure: { grant.configureInspection(&$0) })
+        }
         if qualify {
             guard try SharedMediaCaptureDispatchQualification.pendingGenerations(container: self.container, profile: grant.profile,
                 rootBindingSHA256: captureFiles.rootBindingSHA256, checkpoint: check) == pending else { throw SharedMediaStorageFailure.stale }

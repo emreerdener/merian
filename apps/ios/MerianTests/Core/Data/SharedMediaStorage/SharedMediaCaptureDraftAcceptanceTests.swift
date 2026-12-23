@@ -71,6 +71,43 @@ struct SharedMediaCaptureDraftAcceptanceTests {
         #expect(await cold.invalidateAndAwaitForAccountTransition())
     }
 
+    /// Every save keeps its own fresh audit. The audit that opens the next step
+    /// reuses it, so two photos cost one opening audit and one per saved step.
+    @Test func acceptanceAuditsOncePerSavedStep() async throws {
+        let store = try await Store(), owner = try await store.open(), plan = try plan(store)
+        try await owner.resumeAppCaptureRoot()
+        let context = try SharedMediaCaptureSubmissionContextTests.context(plan), bytes = store.bytes
+        var passes = 0
+        try owner.configureCaptureByteAuditForTesting { passes += 1 }
+        _ = try await owner.acceptAppCaptureDraft(plan: plan, context: context) { _ in bytes }
+        // Opening, reservation, two photos, acceptance; each audit hashes twice.
+        #expect(passes == 5 * 2)
+        #expect(owner.isReadyForCaptureDispatch)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
+    /// The database header is unchanged here. Only the file itself differs.
+    @Test func damageBetweenPhotosStopsBeforeTheNextReservation() async throws {
+        let store = try await Store(), owner = try await store.open(), plan = try plan(store)
+        try await owner.resumeAppCaptureRoot()
+        let context = try SharedMediaCaptureSubmissionContextTests.context(plan), bytes = store.bytes
+        var reads = 0
+        await #expect(throws: (any Error).self) {
+            _ = try await owner.acceptAppCaptureDraft(plan: plan, context: context) { _ in
+                reads += 1
+                if reads == 2 {
+                    let saved = try #require(try store.rows().first)
+                    let name = try SharedMediaCaptureArtifactLedger.receipt(saved).request.finalName
+                    try Data(repeating: 9, count: bytes.count).write(to: store.directory.appendingPathComponent(name))
+                }
+                return bytes
+            }
+        }
+        #expect(reads == 2)
+        #expect(try store.rows().count == 1)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
     @Test func foreignGenerationCannotQualifyOrReplayAnAcceptedDraft() async throws {
         let store = try await Store(), owner = try await store.open(), plan = try plan(store)
         try await owner.resumeAppCaptureRoot()

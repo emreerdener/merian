@@ -132,7 +132,7 @@ enum SharedMediaCaptureDraftJournalStore {
         if let checkedBudget {
             totals = try checkedBudget.totals(for: before, files: files)
         } else {
-            totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files, cleanupTarget: cleanupTarget)
+            totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files, cleanupTarget: cleanupTarget, reuseUnchanged: true)
         }
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
         let context = ModelContext(container); context.autosaveEnabled = false
@@ -189,7 +189,7 @@ enum SharedMediaCaptureDraftJournalStore {
             return saved
         }
         do {
-            try SharedMediaCaptureStageRevision.save(context, scanID: next.scanID, authority: authority); try boundary(.afterSave); try boundary(.beforeReadback)
+            files.forgetAudit(); try SharedMediaCaptureStageRevision.save(context, scanID: next.scanID, authority: authority); try boundary(.afterSave); try boundary(.beforeReadback)
             return try readback()
         } catch {
             let failure = error; context.rollback()

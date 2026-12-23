@@ -47,6 +47,7 @@ enum SharedMediaCaptureSourceDiscard {
             let revision = try SharedMediaStoragePolicy.add(before.inventory.revision, 1)
             let intent = try SharedMediaCaptureArtifactRetirement(request: saved.request, stage: saved.stage,
                 inventoryRevision: revision, partialIdentity: facts.partial, finalIdentity: facts.final)
+            files.forgetAudit()
             try SharedMediaCaptureRetirementWriter.persist(saved, retirement: intent, container: container, authority: authority, boundary: boundary)
             saved = try read(expected, container: container, authority: authority, files: files)
             guard saved.retirement == intent else { throw SharedMediaStorageFailure.conflict }
@@ -64,6 +65,7 @@ enum SharedMediaCaptureSourceDiscard {
             let header = try authority.header(container)
             let released = try intent.releasing(at: SharedMediaStoragePolicy.add(header.inventory.revision, 1),
                 request: saved.request, stage: saved.stage)
+            files.forgetAudit()
             try SharedMediaCaptureRetirementWriter.persist(saved, retirement: released, container: container, authority: authority, boundary: boundary)
         }
         let result = try read(expected, container: container, authority: authority, files: files)

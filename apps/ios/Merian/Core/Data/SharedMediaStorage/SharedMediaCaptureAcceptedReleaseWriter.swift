@@ -137,6 +137,7 @@ enum SharedMediaCaptureAcceptedReleaseWriter {
         try boundary(released ? .beforeFinalSave : .beforeIntentSave)
         try files.check()
         guard try authority.header(context.container) == before else { throw SharedMediaStorageFailure.stale }
+        files.forgetAudit()
         try context.save()
         try boundary(released ? .afterFinalSave : .afterIntentSave)
         _ = try authority.header(context.container); try files.check()

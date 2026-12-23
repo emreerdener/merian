@@ -42,6 +42,7 @@ enum SharedMediaCaptureReleasePersistence {
         try boundary(released ? .beforeMemberReleaseSave : .beforeMemberIntentSave)
         try files.check()
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
+        files.forgetAudit()
         try context.save()
         try boundary(released ? .afterMemberReleaseSave : .afterMemberIntentSave)
         _ = try authority.header(container); try files.check()

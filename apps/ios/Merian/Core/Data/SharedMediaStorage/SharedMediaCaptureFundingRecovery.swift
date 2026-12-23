@@ -81,6 +81,7 @@ enum SharedMediaCaptureFundingRecovery {
         job.nextRunAt = due
         try files.check()
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
+        files.forgetAudit()
         try context.save()
         let readback = ModelContext(container); readback.autosaveEnabled = false
         let current = try committed(scanID: candidate.scanID, context: readback, authority: authority, files: files)

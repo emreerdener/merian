@@ -11,7 +11,7 @@ enum SharedMediaCaptureRemoteStageWriter {
                      availableBytes: () throws -> Int64, requireTarget: () throws -> Void = {},
                      boundary: (SharedMediaCaptureReservationBoundary) throws -> Void = { _ in }) async throws -> SharedMediaCaptureRemoteStage {
         let before = try authority.header(container)
-        let totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
+        let totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files, reuseUnchanged: true)
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
         let context = ModelContext(container); context.autosaveEnabled = false
         guard let saved = try SharedMediaCaptureSubmissionReceipt.matching(scanID: receipt.scanID,
@@ -46,7 +46,7 @@ enum SharedMediaCaptureRemoteStageWriter {
         try boundary(.beforeSave)
         try requireTarget()
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
-        try files.check(); try context.save()
+        try files.check(); files.forgetAudit(); try context.save()
         try boundary(.afterSave)
         _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
         let read = ModelContext(container); read.autosaveEnabled = false

@@ -55,6 +55,7 @@ enum SharedMediaCapturePreparationAbort {
                 let intent = try SharedMediaCaptureArtifactRetirement(request: artifact.request, stage: artifact.stage,
                     inventoryRevision: SharedMediaStoragePolicy.add(before.inventory.revision, 1),
                     partialIdentity: facts.partial, finalIdentity: facts.final, preparationSHA256: digest)
+                files.forgetAudit()
                 try SharedMediaCaptureRetirementWriter.persist(artifact, retirement: intent, container: container,
                     authority: authority, boundary: artifactBoundary)
                 guard let retained = try member(input, expected: saved, container: container) else { throw SharedMediaStorageFailure.conflict }
@@ -72,6 +73,7 @@ enum SharedMediaCapturePreparationAbort {
                 let header = try authority.header(container)
                 let released = try retirement.releasing(at: SharedMediaStoragePolicy.add(header.inventory.revision, 1),
                     request: artifact.request, stage: artifact.stage)
+                files.forgetAudit()
                 try SharedMediaCaptureRetirementWriter.persist(artifact, retirement: released, container: container,
                     authority: authority, boundary: artifactBoundary)
             }

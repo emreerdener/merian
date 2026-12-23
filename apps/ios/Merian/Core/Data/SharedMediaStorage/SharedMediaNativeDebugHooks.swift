@@ -58,6 +58,8 @@ final class SharedMediaNativeDebugHooks {
     var captureSubmissionWriteFault: ((SharedMediaCaptureReservationBoundary) throws -> Void)?
     var captureExecutionResponseReceived: (() throws -> Void)?
     var captureSubmissionAvailableBytes: Int64?
+    /// Called once for every pass that hashes the retained capture files.
+    var captureByteAudit: (() throws -> Void)?
     var captureArtifactWritePause: (@Sendable (Int) async -> Void)?
     var bootstrapFault: ((SharedMediaNativeBootstrapBoundary) throws -> Void)?
     var bootstrapAvailableBytes: Int64?
@@ -185,6 +187,10 @@ extension SharedMediaNativeOriginalOwner {
     }
     func setPreparationFault(_ fault: ((SharedMediaNativePreparationBoundary) throws -> Void)?, availableBytes: Int64? = nil, focusFactory: ImageFocusWorkFactory = .init(), fileEpochObserved: ((UUID) -> Void)? = nil) throws {
         try configureIdleDebugHooksForTesting(.preparation(fault, availableBytes, focusFactory, fileEpochObserved))
+    }
+    func configureCaptureByteAuditForTesting(_ observed: (() throws -> Void)?) throws {
+        guard TestExecutionCoordinator.isRunningTests, cancelActive == nil else { throw SharedMediaStorageFailure.closed }
+        debug.captureByteAudit = observed
     }
 }
 #endif

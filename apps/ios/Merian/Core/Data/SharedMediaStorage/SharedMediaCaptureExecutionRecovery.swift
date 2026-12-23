@@ -131,7 +131,7 @@ enum SharedMediaCaptureExecutionRecovery {
                                  authority: SharedMediaNativeAppOperationAuthority,
                                  files: SharedMediaCaptureArtifactFiles) async throws -> SharedMediaCaptureSubmissionReceipt.Snapshot {
         let before = try authority.header(container)
-        _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
+        _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files, reuseUnchanged: true)
         try files.check()
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
         let context = ModelContext(container); context.autosaveEnabled = false
@@ -208,7 +208,7 @@ enum SharedMediaCaptureExecutionRecovery {
                                boundary: (SharedMediaCaptureReservationBoundary) throws -> Void,
                                mutate: (OfflineJobRecord) throws -> Void) async throws -> Candidate {
         let before = try authority.header(container)
-        _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
+        _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files, reuseUnchanged: true)
         try files.check()
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
         let context = ModelContext(container); context.autosaveEnabled = false
@@ -226,6 +226,7 @@ enum SharedMediaCaptureExecutionRecovery {
         let writtenMetadata = job.metadataJSON
         try boundary(.beforeSave); try Task.checkCancellation(); try files.check()
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
+        files.forgetAudit()
         try context.save()
         try boundary(.afterSave); try files.check()
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }

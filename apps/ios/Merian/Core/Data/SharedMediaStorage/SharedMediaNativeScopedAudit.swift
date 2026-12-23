@@ -102,14 +102,17 @@ struct SharedMediaNativeScopedAudit {
                               header: @escaping () throws -> SharedMediaNativeAppEligibility.Header,
                               readCheckpoint: (() throws -> SharedMediaNativeAppEligibility.Header)? = nil,
                               betweenPages: @escaping () async throws -> Void,
-                              configure: (inout Self) -> Void) async throws -> SharedMediaNativeScopedSnapshot {
+                              configure: (inout Self) -> Void,
+                              verified: (SharedMediaOrdinaryInspection) -> Void = { _ in }) async throws -> SharedMediaNativeScopedSnapshot {
         let expected = try header(), read = readCheckpoint ?? header
         let result = try await SharedMediaCaptureArtifactInspection.withVerifiedOrdinary(container: container, profile: profile,
             files: files, cleanupTarget: cleanupTarget, checkpoint: {
                 guard try read() == expected else { throw SharedMediaStorageFailure.stale }
             }) { ordinary in
-                try await runAppRead(container: container, profile: { profile }, header: header,
+                let snapshot = try await runAppRead(container: container, profile: { profile }, header: header,
                     readCheckpoint: readCheckpoint, betweenPages: betweenPages, configure: configure, ordinary: ordinary)
+                verified(ordinary)
+                return snapshot
             }
         guard try header() == expected else { throw SharedMediaStorageFailure.stale }
         return result
@@ -118,8 +121,8 @@ struct SharedMediaNativeScopedAudit {
     static func verifyCaptureAdmission(container: ModelContainer, profile: SharedMediaNativeAppProfile,
                                        header: @escaping () throws -> SharedMediaNativeAppEligibility.Header,
                                        readCheckpoint: (() throws -> SharedMediaNativeAppEligibility.Header)? = nil,
-                                       ordinary: SharedMediaOrdinaryInspection) async throws {
-        _ = try await runAppRead(container: container, profile: { profile }, header: header,
+                                       ordinary: SharedMediaOrdinaryInspection) async throws -> SharedMediaNativeScopedSnapshot {
+        try await runAppRead(container: container, profile: { profile }, header: header,
             readCheckpoint: readCheckpoint, betweenPages: { await Task.yield() }, configure: { _ in }, ordinary: ordinary)
     }
 

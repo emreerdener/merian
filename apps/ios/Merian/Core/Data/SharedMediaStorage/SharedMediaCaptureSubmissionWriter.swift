@@ -15,7 +15,7 @@ enum SharedMediaCaptureSubmissionWriter {
         try input.validate(plan: plan)
         guard plan.ownerID == authority.profile.ownerID else { throw SharedMediaStorageFailure.conflict }
         let before = try authority.header(container)
-        var totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
+        var totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files, reuseUnchanged: true)
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
         let context = ModelContext(container); context.autosaveEnabled = false
         if let saved = try SharedMediaCaptureSubmissionReceipt.matching(scanID: plan.scanID, generation: plan.generation, in: context) {
@@ -66,10 +66,11 @@ enum SharedMediaCaptureSubmissionWriter {
         inventory.revision = try SharedMediaStoragePolicy.add(inventory.revision, 1)
         try boundary(.beforeSave)
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
-        try files.check(); try SharedMediaCaptureStageRevision.save(context, scanID: plan.scanID, authority: authority)
+        try files.check(); files.forgetAudit(); try SharedMediaCaptureStageRevision.save(context, scanID: plan.scanID, authority: authority)
         try boundary(.afterSave)
         _ = try authority.header(container)
-        _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
+        // Each photo step starts from this audit, so it includes their graph.
+        _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files, verifyAdmissionGraph: true)
         let readback = ModelContext(container); readback.autosaveEnabled = false
         guard let saved = try SharedMediaCaptureSubmissionReceipt.matching(scanID: plan.scanID, generation: plan.generation, in: readback), saved.submission == value else {
             throw SharedMediaStorageFailure.conflict

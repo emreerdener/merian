@@ -12,7 +12,7 @@ enum SharedMediaCaptureAcceptance {
                        availableBytes: () throws -> Int64,
                        boundary: (SharedMediaCaptureReservationBoundary) throws -> Void = { _ in }) async throws -> SharedMediaCaptureSubmissionAcceptance {
         let before = try authority.header(container)
-        let totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)
+        let totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files, reuseUnchanged: true)
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
         let context = ModelContext(container); context.autosaveEnabled = false
         guard let saved = try SharedMediaCaptureSubmissionReceipt.matching(scanID: scanID, generation: generation, in: context),
@@ -51,7 +51,7 @@ enum SharedMediaCaptureAcceptance {
         try queue.requireRows(rows)
         try boundary(.beforeSave)
         guard try authority.header(container) == before else { throw SharedMediaStorageFailure.stale }
-        try files.check(); try SharedMediaCaptureStageRevision.save(context, scanID: scanID, authority: authority)
+        try files.check(); files.forgetAudit(); try SharedMediaCaptureStageRevision.save(context, scanID: scanID, authority: authority)
         try boundary(.afterSave)
         _ = try authority.header(container)
         _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)

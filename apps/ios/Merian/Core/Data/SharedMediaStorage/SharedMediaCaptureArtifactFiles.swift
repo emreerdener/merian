@@ -22,6 +22,16 @@ final class SharedMediaCaptureArtifactFiles {
         var timestampDrift: SharedMediaInboxFileIdentity?
     }
 
+    /// Facts from one complete audit inside this exclusive borrow. They never
+    /// outlive it, and any save discards them. See `unchangedAudit`.
+    struct AuditReceipt {
+        let header: SharedMediaNativeAppEligibility.Header
+        let totals: SharedMediaStoragePolicy.Totals?
+        let graph: SharedMediaNativeScopedSnapshot?
+        fileprivate let physical: [String: String]
+    }
+
+    private var lastAudit: AuditReceipt?
     private let validateControls: () throws -> Void
     private let isErasure: Bool
     private let rootURL: URL
@@ -68,6 +78,47 @@ final class SharedMediaCaptureArtifactFiles {
         if isErasure { return try check() }
         try Task.checkCancellation()
         try SharedMediaNativeLockedRoot.requireCapture((root, child), at: rootURL, binding: binding)
+    }
+
+    /// Returns the last audit only while nothing it covered can have changed:
+    /// full controls, the exact header, and every file's exact identity must
+    /// still match. It may replace a repeated audit before a write. A save calls
+    /// `forgetAudit`, because some receipts change without a new header.
+    func unchangedAudit(header: SharedMediaNativeAppEligibility.Header) throws -> AuditReceipt? {
+        guard !isErasure, let saved = lastAudit else { return nil }
+        try check()
+        guard saved.header == header, physicalStamp() == saved.physical else { lastAudit = nil; return nil }
+        return saved
+    }
+
+    func forgetAudit() { lastAudit = nil }
+
+    /// `before` was read ahead of the audit. An equal stamp now proves that no
+    /// file moved or changed while the audit was hashing it.
+    func rememberAudit(header: SharedMediaNativeAppEligibility.Header, totals: SharedMediaStoragePolicy.Totals?,
+                       graph: SharedMediaNativeScopedSnapshot?, before: [String: String]?) {
+        guard !isErasure, let before, physicalStamp() == before else { lastAudit = nil; return }
+        lastAudit = .init(header: header, totals: totals, graph: graph, physical: before)
+    }
+
+    /// Nil when the namespace cannot be described exactly. Callers then audit.
+    func physicalStamp() -> [String: String]? {
+        guard let stamp = try? directoryStamp() else { return nil }
+        var result = ["": stamp]
+        let fd = openat(child, ".", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        guard let directory = fdopendir(fd) else { Darwin.close(fd); return nil }
+        defer { closedir(directory) }
+        while true {
+            errno = 0
+            guard let entry = readdir(directory) else { return errno == 0 ? result : nil }
+            let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) { String(cString: $0) }
+            }
+            if name == "." || name == ".." { continue }
+            guard result.count <= 4_096, let value = try? identity(name) else { return nil }
+            result[name] = value.exact
+        }
     }
 
     /// The empty partial's inode must be durable before bytes are copied. An
@@ -212,8 +263,9 @@ final class SharedMediaCaptureArtifactFiles {
         try afterByteAudit?()
         #endif
         try current()
-        // Re-read the bounded ledger after hashing and enumeration. Never save
-        // this snapshot as a reusable authorization to bypass a later audit.
+        // Re-read the bounded ledger after hashing and enumeration. This
+        // snapshot never authorizes a later step. `unchangedAudit` owns the
+        // only reuse, and it re-proves the controls, header and files first.
         var finalPhysical: Int64 = 0, finalAmbiguous: Int64 = 0
         let finalLedger = try audit { value in
             let observed = try self.observe(value, allowTimestampDrift: !requireExactReadyIdentity)
