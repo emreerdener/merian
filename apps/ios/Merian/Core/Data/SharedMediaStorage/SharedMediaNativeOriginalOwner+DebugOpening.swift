@@ -40,6 +40,39 @@ extension SharedMediaNativeOriginalOwner {
         let result = try await debugOpen(container: container, request: .scoped(authorityRoot, photoRoot, inboxRoot, inventoryID, pagePause))
         guard case .dispatch(let snapshot) = result else { throw SharedMediaStorageFailure.closed }; return snapshot
     }
+
+    func configureCaptureRootRecoveryForTesting(fault: ((SharedMediaCaptureRootBoundary) throws -> Void)?) throws {
+        try configureCaptureHooksForTesting { $0.captureRootFault = fault }
+    }
+    func configureCaptureDraftJournalForTesting(_ fault: ((SharedMediaCaptureDraftJournalBoundary) throws -> Void)?) throws {
+        try configureCaptureHooksForTesting { $0.captureDraftJournalFault = fault }
+    }
+    func configureCaptureSourceDiscardForTesting(_ fault: ((SharedMediaCaptureSourceDiscardBoundary) throws -> Void)?) throws {
+        try configureCaptureHooksForTesting { $0.captureSourceDiscardFault = fault }
+    }
+    func configureCaptureAcceptedReleaseForTesting(_ fault: ((SharedMediaCaptureReleaseBoundary) throws -> Void)?) throws {
+        try configureCaptureHooksForTesting { $0.captureAcceptedReleaseFault = fault }
+    }
+    func configureCaptureArtifactWritingForTesting(fault: ((SharedMediaCaptureArtifactWriteBoundary) throws -> Void)? = nil,
+                                                   pause: (@Sendable (Int) async -> Void)? = nil) throws {
+        try configureCaptureHooksForTesting {
+            $0.captureArtifactWriteFault = fault
+            $0.captureArtifactWritePause = pause
+        }
+    }
+    func configureCaptureByteAuditForTesting(_ observed: (() throws -> Void)?) throws {
+        try configureCaptureHooksForTesting { $0.captureByteAudit = observed }
+    }
+    func configureCaptureSubmissionWritingForTesting(fault: ((SharedMediaCaptureReservationBoundary) throws -> Void)? = nil,
+                                                     availableBytes: Int64? = nil) throws {
+        try configureCaptureHooksForTesting {
+            $0.captureSubmissionWriteFault = fault
+            $0.captureSubmissionAvailableBytes = availableBytes
+        }
+    }
+    func configureCaptureExecutionForTesting(afterResponse: @escaping () throws -> Void) throws {
+        try configureCaptureHooksForTesting { $0.captureExecutionResponseReceived = afterResponse }
+    }
 }
 
 @MainActor

@@ -14,6 +14,15 @@ struct SharedMediaNativeScopeIdentity: Equatable, Sendable {
     }
 }
 
+/// Database facts only. Does not assert files exist or authorize their use.
+struct SharedMediaNativeScopedSnapshot: Equatable, Sendable {
+    let inventory: SharedMediaStorageSnapshot
+    let pendingPackages: Int
+    let consumers: Int64
+    let receipts: Int64
+    let allocations: Int64
+}
+
 /// Separate, strict read-only profile. Qualification formats are never converted.
 @MainActor
 enum SharedMediaNativeScopedEligibility {

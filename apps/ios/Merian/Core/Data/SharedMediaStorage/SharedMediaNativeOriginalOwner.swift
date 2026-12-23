@@ -103,43 +103,12 @@ final class SharedMediaNativeOriginalOwner {
         guard phase == .unopened else { throw SharedMediaStorageFailure.closed }
         debug.scopedPagePause = pause; debug.bootstrapFault = fault; debug.inspectionTrace = trace
     }
-    func configureCaptureRootRecoveryForTesting(fault: ((SharedMediaCaptureRootBoundary) throws -> Void)?) throws {
+    /// The one gate for capture fault hooks: test runs only, between operations.
+    func configureCaptureHooksForTesting(_ update: (SharedMediaNativeDebugHooks) -> Void) throws {
         guard TestExecutionCoordinator.isRunningTests, cancelActive == nil else { throw SharedMediaStorageFailure.closed }
-        debug.captureRootFault = fault
-    }
-    func configureCaptureDraftJournalForTesting(_ fault: ((SharedMediaCaptureDraftJournalBoundary) throws -> Void)?) throws {
-        guard TestExecutionCoordinator.isRunningTests, cancelActive == nil else { throw SharedMediaStorageFailure.closed }
-        debug.captureDraftJournalFault = fault
-    }
-    func configureCaptureSourceDiscardForTesting(_ fault: ((SharedMediaCaptureSourceDiscardBoundary) throws -> Void)?) throws {
-        guard TestExecutionCoordinator.isRunningTests, cancelActive == nil else { throw SharedMediaStorageFailure.closed }
-        debug.captureSourceDiscardFault = fault
-    }
-    func configureCaptureAcceptedReleaseForTesting(_ fault: ((SharedMediaCaptureReleaseBoundary) throws -> Void)?) throws {
-        guard TestExecutionCoordinator.isRunningTests, cancelActive == nil else { throw SharedMediaStorageFailure.closed }
-        debug.captureAcceptedReleaseFault = fault
-    }
-
-    func configureCaptureArtifactWritingForTesting(fault: ((SharedMediaCaptureArtifactWriteBoundary) throws -> Void)? = nil,
-                                                   pause: (@Sendable (Int) async -> Void)? = nil) throws {
-        guard TestExecutionCoordinator.isRunningTests, cancelActive == nil else { throw SharedMediaStorageFailure.closed }
-        debug.captureArtifactWriteFault = fault
-        debug.captureArtifactWritePause = pause
-    }
-    func configureCaptureByteAuditForTesting(_ observed: (() throws -> Void)?) throws {
-        guard TestExecutionCoordinator.isRunningTests, cancelActive == nil else { throw SharedMediaStorageFailure.closed }
-        debug.captureByteAudit = observed
-    }
-    func configureCaptureSubmissionWritingForTesting(fault: ((SharedMediaCaptureReservationBoundary) throws -> Void)? = nil,
-                                                     availableBytes: Int64? = nil) throws {
-        guard TestExecutionCoordinator.isRunningTests, cancelActive == nil else { throw SharedMediaStorageFailure.closed }
-        debug.captureSubmissionWriteFault = fault; debug.captureSubmissionAvailableBytes = availableBytes
+        update(debug)
     }
     func captureResponseReceivedForTesting() throws { try debug.captureExecutionResponseReceived?() }
-    func configureCaptureExecutionForTesting(afterResponse: @escaping () throws -> Void) throws {
-        guard TestExecutionCoordinator.isRunningTests, cancelActive == nil else { throw SharedMediaStorageFailure.closed }
-        debug.captureExecutionResponseReceived = afterResponse
-    }
     static func debugOwner(account: PhotoOriginalPreparationOwner.AccountAccess, drain: SharedMediaNativeOriginalDrain,
                            kind: SharedMediaNativeOriginalOpenKind) throws -> SharedMediaNativeOriginalOwner {
         try .init(account: account, drain: drain, openKind: kind)

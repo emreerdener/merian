@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import Foundation
 import SwiftData
@@ -533,85 +532,5 @@ final class SharedMediaCaptureArtifactFiles {
             guard count <= maximum else { throw SharedMediaStorageFailure.conflict }
             try await body(name)
         }
-    }
-}
-
-/// The descriptor is transferred once and never escapes this I/O actor.
-private actor SharedMediaCaptureArtifactByteReader {
-    private let descriptor: Int32
-    init(descriptor: Int32) { self.descriptor = descriptor }
-    deinit { Darwin.close(descriptor) }
-
-    func verify(expected: SharedMediaInboxFileIdentity, request: SharedMediaCaptureArtifactRequest) throws {
-        _ = try read(expected: expected, request: request, collect: false)
-    }
-
-    func read(expected: SharedMediaInboxFileIdentity, request: SharedMediaCaptureArtifactRequest, collect: Bool) throws -> Data {
-        func requireIdentity() throws {
-            var info = stat()
-            guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
-                  "\(info.st_dev):\(info.st_ino):\(info.st_size):\(info.st_mtimespec.tv_sec):\(info.st_mtimespec.tv_nsec):\(info.st_ctimespec.tv_sec):\(info.st_ctimespec.tv_nsec)" == expected.exact else {
-                throw SharedMediaStorageFailure.conflict
-            }
-        }
-        try requireIdentity()
-        var hash = SHA256(), count: Int64 = 0, buffer = [UInt8](repeating: 0, count: 65_536), bytes = Data()
-        while true {
-            try Task.checkCancellation()
-            let amount = Darwin.read(descriptor, &buffer, buffer.count)
-            if amount < 0 && errno == EINTR { continue }
-            guard amount >= 0 else { throw SharedMediaStorageFailure.unavailable }
-            if amount == 0 { break }
-            count = try SharedMediaStoragePolicy.add(count, Int64(amount))
-            guard count <= request.byteCount else { throw SharedMediaStorageFailure.conflict }
-            hash.update(data: buffer.prefix(amount))
-            if collect { bytes.append(contentsOf: buffer.prefix(amount)) }
-        }
-        try Task.checkCancellation(); try requireIdentity()
-        guard count == request.byteCount, hash.finalize().map({ String(format: "%02x", $0) }).joined() == request.sha256 else {
-            SharedMediaOpeningDiagnostics.captureReadyFile(.contentChanged)
-            throw SharedMediaStorageFailure.conflict
-        }
-        return bytes
-    }
-}
-
-/// Bounded I/O runs away from the main actor. A recorded partial may be
-/// rewritten after interruption, but its descriptor must still name that inode.
-private actor SharedMediaCaptureArtifactByteWriter {
-    private let descriptor: Int32
-    #if DEBUG
-    private var pause: (@Sendable (Int) async -> Void)?
-    func configurePause(_ pause: (@Sendable (Int) async -> Void)?) { self.pause = pause }
-    #endif
-    init(descriptor: Int32) { self.descriptor = descriptor }
-    deinit { Darwin.close(descriptor) }
-
-    func write(_ bytes: Data, expected: SharedMediaInboxFileIdentity,
-               request: SharedMediaCaptureArtifactRequest) async throws {
-        try Task.checkCancellation()
-        var info = stat()
-        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
-              "\(info.st_dev):\(info.st_ino):\(info.st_size):\(info.st_mtimespec.tv_sec):\(info.st_mtimespec.tv_nsec):\(info.st_ctimespec.tv_sec):\(info.st_ctimespec.tv_nsec)" == expected.exact,
-              bytes.count == request.byteCount, SharedMediaAcquisitionEncoding.digest(bytes) == request.sha256 else {
-            throw SharedMediaStorageFailure.conflict
-        }
-        guard ftruncate(descriptor, 0) == 0 else { throw SharedMediaStorageFailure.unavailable }
-        var offset = 0
-        while offset < bytes.count {
-            try Task.checkCancellation()
-            let count = try bytes.withUnsafeBytes { buffer -> Int in
-                guard let base = buffer.baseAddress else { throw SharedMediaStorageFailure.invalid }
-                return Darwin.pwrite(descriptor, base.advanced(by: offset), min(65_536, buffer.count - offset), off_t(offset))
-            }
-            if count < 0 && errno == EINTR { continue }
-            guard count > 0 else { throw SharedMediaStorageFailure.unavailable }
-            offset += count
-            #if DEBUG
-            await pause?(offset)
-            #endif
-        }
-        guard fsync(descriptor) == 0 else { throw SharedMediaStorageFailure.unavailable }
-        try Task.checkCancellation()
     }
 }

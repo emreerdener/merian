@@ -60,6 +60,44 @@ enum SharedMediaCaptureDispatchQualification {
         try checkpoint()
         return pending
     }
+
+    /// The repository supplies every validation and keeps each grant and file
+    /// fence. This only orders the graph audit between two equal qualifications.
+    static func inspect(_ container: ModelContainer, files: SharedMediaCaptureArtifactFiles,
+                        grant: SharedMediaNativeAppDispatchGrant, qualify: Bool, cleanupTarget: UUID?,
+                        authority: SharedMediaNativeAppOperationAuthority?,
+                        databaseHeader: () throws -> SharedMediaNativeAppEligibility.Header,
+                        header: @escaping () throws -> SharedMediaNativeAppEligibility.Header,
+                        readCheckpoint: @escaping () throws -> SharedMediaNativeAppEligibility.Header,
+                        betweenPages: @escaping () async throws -> Void) async throws
+        -> (snapshot: SharedMediaNativeScopedSnapshot, pending: Set<UUID>) {
+        let before = try databaseHeader()
+        func check() throws {
+            try grant.validate()
+            guard try databaseHeader() == before else { throw SharedMediaStorageFailure.stale }
+        }
+        func generations() throws -> Set<UUID> {
+            try pendingGenerations(container: container, profile: grant.profile,
+                rootBindingSHA256: files.rootBindingSHA256, checkpoint: check)
+        }
+        let pending = qualify ? try generations() : []
+        let result: SharedMediaNativeScopedSnapshot
+        if let authority, cleanupTarget == nil {
+            // Always a fresh audit. The operation that asked for it may then
+            // use its result while this borrow and every audited fact hold.
+            result = try await SharedMediaCaptureBudget.auditGraph(container, authority: authority, files: files,
+                betweenPages: betweenPages, configure: { grant.configureInspection(&$0) })
+        } else {
+            result = try await SharedMediaNativeScopedAudit.runAppCapture(container: container, profile: grant.profile,
+                files: files, cleanupTarget: cleanupTarget, header: header, readCheckpoint: readCheckpoint,
+                betweenPages: betweenPages, configure: { grant.configureInspection(&$0) })
+        }
+        if qualify {
+            guard try generations() == pending else { throw SharedMediaStorageFailure.stale }
+        }
+        try check()
+        return (result, pending)
+    }
 }
 
 /// Stable queue ownership survives attempt counters and retry scheduling. The

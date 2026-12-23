@@ -1,15 +1,6 @@
 import Foundation
 import SwiftData
 
-/// Database facts only. Does not assert files exist or authorize their use.
-struct SharedMediaNativeScopedSnapshot: Equatable, Sendable {
-    let inventory: SharedMediaStorageSnapshot
-    let pendingPackages: Int
-    let consumers: Int64
-    let receipts: Int64
-    let allocations: Int64
-}
-
 /// Audits only inventory-anchored native records. Completely unanchored rows
 /// cannot be distinguished from ordinary app data and are not adopted or repaired.
 /// Contexts/models never survive a page await. Retained-library size is uncapped.
