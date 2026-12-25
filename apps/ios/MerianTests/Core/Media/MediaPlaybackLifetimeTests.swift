@@ -5,10 +5,13 @@ import Testing
 @Suite("Media preview actual-reader lifetime", .serialized)
 @MainActor
 struct MediaPlaybackLifetimeTests {
+    // Share the tests' actor: otherwise release() can run after `entered` is
+    // visible but before the continuation is stored, and wait() never returns.
+    @MainActor
     private final class Gate {
-        var entered = false
-        var waiter: CheckedContinuation<Void, Never>?
-        func wait() async { entered = true; await withCheckedContinuation { waiter = $0 } }
+        private(set) var entered = false
+        private var waiter: CheckedContinuation<Void, Never>?
+        func wait() async { await withCheckedContinuation { waiter = $0; entered = true } }
         func release() { waiter?.resume(); waiter = nil }
     }
 

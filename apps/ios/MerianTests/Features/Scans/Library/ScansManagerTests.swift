@@ -8,7 +8,8 @@ private final class SharedExplorePostLookup {
 
 @MainActor
 final class ScansManagerTests: XCTestCase {
-    private static let asynchronousDebugEventTimeout: TimeInterval = 10
+    // A hang guard, not a speed check: hosted simulators can stall for seconds.
+    private static let asynchronousDebugEventTimeout: TimeInterval = 60
     
     var searchManager: ScansManager!
     var container: ModelContainer!

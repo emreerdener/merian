@@ -88,8 +88,10 @@ extension CaptureTerminalAcceptanceTests {
         } else if video {
             let fixture = try await VideoAudioFixture(channels: 1)
             videoFixture = fixture
-            let prepared = try await CaptureScanVideoMediaPreparer.prepare(.init(videoURL: fixture.videoURL,
-                duration: 1, composingCenter: 0.5, isProActive: true))
+            let prepared = try await CaptureScanVideoMediaPreparer.$preparingFixtureVideo.withValue(true) {
+                try await CaptureScanVideoMediaPreparer.prepare(.init(videoURL: fixture.videoURL,
+                    duration: 1, composingCenter: 0.5, isProActive: true))
+            }
             preparedPlayback = prepared.playback.fileURL
             let audio = try #require(prepared.audioFilePath)
             adoptedPaths.append(audio)
