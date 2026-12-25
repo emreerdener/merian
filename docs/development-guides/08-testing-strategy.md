@@ -3014,12 +3014,14 @@ its same-commit Deployment Check independently of branch rules.
 
 Distribution is deliberately outside CI. Only after exact-SHA **iOS Build and
 Test** (or the reviewed consolidation TestFlight assessment for this beta
-candidate), applicable dedicated integration and app-release acceptance pass,
-and distribution is explicitly authorized, an operator archives the clean
-revision with Xcode and uploads it with Organizer **TestFlight & App Store**.
-Automatic signing and **Manage version and build number** remain enabled. Apple
-credentials stay in Xcode and the macOS Keychain; no workflow receives signing
-certificates or App Store Connect private keys.
+candidate, or
+[combined test results](14-ios-release-versioning.md#combined-test-results-for-internal-testflight)
+for an internal-only upload), applicable dedicated integration and app-release
+acceptance pass, and distribution is explicitly authorized, an operator archives
+the clean revision with Xcode and uploads it with Organizer **TestFlight & App
+Store**. Automatic signing and **Manage version and build number** remain
+enabled. Apple credentials stay in Xcode and the macOS Keychain; no workflow
+receives signing certificates or App Store Connect private keys.
 
 `scripts/test-ios-xcode-release-workflow.sh` proves that:
 

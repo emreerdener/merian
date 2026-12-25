@@ -88,6 +88,10 @@ verifier cannot consume its overall conclusion as a pass. The original failed
 run remains failed. External distribution and backend mutation requirements are
 unchanged.
 
+An internal-only upload may instead use
+[combined test results](../development-guides/14-ios-release-versioning.md#combined-test-results-for-internal-testflight)
+from several runs and the owner's Mac. Passing in one run is not required.
+
 Only production mutation jobs share the production concurrency lock; validation
 runs remain independent so later pushes cannot cancel an earlier candidate's
 coverage. GitHub's pending-production queue may supersede an older pending job;

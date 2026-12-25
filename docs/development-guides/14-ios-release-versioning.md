@@ -218,9 +218,12 @@ make validate-ios-transport-security
 make validate-ios-versioning
 ```
 
-The checkout must be clean. Obtain **iOS Build and Test** on that SHA before
-distributing. The reviewed November consolidation beta retains its policy-bound
-assessment. An internal-only upload can instead use the
+The checkout must be clean. For an internal-only upload, use
+[combined test results](#combined-test-results-for-internal-testflight). For
+external testers or the App Store, obtain one complete **iOS Build and Test**
+run on that SHA before distributing. The reviewed November consolidation beta
+retains its policy-bound assessment. An internal-only upload can also use the
+automated
 [reviewed unit results procedure](08-testing-strategy.md#reviewed-unit-results-for-internal-testflight).
 Verify the exact new SHA, the successful **Internal TestFlight evidence** job,
 the source and fresh group records, independent impact review and the expected
@@ -235,7 +238,30 @@ the archive uploaded to Apple.
 
 For the December 13 timeout repair, confirm the 14 original group receipts, two
 fresh groups and exact-source Startup Safety discovery and execution on `main`.
-Never replace a failed group with a union of passing cases from different runs.
+Never replace a failed group in that automated assessment with a union of
+passing cases from different runs.
+
+#### Combined test results for internal TestFlight
+
+Owner decision, December 25, 2026: an internal-only upload does not need every
+test to pass in one run. Results may be combined across hosted runs, retries and
+the owner's Mac when all of these are true:
+
+1. Every ordinary unit suite has passed in full at least once on the release
+   commit. Mac results come from `scripts/local-ios-build.py`.
+2. Every failed or timed-out test has a recorded cause and has since passed on
+   the same commit. An unexplained failure, or one caused by the app, blocks the
+   upload.
+3. The six UI checks, the unsigned Release archive and Startup Safety have
+   passed on the release commit.
+4. Results from an earlier commit count only when every later change is limited
+   to Markdown, `apps/ios/MerianTests/` or `apps/ios/TestSupport/`. Rerun the
+   suites affected by changed test files.
+
+Record the commit, run links, local logs and failure explanations with the
+release evidence. A person makes this assessment; the hosted run keeps its real
+conclusion. Use Organizer's **TestFlight Internal Only** option. Backend,
+consent, device, signing and upload authorization requirements are unchanged.
 
 ### 2. Create one local archive
 
@@ -286,10 +312,10 @@ In the Organizer archive window:
 
 1. Select the archive just created.
 2. Click **Distribute App**.
-3. For a build qualified with reviewed unit results, choose **TestFlight
-   Internal Only** and restrict assignment to the explicitly authorized internal
-   group. For a normally qualified distributable build, choose **TestFlight &
-   App Store**.
+3. For a build qualified with combined or reviewed unit results, choose
+   **TestFlight Internal Only** and restrict assignment to the explicitly
+   authorized internal group. For a normally qualified distributable build,
+   choose **TestFlight & App Store**.
 4. Choose **Upload** and the recommended distribution options.
 5. Keep **Manage version and build number** enabled.
 6. Keep automatic signing enabled and allow Xcode to manage distribution

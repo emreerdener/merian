@@ -39,6 +39,10 @@ Canonical procedure: `docs/development-guides/14-ios-release-versioning.md`.
   expected production refusal. Require fresh Startup Safety, UI, archive,
   exact-source backend and all other applicable checks. Use TestFlight Internal
   Only. Never count this as an external beta, App Review or deployment pass.
+- An **internal-only** TestFlight build may instead use
+  [combined test results](../../../docs/development-guides/14-ios-release-versioning.md#combined-test-results-for-internal-testflight)
+  from several runs and the owner's Mac. Do not require every suite to pass in
+  one run for this audience.
 - Xcode Organizer is the sole distribution authority: Product → Archive, then
   Organizer → Distribute App. Do not add CI/Fastlane signing or upload logic.
 - Treat upload, processing, internal distribution, external distribution, and
