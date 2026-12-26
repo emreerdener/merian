@@ -168,7 +168,11 @@ matching.
 
 Prompt, candidate, thinking, cached, tool, and total counters are separate.
 Cache is a subset of prompt tokens. Nonzero thinking is valid. Partial evidence
-remains partial; missing/invalid counters are not invented as zero. Identity,
+remains partial; missing/invalid counters are not invented as zero in the
+receipt. Gemini omits optional thinking, cached, and tool counters when they are
+zero, so pricing reads an omitted optional counter as zero only when
+`usageConsistent` is true and the provider total balances. Missing required
+counters, invalid counters, and unbalanced totals stay unresolved. Identity,
 finish status, and valid counters are extracted before semantic answer
 rejection. Unparseable/oversized responses and unknown pricing preserve
 unresolved liability.

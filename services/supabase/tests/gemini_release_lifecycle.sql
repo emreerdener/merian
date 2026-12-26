@@ -53,6 +53,8 @@ DECLARE case_id TEXT; claim JSONB; rid UUID:=(SELECT id FROM test_release); dige
 BEGIN
  SELECT configuration_digest INTO digest FROM internal.gemini_activation_releases WHERE id=rid;
  receipt:='{"returnedModel":"gemini-3.5-flash-lite","usage":{"promptTokens":10,"candidateTokens":2,"thinkingTokens":3,"cachedTokens":0,"toolTokens":0,"totalTokens":15,"modalityBreakdown":{"prompt":{},"cached":{},"candidates":{},"tool":{}}},"usageConsistent":true,"finishReason":"STOP","failure":null}';
+ -- Match real responses: Gemini omits optional counters that are zero.
+ receipt:=jsonb_set(receipt,'{usage}',receipt->'usage'||'{"cachedTokens":null,"toolTokens":null}');
  FOR case_id IN SELECT 'case_'||n FROM generate_series(1,8) n LOOP
   claim:=public.claim_gemini_release_smoke(rid,case_id,digest);
   PERFORM public.advance_gemini_release_smoke(rid,case_id,(claim->>'owner_token')::UUID,'dispatch');
