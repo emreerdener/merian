@@ -99,6 +99,41 @@ final class ConsentCloudSessionCoordinatorTests: XCTestCase {
         XCTAssertEqual(cloudSession.finishedLeases, [lease])
     }
 
+    func testOnboardingConsentDoesNotDeadlockGuestSessionBootstrap() async throws {
+        let userId = UUID(
+            uuidString: "30000000-0000-4000-8000-000000000004"
+        )!
+        let lease = AccountBoundWorkLease(
+            id: UUID(),
+            session: .init(userID: userId, isAnonymous: true)
+        )
+        let cloudSession = CloudSessionDependenciesSpy(
+            session: lease.session,
+            lease: lease
+        )
+        let bootstrapped = expectation(description: "Guest session created")
+        let synchronized = expectation(description: "Consent synchronized")
+        var manager: ConsentManager!
+        // The live bootstrap drains consent work before it creates a session.
+        cloudSession.initializeGhostSession = {
+            await manager.cancelAndAwaitAccountBoundWorkForAuthTransition()
+            bootstrapped.fulfill()
+            return true
+        }
+        manager = makeManager(
+            sdkUserId: userId,
+            cloudSessionDependencies: cloudSession.dependencies,
+            synchronizationOperation: { _ in synchronized.fulfill() }
+        )
+
+        try manager.confirmAdultAndAcceptCurrentTermsAndGrantGemini(
+            analyticsEnabled: false
+        )
+
+        await fulfillment(of: [bootstrapped, synchronized], timeout: 10, enforceOrder: true)
+        XCTAssertEqual(manager.currentSessionUserId, userId)
+    }
+
     func testInferenceSynchronizesBindableUnownedConsentAfterAdoption() async throws {
         let userId = UUID(
             uuidString: "30000000-0000-4000-8000-000000000005"

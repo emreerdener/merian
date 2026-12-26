@@ -47,7 +47,9 @@ presentation layer.
   account lease, session, generation, and cancellation fences without a direct
   Supabase dependency. After suspended inference synchronization it rechecks
   cancellation, lease ownership, and generation before interpreting cloud proof;
-  cancellation or identity invalidation never creates a reapproval marker.
+  cancellation or identity invalidation never creates a reapproval marker. Guest
+  session bootstrap runs outside the registered synchronization tasks because
+  bootstrap drains those tasks before it creates a session.
 - `Coordinators/ConsentRealtimeCoordinator.swift` owns the account-scoped
   subscription identity, listener and retry tasks, generation fences, bounded
   retry state, stale-event rejection, deinitialization-triggered teardown, and

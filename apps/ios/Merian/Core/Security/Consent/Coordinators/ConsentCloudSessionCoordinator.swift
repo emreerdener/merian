@@ -172,12 +172,21 @@ final class ConsentCloudSessionCoordinator {
               !dependencies.isAccountDeletionCleanupPending() else {
             return
         }
+        if createAnonymousSessionIfNeeded {
+            // Bootstrap drains every registered synchronization task before it
+            // creates a session, so waiting for it inside one would deadlock.
+            Task { @MainActor [weak self, weak manager, dependencies] in
+                _ = await dependencies.initializeGhostSession()
+                guard let self, let manager else { return }
+                self.scheduleSynchronization(
+                    manager: manager,
+                    createAnonymousSessionIfNeeded: false
+                )
+            }
+            return
+        }
         synchronizationCoordinator.schedule { @MainActor [weak self, weak manager] in
             guard let self, let manager else { return }
-            guard !Task.isCancelled else { return }
-            if createAnonymousSessionIfNeeded {
-                _ = await self.dependencies.initializeGhostSession()
-            }
             guard !Task.isCancelled else { return }
             do {
                 try await self.synchronizeWithCurrentSession(manager: manager)
