@@ -834,10 +834,9 @@ See the focused
   Wikipedia and GBIF hydration calls use the service's private `externalSession`
   with its own `URLSessionConfiguration` (`timeoutIntervalForRequest = 5`,
   `timeoutIntervalForResource = 10`, `httpShouldSetCookies = false`,
-  `urlCache = nil`). This session is isolated from the Supabase session so TLS
-  pinning for `*.supabase.co` is never applied to public third-party endpoints,
-  and the connection pool is independent from the Supabase auth pool. The
-  service accepts an injected data-loader closure for deterministic tests.
+  `urlCache = nil`). This session is isolated from the Supabase session so its
+  connection pool is independent from the Supabase pools. The service accepts an
+  injected data-loader closure for deterministic tests.
 
 **Multi-File Structure**: The inference layer is split across focused owners:
 
@@ -2375,38 +2374,24 @@ consults that Keychain entry.
   regardless of the per-request timeout), `httpMaximumConnectionsPerHost = 6`,
   `httpShouldSetCookies = false`, `waitsForConnectivity = false`,
   `urlCache = nil`. Its bounded dispatch overload adds a caller-selected request
-  and wall-clock deadline without constructing a second session or retrying. TLS
-  pinning via `MerianTLSDelegate` is applied only to `supabase.co` and hosts
-  ending in `.supabase.co`; suffix lookalikes are excluded. **Media and external
-  API calls use their own isolated sessions** (never `URLSession.shared`):
-  `LocalImageLoader`, `ArchiveManager`, and the private actor behind
-  `MediaExportService` each own an isolated media session. The export session is
-  ephemeral and cookie-free, uses 30 s / 300 s timeouts, accepts remote media
-  only from exact-host HTTPS `media.merian.app`, refuses a redirect away from
-  that host before following it, and revalidates the final response URL. Remote
-  preview downsampling remains file-backed through `URLSession.download` and
-  ImageIO. `SimilarSpeciesImageService`, `SpeciesReferenceHydrationService`, and
-  `GBIFHeatmapTileService` declare isolated external sessions with bounded
-  request/resource timeouts for Wikipedia/GBIF best-effort enrichment fetches.
-  Their SwiftUI consumers own no `URLSession`.
-- **TLS certificate pinning (`MerianTLSDelegate`)**: A private
-  `URLSessionDelegate` validates the server certificate chain for `supabase.co`
-  and its true subdomains. The check walks the full chain (leaf → intermediate →
-  root): a connection is accepted if **any** certificate in the chain matches a
-  pinned hash. This means the intermediate CA hash acts as a genuine fallback
-  across leaf rotations, not just a backup placeholder. Pinning augments rather
-  than replaces platform trust: a Supabase server-trust challenge fails closed
-  when ordinary trust validation fails, its chain cannot be read, or no pin
-  matches. Unrelated hosts and non-server-trust challenges retain default ATS
-  handling. `pinnedCertificateHashes` contains two active hashes: the leaf cert
-  (`OYvM4tmVyyPLCSqTe1tYvZW0CKRfv4mre7EUA0eJrn0=`) and the intermediate CA
-  (`HfwWBfutNY2LyET3bRUgP6ycpcGnn9SFf/ryhk++v5Y=`). Other hosts (e.g. R2) fall
-  through to default ATS validation. Pinning is skipped in `DEBUG` builds.
-  **Rotation runbook**: before the leaf expires, compute the new hash with
-  `openssl s_client -connect qlarqavoqhkuwzmevrmf.supabase.co:443 </dev/null | openssl x509 -outform DER | openssl dgst -sha256 -binary | base64`,
-  add it to the set alongside the current one, ship the update. Remove the stale
-  hash after the old cert has expired everywhere. The intermediate CA hash only
-  needs updating if Supabase migrates CAs.
+  and wall-clock deadline without constructing a second session or retrying.
+  **Media and external API calls use their own isolated sessions** (never
+  `URLSession.shared`): `LocalImageLoader`, `ArchiveManager`, and the private
+  actor behind `MediaExportService` each own an isolated media session. The
+  export session is ephemeral and cookie-free, uses 30 s / 300 s timeouts,
+  accepts remote media only from exact-host HTTPS `media.merian.app`, refuses a
+  redirect away from that host before following it, and revalidates the final
+  response URL. Remote preview downsampling remains file-backed through
+  `URLSession.download` and ImageIO. `SimilarSpeciesImageService`,
+  `SpeciesReferenceHydrationService`, and `GBIFHeatmapTileService` declare
+  isolated external sessions with bounded request/resource timeouts for
+  Wikipedia/GBIF best-effort enrichment fetches. Their SwiftUI consumers own no
+  `URLSession`.
+- **TLS server trust (`MerianTLSDelegate`)**: A private `URLSessionDelegate`
+  gives every challenge the platform's default handling in all build
+  configurations. The app embeds no certificate hashes; see the
+  [server-trust boundary](./17-ios-transport-security.md#supabase-server-trust-boundary)
+  for the reason and the rules for changing it.
 
 ### Edge Network Operations (Cloudflare R2 & PostgreSQL Bulk Insertions)
 

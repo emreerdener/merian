@@ -571,7 +571,7 @@ struct PinnedPhotoUploadTaskTests {
         pause.release(); await join.value; #expect(done.withLock { $0 })
     }
 
-    @Test func serverTrustUsesExistingDebugTLSPolicy() async throws {
+    @Test func serverTrustUsesPlatformValidation() async throws {
         let session = hangingSession(), file = try file()
         let state = PinnedPhotoUploadTask(session: session)
         defer { session.invalidateAndCancel(); try? FileManager.default.removeItem(at: file) }

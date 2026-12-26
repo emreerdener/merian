@@ -5415,9 +5415,9 @@ Deno.test("production consent documentation preserves the release hold and exit 
     const fragment of [
       "NSAllowsArbitraryLoads",
       "SecureTransportPolicy",
-      "Supabase certificate-pinning boundary",
-      "SecTrustEvaluateWithError",
-      "platform-untrusted chains",
+      "Supabase server-trust boundary",
+      "must not embed leaf, intermediate, or root certificate hashes",
+      "Debug and Release must keep the same trust behavior",
       'transport_security": "ats-default',
       "make validate-ios-transport-security",
       "make test-ios-transport-security",
@@ -5432,7 +5432,7 @@ Deno.test("production consent documentation preserves the release hold and exit 
   );
   assertStringIncludes(
     compact(transportContract),
-    "those validators do not prove pin freshness",
+    "those validators do not prove that a Release build can reach the backend",
   );
   for (
     const source of [

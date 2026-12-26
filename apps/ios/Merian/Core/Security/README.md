@@ -104,9 +104,9 @@ pin lifecycle. See the
   returns promptly without cancelling shared bootstrap work. Preview responses
   are never cached, because even a short cache could outlive a concurrent scan's
   final daily allowance. Its exact-route PostgREST request uses Core Network's
-  shared certificate-pinned session with a nonempty bearer credential, nonempty
-  anon API key, and two-second request and wall-clock deadlines. It never waits
-  for connectivity or retries, and returns a typed distinction between a valid
+  shared foreground session with a nonempty bearer credential, nonempty anon API
+  key, and two-second request and wall-clock deadlines. It never waits for
+  connectivity or retries, and returns a typed distinction between a valid
   preview, classified transport unavailability, and every other failure. Only
   the transport-unavailable result may use current local eligibility to select a
   queue-only Capture route; cancellation, malformed data, authentication/TLS,

@@ -1,37 +1,5 @@
-import CryptoKit
 import Foundation
 import os
-import Security
-
-/// Value-only certificate policy used by the pinned Supabase session delegate.
-enum MerianTLSCertificatePinPolicy {
-    // Leaf cert (expires approximately every 90 days).
-    // Intermediate CA remains the rotation fallback.
-    static let pinnedCertificateHashes: Set<String> = [
-        "OYvM4tmVyyPLCSqTe1tYvZW0CKRfv4mre7EUA0eJrn0=",
-        "HfwWBfutNY2LyET3bRUgP6ycpcGnn9SFf/ryhk++v5Y="
-    ]
-
-    static func accepts(
-        systemTrustIsValid: Bool,
-        certificateChainHashes: [String]?
-    ) -> Bool {
-        guard systemTrustIsValid, let certificateChainHashes else { return false }
-        return !pinnedCertificateHashes.isEmpty && certificateChainHashes.contains {
-            pinnedCertificateHashes.contains($0)
-        }
-    }
-
-    static func requiresPinning(host: String) -> Bool {
-        let lowercaseHost = host.lowercased()
-        let normalizedHost = lowercaseHost.last == "." ? String(lowercaseHost.dropLast()) : lowercaseHost
-        return normalizedHost == "supabase.co"
-            || (
-                normalizedHost.count > "supabase.co".count + 1
-                    && normalizedHost.hasSuffix(".supabase.co")
-            )
-    }
-}
 
 /// Owns production URLSession construction and the DEBUG replacement seam.
 /// Every mutable session reference is accessed under `sessionLock`.
@@ -56,7 +24,7 @@ final class PinnedNetworkTransport: @unchecked Sendable {
         #endif
     }
 
-    /// Keep the concrete certificate delegate private to the pinned session owner.
+    /// Keep the concrete trust delegate private to the pinned session owner.
     static func handleServerTrustChallenge(_ session: URLSession, challenge: URLAuthenticationChallenge,
                                            completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         MerianTLSDelegate().urlSession(session, didReceive: challenge, completionHandler: completionHandler)
@@ -313,17 +281,9 @@ final class PinnedNetworkTransport: @unchecked Sendable {
     }
 }
 
-/// Validates the server certificate chain for `supabase.co` and its subdomains
-/// against pinned SHA-256 hashes. Pinning is skipped in DEBUG builds to support
-/// local proxies.
-///
-/// Rotation runbook:
-/// 1. Before the leaf expires, obtain its DER SHA-256 base64 value with
-///    `openssl s_client` and `openssl x509`.
-/// 2. Add the new leaf alongside the existing leaf and intermediate values.
-/// 3. Ship the app update before removing the expired leaf value.
-/// 4. Replace the intermediate value only if Supabase changes certificate
-///    authorities.
+/// Every build uses platform certificate and hostname validation. Do not add
+/// embedded certificate hashes: the provider can change its certificate or
+/// issuer at any time, which would block every installed app version.
 private final class MerianTLSDelegate: NSObject, URLSessionDelegate {
     func urlSession(
         _ session: URLSession,
@@ -333,45 +293,7 @@ private final class MerianTLSDelegate: NSObject, URLSessionDelegate {
             URLCredential?
         ) -> Void
     ) {
-        #if DEBUG
         completionHandler(.performDefaultHandling, nil)
-        #else
-        guard MerianTLSCertificatePinPolicy.requiresPinning(
-            host: challenge.protectionSpace.host
-        ), challenge.protectionSpace.authenticationMethod
-            == NSURLAuthenticationMethodServerTrust else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-
-        guard let serverTrust = challenge.protectionSpace.serverTrust else {
-            MerianLog.network.error(
-                "TLS cert pinning could not evaluate trust for \(challenge.protectionSpace.host, privacy: .public)"
-            )
-            completionHandler(.cancelAuthenticationChallenge, nil)
-            return
-        }
-
-        let systemTrustIsValid = SecTrustEvaluateWithError(serverTrust, nil)
-        let chainHashes = (
-            SecTrustCopyCertificateChain(serverTrust) as? [SecCertificate]
-        )?.map { certificate in
-            let data = SecCertificateCopyData(certificate) as Data
-            return Data(SHA256.hash(data: data)).base64EncodedString()
-        }
-        guard MerianTLSCertificatePinPolicy.accepts(
-            systemTrustIsValid: systemTrustIsValid,
-            certificateChainHashes: chainHashes
-        ) else {
-            MerianLog.network.error(
-                "TLS trust or cert pinning failed for \(challenge.protectionSpace.host, privacy: .public)"
-            )
-            completionHandler(.cancelAuthenticationChallenge, nil)
-            return
-        }
-
-        completionHandler(.useCredential, URLCredential(trust: serverTrust))
-        #endif
     }
 }
 

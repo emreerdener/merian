@@ -4390,14 +4390,6 @@ struct CoreNetworkIntegrationArchitectureTests {
         #expect(pinnedTransport.contains("private var productionSession: URLSession?"))
         #expect(pinnedTransport.contains("private func resolveProductionSessionLocked()"))
         #expect(!pinnedTransport.contains("lazy var"))
-        #expect(pinnedTransport.contains("static func requiresPinning(host: String)"))
-        #expect(pinnedTransport.contains("normalizedHost.hasSuffix(\".supabase.co\")"))
-        #expect(
-            pinnedTransport.contains(
-                "let systemTrustIsValid = SecTrustEvaluateWithError(serverTrust, nil)"
-            )
-        )
-        #expect(pinnedTransport.contains("systemTrustIsValid: systemTrustIsValid"))
         let rejectChallenge = "completionHandler(.cancelAuthenticationChallenge, nil)"
         let tlsOwners = pinnedTransport.components(separatedBy: "private final class MerianTLSDelegate:")
         try #require(tlsOwners.count == 2)
@@ -4405,11 +4397,17 @@ struct CoreNetworkIntegrationArchitectureTests {
         try #require(tlsAndCollectors.count == 2)
         let uploadOwners = tlsAndCollectors[1].components(separatedBy: "final class PinnedPhotoUploadTask:")
         try #require(uploadOwners.count == 2)
-        // TLS rejects missing or invalid trust; the PUT owner separately refuses
-        // credential negotiation that could resend its immutable request body.
-        #expect(tlsAndCollectors[0].components(separatedBy: rejectChallenge).count == 3)
+        // Debug and Release must share platform trust. A build-only branch or an
+        // embedded hash hid a certificate rotation that blocked every release.
+        #expect(tlsAndCollectors[0].contains("completionHandler(.performDefaultHandling, nil)"))
+        for forbidden in ["#if", "SecTrust", "SHA256", "URLCredential(trust:"] {
+            #expect(!tlsAndCollectors[0].contains(forbidden))
+        }
+        // The PUT owner separately refuses credential negotiation that could
+        // resend its immutable request body.
+        #expect(!tlsAndCollectors[0].contains(rejectChallenge))
         #expect(uploadOwners[1].components(separatedBy: rejectChallenge).count == 2)
-        #expect(pinnedTransport.components(separatedBy: rejectChallenge).count == 4)
+        #expect(pinnedTransport.components(separatedBy: rejectChallenge).count == 2)
         let boundedCollector = try networkSource("Transport/PinnedBoundedJSONDataTask.swift")
         #expect(boundedCollector.components(separatedBy: rejectChallenge).count == 2)
         let assembly = client
@@ -4542,11 +4540,8 @@ struct CoreNetworkIntegrationArchitectureTests {
         )
         for name in [
             "productionConfigurationRetainsReviewedBounds",
-            "testPinnedHashesAreNonEmptyValidBase64",
-            "pinningMatchesOnlyTheSupabaseDomainBoundary",
+            "serverTrustAlwaysUsesPlatformValidation",
             "concurrentFirstUseRetainsOneProductionSession",
-            "testTLSChainWalkingAcceptsIntermediateCertWhenLeafIsUnknown",
-            "testTLSChainWalkingRejectsUnknownChain",
             "injectedSessionOwnsTestDispatch",
             "boundedDispatchUsesThePinnedSessionWithoutCaching",
             "boundedDispatchCancelsANonCompletingRequestAtItsDeadline"
@@ -4554,7 +4549,6 @@ struct CoreNetworkIntegrationArchitectureTests {
             #expect(pinnedTransportTests.contains("func \(name)("))
             #expect(!aggregateTests.contains("func \(name)("))
         }
-        #expect(pinnedTransportTests.contains("systemTrustIsValid: false"))
     }
 
     @Test func analysisReviewTransportHasOnlyTypedDomainAccess() throws {

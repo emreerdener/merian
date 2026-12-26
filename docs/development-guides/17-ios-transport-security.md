@@ -35,34 +35,29 @@ justification. Naturebook does not use that exception.
   `MerianNetworkClient.performPinnedScanAdmissionPreviewRequest`. That bridge
   admits the exact configured Supabase RPC route only with a nonempty bearer
   credential and nonempty anon API key, and reuses `PinnedNetworkTransport`; it
-  cannot create an unpinned bearer-token session.
+  cannot create a separate bearer-token session.
 
-## Supabase certificate-pinning boundary
+## Supabase server-trust boundary
 
-Release builds add an application-layer pin check for `supabase.co` and its true
-subdomains in
-`apps/ios/Merian/Core/Network/Transport/PinnedNetworkTransport.swift`. The
-delegate accepts a matching server-trust challenge only when all of these
-conditions hold:
+Every build configuration uses the platform's default certificate and hostname
+validation for `supabase.co` and its true subdomains, exactly as for every other
+HTTPS origin. `MerianTLSDelegate` in
+`apps/ios/Merian/Core/Network/Transport/PinnedNetworkTransport.swift` returns
+default handling for every challenge it receives. Untrusted, expired, or
+wrong-host certificates still fail closed in the operating system.
 
-1. Apple's `SecTrustEvaluateWithError` accepts the trust using the URLSession
-   hostname and certificate policies.
-2. The evaluated certificate chain is readable.
-3. At least one certificate's DER SHA-256 hash matches the maintained pin set.
+The app must not embed leaf, intermediate, or root certificate hashes. Supabase
+owns that certificate and can replace it, or its issuer, without notice. Earlier
+Release builds also required one of two embedded hashes. A certificate issued on
+December 22, 2026 came from a new intermediate and matched neither, so Release
+builds rejected the production backend. Debug builds skipped the check, so the
+ordinary test suites could not detect it. The accepted trade-off is that the app
+relies on the platform trust store and no longer rejects a publicly trusted but
+mis-issued certificate.
 
-Failure of any condition cancels the challenge. Suffix lookalikes such as
-`not-supabase.co`, unrelated HTTPS origins such as signed R2 hosts, and
-non-server-trust challenges retain platform handling. Pinning is intentionally
-disabled in `DEBUG` builds so local test proxies remain usable; a Debug build is
-therefore not Release pinning evidence.
-
-The pin set retains the reviewed leaf plus intermediate fallback so a planned
-leaf rotation can overlap app versions. Follow the source and
-[Core Network rotation checklist](./09-core-managers.md#tls-certificate-pinning-meriantlsdelegate):
-add a new pin before rollout, ship the overlap, and remove a stale pin only
-after the old certificate is no longer served. Never weaken platform trust,
-widen hostname admission, or fall back to default handling to recover from a pin
-mismatch.
+Debug and Release must keep the same trust behavior. Do not add a build-specific
+branch, an ATS exception, or a custom acceptance path. The `Pinned` type names
+are historical and describe the shared session owner, not certificate pinning.
 
 Do not add an exception to recover from an HTTP backend or media URL. Repair the
 producer or origin. If a future product requirement genuinely cannot use HTTPS,
@@ -84,16 +79,15 @@ searching text. Its fixtures prove that each broad exception, domain exceptions,
 HTTP/credentialed Supabase origins, and unresolved archived build settings fail
 closed.
 
-`PinnedNetworkTransportTests` independently verifies exact hostname admission,
-valid pin encoding, intermediate fallback, rejection of missing, empty,
-unmatched, or platform-untrusted chains, concurrent single-session creation, and
-the Debug replacement seam plus bounded no-cache dispatch and cancellation of a
+`PinnedNetworkTransportTests` independently verifies that server-trust
+challenges use platform validation, concurrent single-session creation, and the
+Debug replacement seam plus bounded no-cache dispatch and cancellation of a
 non-completing request at its wall-clock deadline.
-`CoreNetworkIntegrationArchitectureTests` keeps session construction,
-`SecTrustEvaluateWithError`, the TLS delegate, and the Release cancellation
-paths in their reviewed owner and locks scan admission to its exact
-pinned/no-retry bridge. These Swift tests do not replace the plist/archive
-validators, and those validators do not prove pin freshness.
+`CoreNetworkIntegrationArchitectureTests` keeps session construction and the TLS
+delegate in their reviewed owner, rejects build-specific trust branches and
+embedded certificate hashes, and locks scan admission to its exact no-retry
+bridge. These Swift tests do not replace the plist/archive validators, and those
+validators do not prove that a Release build can reach the backend.
 
 The same check is part of `make test-ios-ci-tooling`, the generated-project
 guardrail workflow, `scripts/validate-ios-archive.sh`, and
@@ -113,17 +107,17 @@ The exact-SHA **iOS Build and Test** archive evidence must contain:
 
 Before TestFlight or App Store promotion, the release owner must also verify
 that every configured production origin is HTTPS and that the signed Organizer
-archive passes the same archive validator. The exact candidate must compile the
-Release TLS branch and pass the pinned-transport and architecture suites; the
-release owner must also confirm that the current Supabase chain is represented
-by the reviewed overlap set. Any ATS exception, HTTP production origin, failed
-platform trust, or unplanned pin mismatch is a release blocker.
+archive passes the same archive validator. The exact candidate must pass the
+transport and architecture suites. The release owner must also confirm that a
+build with Release settings completes a request to the production backend. Any
+ATS exception, HTTP production origin, or failed platform trust is a release
+blocker.
 
 ## Regression coverage
 
 The Swift tests cover HTTPS acceptance; rejection of HTTP, non-network schemes,
 embedded credentials, and missing hosts; local-file compatibility; invalid
 Supabase configuration; and rejection before the image loader dispatches an HTTP
-request. The focused transport suite additionally covers the Release
-platform-trust-plus-pin decision and exact Supabase domain boundary. The shell
-fixtures independently prove source-, archive-, and exported-IPA enforcement.
+request. The focused transport suite additionally covers the shared
+platform-trust decision. The shell fixtures independently prove source-,
+archive-, and exported-IPA enforcement.

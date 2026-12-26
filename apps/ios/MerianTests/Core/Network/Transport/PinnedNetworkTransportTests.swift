@@ -16,46 +16,33 @@ struct PinnedNetworkTransportTests {
         #expect(configuration.urlCache == nil)
     }
 
-    @Test func testPinnedHashesAreNonEmptyValidBase64() {
-        let hashes = MerianTLSCertificatePinPolicy.pinnedCertificateHashes
-
-        #expect(!hashes.isEmpty)
-        #expect(hashes.allSatisfy { hash in
-            Data(base64Encoded: hash)?.count == 32
-        })
-    }
-
-    @Test func pinningMatchesOnlyTheSupabaseDomainBoundary() {
-        #expect(
-            MerianTLSCertificatePinPolicy.requiresPinning(
-                host: "project.supabase.co"
-            )
+    @Test(arguments: ["project.supabase.co", "SUPABASE.CO", "media.merian.app"])
+    func serverTrustAlwaysUsesPlatformValidation(host: String) {
+        let sender = UnusedChallengeSender()
+        let challenge = URLAuthenticationChallenge(
+            protectionSpace: URLProtectionSpace(
+                host: host,
+                port: 443,
+                protocol: NSURLProtectionSpaceHTTPS,
+                realm: nil,
+                authenticationMethod: NSURLAuthenticationMethodServerTrust
+            ),
+            proposedCredential: nil,
+            previousFailureCount: 0,
+            failureResponse: nil,
+            error: nil,
+            sender: sender
         )
-        #expect(
-            MerianTLSCertificatePinPolicy.requiresPinning(
-                host: "SUPABASE.CO"
-            )
-        )
-        #expect(
-            MerianTLSCertificatePinPolicy.requiresPinning(
-                host: "project.supabase.co."
-            )
-        )
-        #expect(
-            !MerianTLSCertificatePinPolicy.requiresPinning(
-                host: "not-supabase.co"
-            )
-        )
-        #expect(
-            !MerianTLSCertificatePinPolicy.requiresPinning(
-                host: "supabase.co.example.com"
-            )
-        )
-        #expect(
-            !MerianTLSCertificatePinPolicy.requiresPinning(
-                host: ".supabase.co"
-            )
-        )
+        var calls = 0
+        PinnedNetworkTransport.handleServerTrustChallenge(
+            URLSession.shared,
+            challenge: challenge
+        ) { disposition, credential in
+            calls += 1
+            #expect(disposition == .performDefaultHandling)
+            #expect(credential == nil)
+        }
+        #expect(calls == 1)
     }
 
     @Test func concurrentFirstUseRetainsOneProductionSession() async {
@@ -77,60 +64,6 @@ struct PinnedNetworkTransportTests {
         }
 
         #expect(Set(identities).count == 1)
-    }
-
-    @Test func testTLSChainWalkingAcceptsIntermediateCertWhenLeafIsUnknown() {
-        let intermediateHash =
-            "HfwWBfutNY2LyET3bRUgP6ycpcGnn9SFf/ryhk++v5Y="
-        #expect(
-            MerianTLSCertificatePinPolicy.pinnedCertificateHashes
-                .contains(intermediateHash)
-        )
-        let chain = [
-            "rotated-leaf",
-            intermediateHash,
-            "untrusted-root"
-        ]
-
-        #expect(
-            MerianTLSCertificatePinPolicy.accepts(
-                systemTrustIsValid: true,
-                certificateChainHashes: chain
-            )
-        )
-    }
-
-    @Test func testTLSChainWalkingRejectsUnknownChain() {
-        #expect(
-            !MerianTLSCertificatePinPolicy.accepts(
-                systemTrustIsValid: true,
-                certificateChainHashes: nil
-            )
-        )
-        #expect(
-            !MerianTLSCertificatePinPolicy.accepts(
-                systemTrustIsValid: true,
-                certificateChainHashes: []
-            )
-        )
-        #expect(
-            !MerianTLSCertificatePinPolicy.accepts(
-                systemTrustIsValid: true,
-                certificateChainHashes: [
-                    "unknown-leaf",
-                    "unknown-intermediate",
-                    "unknown-root"
-                ]
-            )
-        )
-        #expect(
-            !MerianTLSCertificatePinPolicy.accepts(
-                systemTrustIsValid: false,
-                certificateChainHashes: [
-                    "HfwWBfutNY2LyET3bRUgP6ycpcGnn9SFf/ryhk++v5Y="
-                ]
-            )
-        )
     }
 
     @Test func injectedSessionOwnsTestDispatch() async throws {
@@ -238,4 +171,10 @@ private final class NonCompletingPinnedURLProtocol: URLProtocol {
     override func startLoading() {}
 
     override func stopLoading() {}
+}
+
+private final class UnusedChallengeSender: NSObject, URLAuthenticationChallengeSender {
+    func use(_ credential: URLCredential, for challenge: URLAuthenticationChallenge) {}
+    func continueWithoutCredential(for challenge: URLAuthenticationChallenge) {}
+    func cancel(_ challenge: URLAuthenticationChallenge) {}
 }

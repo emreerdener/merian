@@ -1300,16 +1300,16 @@ A dedicated `PHPhotoLibrary` handler.
   Analyze actions when the compact row cannot fit. No local supplement marker
   enters the queue or network payload. See the
   [Describe contract](11-describe-and-voice-dictation.md).
-- **Pinned Connection + Auth Pre-warm (`CaptureWorkspaceDependencies`)**: The
+- **Shared Connection + Auth Pre-warm (`CaptureWorkspaceDependencies`)**: The
   live Shell service adapter refreshes auth and calls
   `MerianNetworkClient.prewarmInferenceEndpoint()` before the user composes a
   shot. The latter sends `OPTIONS` to `/identify-multimodal` through the same
-  certificate-pinned `URLSession` used by inference, warming the relevant
-  DNS/TCP/TLS connection pool instead of assuming the Supabase auth SDK's
-  separate session warms it. `CaptureWorkspaceViewModel` launches only the
-  injected closure. Its existing initializer keeps prewarm enabled in production
-  and exposes a test-only off switch so deterministic workspace tests avoid
-  network side effects.
+  foreground `URLSession` used by inference, warming the relevant DNS/TCP/TLS
+  connection pool instead of assuming the Supabase auth SDK's separate session
+  warms it. `CaptureWorkspaceViewModel` launches only the injected closure. Its
+  existing initializer keeps prewarm enabled in production and exposes a
+  test-only off switch so deterministic workspace tests avoid network side
+  effects.
 - **Accelerate Histogram Memory Isolation (`CameraManager.swift`)**: During
   60fps hardware execution, the histogram buffer is now allocated as a local
   variable (`var histogram = [vImagePixelCount](repeating: 0, count: 256)`)

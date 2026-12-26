@@ -1369,8 +1369,8 @@ dispatch. The caller waits at most five seconds and returns promptly on
 cancellation without cancelling shared bootstrap work. This bound is separate
 from the RPC deadline below.
 
-The iOS preflight uses an exact-route bridge over the shared certificate-pinned
-Supabase session. It admits only the configured
+The iOS preflight uses an exact-route bridge over the shared foreground Supabase
+session. It admits only the configured
 `POST /rest/v1/rpc/get_my_scan_admission_preview` request with a nonempty bearer
 credential and nonempty `apikey` header. The request has a two-second request
 and wall-clock deadline, `waitsForConnectivity = false`, no URL cache, and no
@@ -16605,9 +16605,9 @@ remain false.
 Native `ProtectedInsightChatReply` retains the validated completion alongside
 original bounded receipt bytes for atomic persistence, preserving required null
 fields. Both session and task authentication challenges share the existing
-certificate-pin validator. Successful JSON MIME validation precedes body
-acceptance, and a final synchronous budget check precedes task start. The scoped
-session has no credential store; ordinary transport policies remain unchanged.
+server-trust handler. Successful JSON MIME validation precedes body acceptance,
+and a final synchronous budget check precedes task start. The scoped session has
+no credential store; ordinary transport policies remain unchanged.
 
 Native `ProtectedInsightChatDeliveryService` reads only terminal local receipts
 before claiming. Initial admission cannot reopen held/running work; explicit

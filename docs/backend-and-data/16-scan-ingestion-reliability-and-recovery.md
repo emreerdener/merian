@@ -3646,7 +3646,7 @@ library.
 Capture must not rely on `NWPathMonitor.isOnline` as proof that Supabase is
 reachable. Before camera/audio hardware or staged submission begins, the online
 admission preview uses an exact-route bridge over Core Network's shared
-certificate-pinned session with a two-second request and wall-clock deadline, no
+foreground session with a two-second request and wall-clock deadline, no
 connectivity wait, no cache, and no PostgREST retry. It returns one of three
 typed outcomes:
 

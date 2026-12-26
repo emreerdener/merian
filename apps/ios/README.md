@@ -1686,11 +1686,9 @@ The main application uses App Transport Security defaults and has no broad or
 domain-scoped exception. `SecureTransportPolicy` accepts backend-provided remote
 URLs only when they are credential-free HTTPS; app-owned file URLs and local
 paths remain available for captured media. The Supabase origin is validated
-under the same rule before client construction. Release requests to
-`supabase.co` and its true subdomains additionally require both Apple's platform
-trust evaluation and a matching certificate-chain pin; unreadable, untrusted, or
-unmatched chains are cancelled. Other HTTPS origins retain ordinary ATS
-handling, and Debug builds intentionally skip pinning for local test proxies.
+under the same rule before client construction. Every build uses Apple's
+platform certificate and hostname validation for all HTTPS origins and embeds no
+certificate hashes, so Debug and Release behave the same.
 
 Run `make validate-ios-transport-security` for the tracked plist and
 `make test-ios-transport-security` for adversarial fixtures. Archive and IPA

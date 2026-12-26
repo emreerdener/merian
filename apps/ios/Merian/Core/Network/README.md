@@ -310,10 +310,9 @@ and UUID boundary, then reuse the canonical published-session fence for
 cancellation, account/generation, SDK expiry and transition ownership. The
 existing file and aggregate architecture caps remain unchanged.
 
-This directory owns Merian's certificate-pinned foreground network client,
-including authenticated endpoints, capability-only deletion recovery, and signed
-uploads. Durable background uploads and replay scheduling live under
-`Core/Data/OfflineSync`.
+This directory owns Merian's foreground network client, including authenticated
+endpoints, capability-only deletion recovery, and signed uploads. Durable
+background uploads and replay scheduling live under `Core/Data/OfflineSync`.
 
 ## Environment selection
 
@@ -1485,8 +1484,8 @@ and handoff assembly for that path.
 The audit also makes the remaining live-dependency exceptions explicit:
 
 - only `Transport/PinnedNetworkTransport.swift` constructs the production
-  `URLSession`, owns certificate pins/TLS validation and bounded no-cache
-  dispatch, and exposes the DEBUG replacement seam;
+  `URLSession`, owns the TLS trust delegate and bounded no-cache dispatch, and
+  exposes the DEBUG replacement seam;
 - only `MerianNetworkClient.swift` applies endpoint-configuration diagnostics,
   contains the private assembly that stores and injects the two transport
   owners, invokes the private logical request core, and exposes the exact-route
