@@ -290,7 +290,12 @@ final class NativeMediaLifetimeCoordinator {
                         self.offlineQueueManager.modelContext?.container === startup.container
                 }, canUseNetwork: { [weak self] in
                     self?.allowsRequestedIdentification() == true && self?.offlineQueueManager.isOnline == true && self?.offlineQueueManager.isCurrentNetworkConstrained == false
-                }, didComplete: { [weak self] in self?.requestCaptureHistory() })
+                }, didComplete: { [weak self] in
+                    // The finished record is durable: refresh the Library and
+                    // let an open insight sheet become the result now.
+                    AppDIContainer.shared.appEventPublisher.send(.scanLibraryChanged)
+                    self?.requestCaptureHistory()
+                })
             _ = try admitPreparedInputBorrow(container: startup.container, account: account,
                 role: .captureExecution, consumer: worker, install: manager.installNativeMediaAccountTransitionDrain,
                 close: { await worker.close(); return !worker.isRunning })

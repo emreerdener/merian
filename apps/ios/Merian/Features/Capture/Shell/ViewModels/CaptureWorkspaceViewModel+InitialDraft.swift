@@ -240,6 +240,9 @@ extension CaptureWorkspaceViewModel {
         // Acceptance, not presentation dismissal, authorizes clearing this
         // editor. The completed-History worker owns originals from here.
         try requireInitialDraft(session, generation: generation)
+        let scanID = session.identity.scanID.uuidString.lowercased()
+        // The person's own still stands in until the finished scan has media.
+        let stills = (stagedCapture.images + stagedCapture.videos.compactMap(\.sampledImages.first)).map(\.displayData)
         retireMediaReview()
         stagedCapture.clearAll(); draftOwnedFiles.removeAll()
         clearFieldNotesAfterFinalMediaRemoval()
@@ -247,6 +250,28 @@ extension CaptureWorkspaceViewModel {
         isReviewActive = false; initialDraftSession = nil
         initialDraftNotesRecovery = nil
         draftSession.reset()
-        offlineToastMessage = .information("Your identification request was saved.")
+        openAcceptedInsight(scanID: scanID, stills: stills)
+    }
+
+    /// Opens the scan's own insight sheet. It follows the durable queue row and
+    /// becomes the finished result when that is saved; it never dispatches work.
+    private func openAcceptedInsight(scanID: String, stills: [Data]) {
+        guard diContainer.offlineQueueManager.isOnline else {
+            offlineToastMessage = .warning("No network connection. Scan queued for later.")
+            return
+        }
+        let engine = diContainer.inferenceEngine, attempt = UUID()
+        guard activeSheet == nil else {
+            offlineToastMessage = .information("Your identification request was saved.")
+            return
+        }
+        engine.prepareForNewScan(scanId: scanID, attemptGeneration: attempt, modality: stills.isEmpty ? .nonVisual : .visual)
+        engine.activeMedia = ActiveScanMedia(items: stills.map(MediaItem.liveImage))
+        guard engine.transitionToQueuedPresentation(scanId: scanID, source: .prepared(attemptGeneration: attempt)) else {
+            offlineToastMessage = .information("Your identification request was saved.")
+            return
+        }
+        offlineToastMessage = nil
+        activeSheet = .insight
     }
 }

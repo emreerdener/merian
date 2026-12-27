@@ -6,7 +6,7 @@ import Testing
 @MainActor
 @Suite("Inference Presentation Lifecycle Coordinator")
 struct InferencePresentationCoordinatorTests {
-    @Test func preparedVisualHandoffUsesGenericPhrasesWithoutLiveMedia() throws {
+    @Test func preparedVisualHandoffUsesGenericPhrasesAndCarriesStagedMedia() throws {
         let coordinator = InferencePresentationCoordinator()
         let generation = UUID()
         let genericPhrases = ["Analyzing subject", "Checking habitat"]
@@ -31,10 +31,26 @@ struct InferencePresentationCoordinatorTests {
 
         #expect(handoff.scanId == "scan-a")
         #expect(handoff.scanningPhrases == genericPhrases)
-        #expect(!handoff.carriesLiveMedia)
+        #expect(handoff.carriesLiveMedia)
         #expect(currentCheckCount == 0)
         #expect(coordinator.scanningPhrases(for: "SCAN-A") == genericPhrases)
         #expect(coordinator.hasVisualQueueHandoff(for: "scan-a"))
+        #expect(coordinator.hasLiveMedia(for: "scan-a"))
+    }
+
+    @Test func preparedVisualHandoffWithoutStagedMediaCarriesNone() throws {
+        let coordinator = InferencePresentationCoordinator()
+        let generation = UUID()
+        coordinator.prepare(scanId: "scan-a", attemptGeneration: generation, modality: .visual)
+        let handoff = try #require(coordinator.transitionToQueue(
+            scanId: "scan-a",
+            source: .prepared(attemptGeneration: generation),
+            isActiveAttemptCurrent: { _, _ in false },
+            activeMediaItemCount: 0,
+            activeVisualPhrases: [],
+            preparedVisualPhrases: ["Prepared"]
+        ))
+        #expect(!handoff.carriesLiveMedia)
         #expect(!coordinator.hasLiveMedia(for: "scan-a"))
     }
 

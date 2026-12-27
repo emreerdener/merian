@@ -619,15 +619,17 @@ Queue transfer is typed rather than inferred from a free scan ID.
 active owner, then returns a value handoff for
 `InferenceSessionLifecycleCoordinator` to commit through
 `InferencePresentationState`. A prepared visual scan can hand off only its full
-generic deck and never live media. An active visual handoff additionally
-requires the exact scan ID and attempt generation; it snapshots the current
-phrase, every unseen option, and then the seen options so nothing repeats before
-the available deck is exhausted. Its cursor and live carousel association
-survive queue-save and offline/online changes. **Waiting for connection** is a
-temporary overlay that consumes no contextual phrase. A stale ownership check
-clears contextual handoff state and falls back safely. Audio and Describe
-sessions are typed as nonvisual, retain their existing copy, and can never
-inherit a visual phrase or image.
+generic deck, together with any still previews already staged for that same
+scan; an accepted Capture opens Insight this way before its result exists.
+Preparing a new scan clears earlier media, so a prepared handoff with nothing
+staged carries none. An active visual handoff additionally requires the exact
+scan ID and attempt generation; it snapshots the current phrase, every unseen
+option, and then the seen options so nothing repeats before the available deck
+is exhausted. Its cursor and live carousel association survive queue-save and
+offline/online changes. **Waiting for connection** is a temporary overlay that
+consumes no contextual phrase. A stale ownership check clears contextual handoff
+state and falls back safely. Audio and Describe sessions are typed as nonvisual,
+retain their existing copy, and can never inherit a visual phrase or image.
 
 ### Foundation Models milestone
 

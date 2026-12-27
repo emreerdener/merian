@@ -165,7 +165,7 @@ final class InferencePresentationCoordinator {
         var carriesLiveMedia = false
         if case .visual = owner.modality {
             queuedVisualScanId = normalizedScanId
-            carriesLiveMedia = !isPreparedHandoff && activeMediaItemCount > 0
+            carriesLiveMedia = activeMediaItemCount > 0
             queuedPresentationCarriesLiveMedia = carriesLiveMedia
             phrases = isPreparedHandoff
                 ? preparedVisualPhrases
