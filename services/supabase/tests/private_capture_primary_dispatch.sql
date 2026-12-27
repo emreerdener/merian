@@ -47,5 +47,14 @@ SELECT extensions.ok(position(fragment IN definition)>0,'unbound refund requires
  'IS NOT DISTINCT FROM (to_jsonb(OLD)',
  'private_capture_dispatch_immutable', 'private_capture_dispatch_consumed'
  ]) fragment;
+SELECT extensions.ok(position(fragment IN definition)>0,'first quota binding requires '||fragment)
+ FROM (SELECT pg_get_functiondef('internal.guard_private_capture_quota_state()'::regprocedure) definition) f
+ CROSS JOIN unnest(ARRAY[
+ 'OLD.original_analysis_id IS NULL AND NEW.original_analysis_id=OLD.request_id',
+ 'OLD.state=''reserved'' AND NEW.state=''reserved''',
+ 'NEW.lease_token=OLD.lease_token AND NEW.attempt_count=OLD.attempt_count',
+ 'e.primary_dispatch_fence_version=1',
+ 'NOT EXISTS(SELECT 1 FROM internal.private_capture_primary_dispatch WHERE scan_id=NEW.original_analysis_id)'
+ ]) fragment;
 SELECT * FROM extensions.finish();
 ROLLBACK;

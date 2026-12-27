@@ -10662,3 +10662,12 @@ lock because they already hold the reservation. Source admission refuses an
 already committed ordinary attempt for either original or request scan identity.
 Catalog, race and full-surface qualification are in progress; this migration
 does not activate or deploy private Capture.
+
+`20261227032829` repairs that fence for ordinary admission. The reservation core
+inserts the quota row and then binds `original_analysis_id` in the same
+transaction, which the fence rejected as an identity change, so every retained
+capture failed before provider dispatch with `ai_entitlement_unavailable`. The
+guard now permits one NULL-to-scan binding when the request is that scan, the
+reservation is unused, and its owner's evidence is retained, current and has no
+permit, stop or retirement. All other identity changes remain immutable, and
+commitment still requires the single primary permit.

@@ -79,3 +79,26 @@ Deno.test("unbound refund exception changes only isolation and preserves every g
   assert(!sql.includes("RETURN NEW"));
   assert(!sql.includes("GRANT "));
 });
+
+Deno.test("first quota binding is exact, unused and drift checked", async () => {
+  const sql = await Deno.readTextFile(
+    new URL(
+      "../../migrations/20261227032829_allow_first_private_capture_quota_binding.sql",
+      import.meta.url,
+    ),
+  );
+  for (
+    const invariant of [
+      "OLD.original_analysis_id IS NULL AND NEW.original_analysis_id=OLD.request_id",
+      "OLD.state='reserved' AND NEW.state='reserved'",
+      "NEW.lease_token=OLD.lease_token AND NEW.attempt_count=OLD.attempt_count",
+      "e.owner_id=NEW.user_id",
+      "e.primary_dispatch_fence_version=1",
+      "e.retired_at IS NULL AND e.sealed_at IS NULL AND e.accepted_result IS NULL",
+      "NOT EXISTS(SELECT 1 FROM internal.private_capture_primary_dispatch",
+      "NOT EXISTS(SELECT 1 FROM internal.capture_source_admission_stops",
+      "private_capture_first_binding_guard_drift",
+    ]
+  ) assert(sql.includes(invariant), invariant);
+  assert(!sql.includes("GRANT "));
+});

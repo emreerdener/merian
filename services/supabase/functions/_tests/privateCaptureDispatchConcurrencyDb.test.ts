@@ -1047,3 +1047,153 @@ Deno.test({
     }
   },
 });
+
+// Every other private-capture fixture seeds an already bound reservation. This
+// one runs the real admission used by Identify, which inserts and then binds.
+Deno.test({
+  name: "retained capture reserves, dispatches once and stays bound",
+  ignore: !url,
+  async fn() {
+    assert(
+      url &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname),
+    );
+    const db = new Client(url);
+    const owner = crypto.randomUUID(), scan = crypto.randomUUID();
+    await db.connect();
+    try {
+      await db.queryArray(
+        "SELECT set_config('request.jwt.claim.role','service_role',false); SET statement_timeout='15s'",
+      );
+      await seed(db, owner, scan, async () => {
+        await db.queryArray(
+          "DELETE FROM internal.ai_quota_reservations WHERE user_id=$1",
+          [owner],
+        );
+      });
+      await grantSyntheticCurrentConsent(db, owner);
+      const reserve = () =>
+        db.queryObject<{
+          reservation_id: string;
+          lease_token: string;
+          attempt_count: number;
+          reservation_state: string;
+          original_analysis_id: string;
+          is_replay: boolean;
+          model: string;
+          binding: string;
+          policy_version: bigint;
+        }>(
+          "SELECT * FROM public.reserve_identification_quota($1,'scan_identification',$2,repeat('c',64),$2,FALSE,3,FALSE,'multimodal_photo_v1','google_gemini',7)",
+          [owner, scan],
+        );
+      const deny = async (sql: string, args: unknown[], message: string) => {
+        await assertRejects(
+          () => db.queryArray(sql, args),
+          PostgresError,
+          message,
+        );
+      };
+      const first = (await reserve()).rows[0];
+      assertEquals(first.reservation_state, "reserved");
+      assertEquals(first.original_analysis_id, scan);
+      assertEquals(first.is_replay, false);
+      const id = first.reservation_id;
+
+      // The binding is one-way, exact and never available to a settled row.
+      for (
+        const change of [
+          "original_analysis_id=NULL",
+          "original_analysis_id=gen_random_uuid()",
+          "request_id=gen_random_uuid()",
+        ]
+      ) {
+        await deny(
+          `UPDATE internal.ai_quota_reservations SET ${change} WHERE id=$1`,
+          [id],
+          "private_capture_dispatch_immutable",
+        );
+      }
+      await deny(
+        "SELECT public.finalize_ai_quota_reservation($1,$2,$3,'committed')",
+        [id, owner, first.lease_token],
+        "private_capture_dispatch_required",
+      );
+
+      // A refusal before dispatch refunds; the same scan may then reserve again.
+      assertEquals(
+        (await db.queryObject<{ done: boolean }>(
+          "SELECT public.finalize_ai_quota_reservation($1,$2,$3,'refunded') done",
+          [id, owner, first.lease_token],
+        )).rows[0].done,
+        true,
+      );
+      const second = (await reserve()).rows[0];
+      assertEquals(second.reservation_id, id);
+      assertEquals(second.original_analysis_id, scan);
+      assertEquals(second.attempt_count, 2);
+
+      const commit = () =>
+        db.queryObject<{ may_dispatch: boolean }>(
+          "SELECT * FROM public.commit_identification_invocation($1,$2,$3,$4,$5::jsonb)",
+          [
+            id,
+            owner,
+            second.lease_token,
+            second.attempt_count,
+            JSON.stringify({
+              ...provenance,
+              model: second.model,
+              binding: second.binding,
+              policy_version: Number(second.policy_version),
+            }),
+          ],
+        );
+      assertEquals((await commit()).rows[0].may_dispatch, true);
+      const authorize = [
+        "SELECT public.authorize_gemini_transport($1,$2,$3,$4)",
+        [id, owner, second.lease_token, second.attempt_count],
+      ] as const;
+      await db.queryArray(authorize[0], [...authorize[1]]);
+      await deny(
+        authorize[0],
+        [...authorize[1]],
+        "gemini_dispatch_already_owned",
+      );
+      await deny(
+        "SELECT * FROM public.commit_identification_invocation($1,$2,$3,$4,$5::jsonb)",
+        [
+          id,
+          owner,
+          second.lease_token,
+          second.attempt_count,
+          JSON.stringify(provenance),
+        ],
+        "private_capture_dispatch_unavailable",
+      );
+      assertEquals(
+        (await db.queryObject<{ state: string; permits: number }>(
+          "SELECT state,(SELECT count(*)::int FROM internal.private_capture_primary_dispatch WHERE scan_id=$2) permits FROM internal.ai_quota_reservations WHERE id=$1",
+          [id, scan],
+        )).rows[0],
+        { state: "committed", permits: 1 },
+      );
+    } finally {
+      await db.queryArray("DELETE FROM public.users WHERE id=$1", [owner]);
+      await db.queryArray("DELETE FROM auth.users WHERE id=$1", [owner]);
+      await db.queryArray(
+        "DELETE FROM internal.capture_source_admissions WHERE owner_id=$1",
+        [owner],
+      );
+      await db.queryArray(
+        "DELETE FROM internal.capture_source_admission_stops WHERE scan_id=$1",
+        [scan],
+      );
+      await db.queryArray(
+        "DELETE FROM internal.ai_quota_counters WHERE scope_key=$1",
+        [owner],
+      );
+      await db.end();
+    }
+  },
+});
