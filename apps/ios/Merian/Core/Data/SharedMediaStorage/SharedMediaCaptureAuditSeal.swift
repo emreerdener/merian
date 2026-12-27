@@ -83,3 +83,12 @@ final class SharedMediaCaptureAuditSeal {
         saved = .init(profile: profile, rootBindingSHA256: files.rootBindingSHA256, version: before, audit: audit, result: result)
     }
 }
+
+private extension SharedMediaCaptureArtifactFiles {
+    /// The seal proves the header and store are unchanged. This proves the
+    /// controls and every retained file, exactly as inside one borrow.
+    func adoptAudit(_ receipt: AuditReceipt) throws -> Bool {
+        rememberAudit(header: receipt.header, totals: receipt.totals, graph: receipt.graph, before: receipt.physical)
+        return try unchangedAudit(header: receipt.header) != nil
+    }
+}

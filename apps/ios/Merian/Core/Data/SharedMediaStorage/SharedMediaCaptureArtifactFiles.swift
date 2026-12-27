@@ -34,7 +34,7 @@ final class SharedMediaCaptureArtifactFiles {
         let header: SharedMediaNativeAppEligibility.Header
         let totals: SharedMediaStoragePolicy.Totals?
         let graph: SharedMediaNativeScopedSnapshot?
-        fileprivate let physical: [String: String]
+        let physical: [String: String]
     }
 
     private var lastAudit: AuditReceipt?
@@ -101,13 +101,6 @@ final class SharedMediaCaptureArtifactFiles {
     }
 
     func forgetAudit() { lastAudit = nil }
-
-    /// The seal proves the header and store are unchanged. This proves the
-    /// controls and every retained file, exactly as inside one borrow.
-    func adoptAudit(_ receipt: AuditReceipt) throws -> Bool {
-        lastAudit = receipt
-        return try unchangedAudit(header: receipt.header) != nil
-    }
 
     /// `before` was read ahead of the audit. An equal stamp now proves that no
     /// file moved or changed while the audit was hashing it.
