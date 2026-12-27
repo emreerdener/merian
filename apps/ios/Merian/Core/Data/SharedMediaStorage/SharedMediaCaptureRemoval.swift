@@ -140,8 +140,8 @@ extension SharedMediaStorageFileOwner {
     /// An interrupted removal of the only capture leaves no row that would lead
     /// the next open through a capture audit. Its files must go before the root
     /// can be proven empty, or every later open would reject them.
-    func finishCaptureRemovals(_ authority: SharedMediaNativeBootstrapAuthority) async throws {
-        guard try !SharedMediaCaptureRemoval.pendingFiles(in: authority.container).isEmpty else { return }
-        try await withCaptureArtifactFiles(authority: authority) { try $0.finishRemovals(authority.container) }
+    func finishCaptureRemovals(_ container: ModelContainer, authority: SharedMediaNativeBootstrapAuthority) async throws {
+        guard try !SharedMediaCaptureRemoval.pendingFiles(in: container).isEmpty else { return }
+        try await withCaptureArtifactFiles(authority: authority) { try $0.finishRemovals(container) }
     }
 }

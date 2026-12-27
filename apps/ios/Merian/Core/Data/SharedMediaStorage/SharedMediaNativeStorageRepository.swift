@@ -255,7 +255,7 @@ final class SharedMediaNativeStorageRepository {
             let inspected = try await inspectAppCaptureArtifacts(grant: grant, qualify: true)
             return inspected.pending.isEmpty ? .captureDispatch(inspected.snapshot) : .capturePending(inspected.snapshot)
         }
-        try await files.finishCaptureRemovals(.init(existingParent: grant.parent, inventoryID: inventoryID, storeIdentity: storeIdentity, container: container, grant: grant))
+        try await files.finishCaptureRemovals(container, authority: .init(existingParent: grant.parent, inventoryID: inventoryID, storeIdentity: storeIdentity, container: container, grant: grant))
         try recoverAppCaptureRoot(grant: grant)
         return .dispatch(try await inspectApp(grant: grant))
     }
