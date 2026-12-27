@@ -71,7 +71,8 @@ enum SharedMediaCaptureDraftJournalReceipt {
     /// Deliberately visits every row, including foreign/corrupt scope and empty
     /// pending drafts. A malformed row cannot disappear behind a scope filter.
     static func inventory(context: ModelContext, profile: SharedMediaNativeAppProfile,
-                          rootBindingSHA256: String, checkpoint: () throws -> Void) throws -> Inventory {
+                          rootBindingSHA256: String, checkpoint: () throws -> Void,
+                          rowCheckpoint: (() throws -> Void)? = nil) throws -> Inventory {
         var result = Inventory(), offset = 0
         var query = FetchDescriptor<SharedMediaCaptureDraftJournalRecord>(sortBy: [SortDescriptor(\.cursorKey)])
         query.fetchLimit = SharedMediaStoragePolicy.pageSize
@@ -79,7 +80,7 @@ enum SharedMediaCaptureDraftJournalReceipt {
             try checkpoint(); query.fetchOffset = offset
             let rows = try context.fetch(query)
             for row in rows {
-                try checkpoint()
+                if let rowCheckpoint { try rowCheckpoint() } else { try checkpoint() }
                 let saved = try decode(row), value = saved.value
                 guard value.profile == profile, value.rootBindingSHA256 == rootBindingSHA256 else {
                     throw SharedMediaStorageFailure.conflict

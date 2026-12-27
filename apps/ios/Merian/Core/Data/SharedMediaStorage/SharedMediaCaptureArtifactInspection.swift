@@ -62,8 +62,14 @@ final class SharedMediaCaptureArtifactInspection {
                                      checkpoint: @escaping () throws -> Void,
                                      body: (SharedMediaCaptureArtifactInspection) async throws -> T) async throws -> T {
         let context = ModelContext(container); context.autosaveEnabled = false
-        let inventory = try await files.verify(context: context, profile: profile,
-            requireExactReadyIdentity: initialErasure, checkpoint: checkpoint)
+        // Erasure keeps two independent full audits. Every other reader opens
+        // one bracket here and closes it below, before its result can leave.
+        let opening = initialErasure ? nil : try await files.open(context: context, profile: profile, checkpoint: checkpoint)
+        let inventory: SharedMediaCaptureArtifactFiles.Inventory
+        if let opening { inventory = opening.inventory } else {
+            inventory = try await files.verify(context: context, profile: profile,
+                requireExactReadyIdentity: true, checkpoint: checkpoint)
+        }
         if inventory.ambiguousEmptyPartials != 0, !initialErasure {
             guard inventory.ambiguousEmptyPartials == 1, let cleanupTarget else { throw SharedMediaStorageFailure.closed }
             let target = try SharedMediaCaptureArtifactLedger.read(id: cleanupTarget, profile: profile,
@@ -82,9 +88,13 @@ final class SharedMediaCaptureArtifactInspection {
         let result = try await body(scope)
         let fresh = ModelContext(container); fresh.autosaveEnabled = false
         try scope.requireCurrent(fresh)
-        guard try await files.verify(context: fresh, profile: profile,
-            requireExactReadyIdentity: initialErasure, checkpoint: checkpoint) == inventory else {
-            throw SharedMediaStorageFailure.stale
+        if let opening {
+            try await files.close(opening, context: fresh, profile: profile, checkpoint: checkpoint)
+        } else {
+            guard try await files.verify(context: fresh, profile: profile,
+                requireExactReadyIdentity: true, checkpoint: checkpoint) == inventory else {
+                throw SharedMediaStorageFailure.stale
+            }
         }
         try scope.requireCurrent(fresh)
         return result

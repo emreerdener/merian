@@ -15,6 +15,13 @@ final class SharedMediaCaptureArtifactFiles {
         let byteVerifiedReadyFiles: [UUID: SharedMediaInboxFileIdentity]
     }
 
+    /// Opening half of one bracketed inspection. Its facts are provisional
+    /// until `close` proves that no row and no file moved during the body.
+    struct Opening {
+        let inventory: Inventory
+        fileprivate let stamp: [String: String]?
+    }
+
     private struct Observation {
         let bytes: Int64
         var ambiguous = false
@@ -206,6 +213,46 @@ final class SharedMediaCaptureArtifactFiles {
             requireExactReadyIdentity: requireExactReadyIdentity, checkpoint: checkpoint)
     }
 
+    /// Opens a bracket: every row is audited once and every live file is hashed
+    /// once. The caller must `close` it before any result may leave the scope.
+    func open(context: ModelContext, profile: SharedMediaNativeAppProfile,
+              checkpoint: () throws -> Void) async throws -> Opening {
+        // Read ahead of hashing, so an equal stamp at the end covers it too.
+        let stamp = physicalStamp()
+        let inventory = try await verify(context: context, profile: profile, erasure: nil,
+            requireExactReadyIdentity: false, closesBracket: stamp == nil, checkpoint: checkpoint)
+        return .init(inventory: inventory, stamp: stamp)
+    }
+
+    /// Closes the bracket with a second complete ledger audit. An unchanged
+    /// device, inode, length, mtime and ctime for every name proves the hashed
+    /// bytes are still the same, so they are not read again.
+    func close(_ opening: Opening, context: ModelContext, profile: SharedMediaNativeAppProfile,
+               checkpoint: () throws -> Void) async throws {
+        guard let stamp = opening.stamp else {
+            guard try await verify(context: context, profile: profile, checkpoint: checkpoint) == opening.inventory else {
+                throw SharedMediaStorageFailure.stale
+            }
+            return
+        }
+        func current() throws { try checkpoint(); try checkAuditRead() }
+        try check(); try current()
+        var physical: Int64 = 0, ambiguous: Int64 = 0
+        var readyFiles: [UUID: SharedMediaInboxFileIdentity] = [:]
+        let ledger = try SharedMediaCaptureArtifactStoreAudit.verify(context: context, profile: profile,
+            rootBindingSHA256: rootBindingSHA256, checkpoint: current) { value in
+                let observed = try self.observe(value, allowTimestampDrift: true)
+                readyFiles[value.request.id] = observed.timestampDrift
+                physical = try SharedMediaStoragePolicy.add(physical, observed.bytes)
+                if observed.ambiguous { ambiguous = try SharedMediaStoragePolicy.add(ambiguous, 1) }
+            }
+        guard Inventory(ledger: ledger, physicalBytes: physical, ambiguousEmptyPartials: ambiguous,
+            byteVerifiedReadyFiles: readyFiles) == opening.inventory, physicalStamp() == stamp else {
+            throw SharedMediaStorageFailure.stale
+        }
+        try check()
+    }
+
     func verifyForErasure(context: ModelContext, erasure: SharedMediaNativeErasureAuditScope,
                           checkpoint: () throws -> Void) async throws -> Inventory {
         try await verify(context: context, profile: erasure.profile, erasure: erasure,
@@ -214,7 +261,7 @@ final class SharedMediaCaptureArtifactFiles {
 
     private func verify(context: ModelContext, profile: SharedMediaNativeAppProfile,
                         erasure: SharedMediaNativeErasureAuditScope?, requireExactReadyIdentity: Bool,
-                        checkpoint: () throws -> Void) async throws -> Inventory {
+                        closesBracket: Bool = true, checkpoint: () throws -> Void) async throws -> Inventory {
         var physical: Int64 = 0, ambiguous: Int64 = 0
         var readyFiles: [UUID: SharedMediaInboxFileIdentity] = [:]
         func current() throws { try checkpoint(); try checkAuditRead(); try erasure?.requireCurrent(context) }
@@ -262,6 +309,13 @@ final class SharedMediaCaptureArtifactFiles {
         try afterByteAudit?()
         #endif
         try current()
+        if !closesBracket {
+            guard try directoryStamp() == namespaceStamp else { throw SharedMediaStorageFailure.stale }
+            try check()
+            if !readyFiles.isEmpty { SharedMediaOpeningDiagnostics.captureReadyFile(.bytesVerifiedAfterTimestampChange) }
+            return .init(ledger: ledger, physicalBytes: physical, ambiguousEmptyPartials: ambiguous,
+                byteVerifiedReadyFiles: readyFiles)
+        }
         // Re-read the bounded ledger after hashing and enumeration. This
         // snapshot never authorizes a later step. `unchangedAudit` owns the
         // only reuse, and it re-proves the controls, header and files first.

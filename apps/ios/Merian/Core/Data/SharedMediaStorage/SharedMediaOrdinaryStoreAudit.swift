@@ -52,14 +52,19 @@ enum SharedMediaOrdinaryStoreAudit {
                 throw SharedMediaStorageFailure.conflict
             }
         }
+        // Synchronous rows between two full page checks. See the capture audit.
+        func rowCheck() throws {
+            if erasure != nil || capture == nil { return try check() }
+            try Task.checkCancellation()
+            guard !context.hasChanges, !context.container.mainContext.hasChanges else { throw SharedMediaStorageFailure.conflict }
+        }
         var expectedHolds: Int64 = 0, metadata: Int64 = 0, reserved: Int64 = 0
         var captureParents: Int64 = 0, captureChildren: Int64 = 0
         var capturePackages: [UUID: Int64] = [:]
         let submissions = try visit(context, FetchDescriptor<SharedMediaOrdinarySubmissionRecord>(
-            sortBy: [SortDescriptor(\.cursorKey)]), checkpoint: check) { row in
+            sortBy: [SortDescriptor(\.cursorKey)]), checkpoint: check, rowCheckpoint: rowCheck) { row in
             if row.formatRaw == SharedMediaCaptureSubmission.Format.v1.rawValue {
                 guard let capture else { throw SharedMediaStorageFailure.closed }
-                try capture.requireCurrent(context)
                 let receipt = try SharedMediaCaptureSubmissionReceipt.auditRead(row, in: context)
                 guard receipt.submission.profile == profile,
                       receipt.submission.rootBindingSHA256 == capture.inventory.ledger.rootBindingSHA256,
@@ -90,7 +95,7 @@ enum SharedMediaOrdinaryStoreAudit {
         }
         var lastAuditedAssetID: UUID?
         let holds = try visit(context, FetchDescriptor<SharedMediaOrdinaryTransferRecord>(
-            sortBy: [SortDescriptor(\.sourceAssetID), SortDescriptor(\.cursorKey)]), checkpoint: check) { row in
+            sortBy: [SortDescriptor(\.sourceAssetID), SortDescriptor(\.cursorKey)]), checkpoint: check, rowCheckpoint: check) { row in
             let generation = row.submissionGeneration
             var query = FetchDescriptor<SharedMediaOrdinarySubmissionRecord>(predicate: #Predicate {
                 $0.submissionGeneration == generation
@@ -120,7 +125,7 @@ enum SharedMediaOrdinaryStoreAudit {
         if captureParents > 0 {
             guard let capture else { throw SharedMediaStorageFailure.conflict }
             let sources = try SharedMediaCaptureDraftSourceRecovery.unboundInventory(context: context,
-                profile: profile, rootBindingSHA256: capture.inventory.ledger.rootBindingSHA256, checkpoint: check)
+                profile: profile, rootBindingSHA256: capture.inventory.ledger.rootBindingSHA256, checkpoint: check, rowCheckpoint: rowCheck)
             guard try SharedMediaStoragePolicy.add(captureChildren, sources.artifactCount) == capture.inventory.ledger.artifacts else {
                 throw SharedMediaStorageFailure.conflict
             }
@@ -138,13 +143,14 @@ enum SharedMediaOrdinaryStoreAudit {
     }
 
     private static func visit<T: PersistentModel>(_ context: ModelContext, _ descriptor: FetchDescriptor<T>,
-                                                  checkpoint: () throws -> Void, body: (T) throws -> Void) throws -> Int64 {
+                                                  checkpoint: () throws -> Void, rowCheckpoint: () throws -> Void,
+                                                  body: (T) throws -> Void) throws -> Int64 {
         var query = descriptor, offset = 0, total: Int64 = 0
         query.fetchLimit = SharedMediaStoragePolicy.pageSize
         while true {
             try checkpoint(); query.fetchOffset = offset
             let rows = try context.fetch(query)
-            for row in rows { try checkpoint(); try body(row) }
+            for row in rows { try rowCheckpoint(); try body(row) }
             try checkpoint()
             total = try SharedMediaStoragePolicy.add(total, Int64(rows.count))
             if rows.count < SharedMediaStoragePolicy.pageSize { return total }

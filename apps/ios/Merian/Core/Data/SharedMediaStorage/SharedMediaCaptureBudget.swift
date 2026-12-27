@@ -78,12 +78,18 @@ enum SharedMediaCaptureBudget {
         let journals = try SharedMediaCaptureDraftJournalReceipt.inventory(context: context, profile: authority.profile,
             rootBindingSHA256: files.rootBindingSHA256, checkpoint: check)
         var packages = journals.packages, offset = 0
+        // Synchronous rows between two full page checks. See the capture audit.
+        func rowCheck() throws {
+            try Task.checkCancellation()
+            guard !context.hasChanges, !container.mainContext.hasChanges else { throw SharedMediaStorageFailure.stale }
+        }
         var query = FetchDescriptor<SharedMediaOrdinaryArtifactRecord>(sortBy: [SortDescriptor(\.cursorKey)])
         query.fetchLimit = SharedMediaStoragePolicy.pageSize
         while true {
             try check(); query.fetchOffset = offset
             let rows = try context.fetch(query)
             for row in rows {
+                try rowCheck()
                 let value = try SharedMediaCaptureArtifactLedger.auditReceipt(row), request = value.request
                 if value.retirement != nil { continue }
                 let generation = request.submissionGeneration, scan = request.scanID

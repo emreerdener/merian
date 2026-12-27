@@ -48,8 +48,16 @@ enum SharedMediaCaptureArtifactStoreAudit {
                 throw SharedMediaStorageFailure.stale
             }
         }
+        // This audit never suspends, so the store header needs proving once per
+        // page boundary. Rows only have to notice cancellation or a dirty
+        // context. Erasure keeps its full fence on every row.
+        func rowCheck() throws {
+            if erasure != nil { return try check() }
+            try Task.checkCancellation()
+            guard !context.hasChanges, !context.container.mainContext.hasChanges else { throw SharedMediaStorageFailure.stale }
+        }
         func artifact(_ id: UUID) throws -> SharedMediaCaptureArtifactLedger.Snapshot {
-            try check()
+            try rowCheck()
             if let erasure {
                 return try SharedMediaCaptureArtifactLedger.auditErasureRead(id: id, profile: profile,
                     rootBindingSHA256: rootBindingSHA256, context: context, erasure: erasure)
@@ -58,11 +66,16 @@ enum SharedMediaCaptureArtifactStoreAudit {
                 rootBindingSHA256: rootBindingSHA256, context: context)
         }
         var metadata: Int64 = 0, futureMetadata: Int64 = 0, materialized: Int64 = 0, reserved: Int64 = 0
+        // `artifact` already proves each forward and reverse join. The reverse
+        // walks below only need to find the edge that row was proven to own.
+        var proven: [UUID: (referenceID: UUID, leaseID: UUID)] = [:]
         let count = try visit(context, FetchDescriptor<SharedMediaOrdinaryArtifactRecord>(
-            sortBy: [SortDescriptor(\.cursorKey)]), checkpoint: check) { row in
+            sortBy: [SortDescriptor(\.cursorKey)]), checkpoint: check, rowCheckpoint: rowCheck) { row in
             let value = try artifact(row.id)
             try inspectArtifact(value)
-            try check()
+            try rowCheck()
+            guard proven.updateValue((value.request.referenceID, value.request.leaseID),
+                forKey: value.request.allocationID) == nil else { throw SharedMediaStorageFailure.conflict }
             try requireNoPhotoAlias(value.request, context: context)
             if value.remoteStage != nil {
                 guard let parent = try SharedMediaCaptureSubmissionReceipt.auditMatching(scanID: value.request.scanID,
@@ -100,36 +113,40 @@ enum SharedMediaCaptureArtifactStoreAudit {
             }
         }
         let journals = try SharedMediaCaptureDraftJournalReceipt.inventory(context: context, profile: profile,
-            rootBindingSHA256: rootBindingSHA256, checkpoint: check)
+            rootBindingSHA256: rootBindingSHA256, checkpoint: check, rowCheckpoint: rowCheck)
         metadata = try SharedMediaStoragePolicy.add(metadata, journals.metadata)
         futureMetadata = try SharedMediaStoragePolicy.add(futureMetadata, journals.future)
         let namespace = SharedMediaCaptureRootJournal.namespace
         let allocationCount = try visit(context, FetchDescriptor<SharedMediaAllocationRecord>(
-            predicate: #Predicate { $0.namespaceRaw == namespace }, sortBy: [SortDescriptor(\.id)]), checkpoint: check) { row in
-            let id = row.id
-            let parent = try one(context, FetchDescriptor<SharedMediaOrdinaryArtifactRecord>(predicate: #Predicate { $0.allocationID == id }))
-            _ = try artifact(parent.id)
+            predicate: #Predicate { $0.namespaceRaw == namespace }, sortBy: [SortDescriptor(\.id)]),
+            checkpoint: check, rowCheckpoint: rowCheck) { row in
+            guard proven[row.id] != nil else { throw SharedMediaStorageFailure.conflict }
         }
         var referenceCount: Int64 = 0, leaseCount: Int64 = 0
         // Inspect all generic edges, including mislabelled and orphaned ones.
         // Non-capture allocations remain subject to their existing full audit.
-        _ = try visit(context, FetchDescriptor<SharedMediaReferenceRecord>(sortBy: [SortDescriptor(\.id)]), checkpoint: check) { row in
+        _ = try visit(context, FetchDescriptor<SharedMediaReferenceRecord>(sortBy: [SortDescriptor(\.id)]),
+            checkpoint: check, rowCheckpoint: rowCheck) { row in
             let id = row.allocationID
-            let allocation = try one(context, FetchDescriptor<SharedMediaAllocationRecord>(predicate: #Predicate { $0.id == id }))
-            if allocation.namespaceRaw == namespace {
-                let parent = try one(context, FetchDescriptor<SharedMediaOrdinaryArtifactRecord>(predicate: #Predicate { $0.allocationID == id }))
-                guard try artifact(parent.id).request.referenceID == row.id else { throw SharedMediaStorageFailure.conflict }
+            if let owner = proven[id] {
+                guard owner.referenceID == row.id else { throw SharedMediaStorageFailure.conflict }
                 referenceCount = try SharedMediaStoragePolicy.add(referenceCount, 1)
-            } else if row.roleRaw == namespace { throw SharedMediaStorageFailure.conflict }
-        }
-        _ = try visit(context, FetchDescriptor<SharedMediaLeaseRecord>(sortBy: [SortDescriptor(\.id)]), checkpoint: check) { row in
-            let id = row.allocationID
+                return
+            }
             let allocation = try one(context, FetchDescriptor<SharedMediaAllocationRecord>(predicate: #Predicate { $0.id == id }))
-            if allocation.namespaceRaw == namespace {
-                let parent = try one(context, FetchDescriptor<SharedMediaOrdinaryArtifactRecord>(predicate: #Predicate { $0.allocationID == id }))
-                guard try artifact(parent.id).request.leaseID == row.id else { throw SharedMediaStorageFailure.conflict }
+            guard allocation.namespaceRaw != namespace, row.roleRaw != namespace else { throw SharedMediaStorageFailure.conflict }
+        }
+        _ = try visit(context, FetchDescriptor<SharedMediaLeaseRecord>(sortBy: [SortDescriptor(\.id)]),
+            checkpoint: check, rowCheckpoint: rowCheck) { row in
+            let id = row.allocationID
+            if let owner = proven[id] {
+                guard owner.leaseID == row.id else { throw SharedMediaStorageFailure.conflict }
                 leaseCount = try SharedMediaStoragePolicy.add(leaseCount, 1)
-            } else if row.purposeRaw == SharedMediaCaptureArtifactLedger.leasePurpose { throw SharedMediaStorageFailure.conflict }
+                return
+            }
+            let allocation = try one(context, FetchDescriptor<SharedMediaAllocationRecord>(predicate: #Predicate { $0.id == id }))
+            guard allocation.namespaceRaw != namespace,
+                  row.purposeRaw != SharedMediaCaptureArtifactLedger.leasePurpose else { throw SharedMediaStorageFailure.conflict }
         }
         try check()
         guard count == allocationCount, count == referenceCount, count == leaseCount else { throw SharedMediaStorageFailure.conflict }
@@ -163,13 +180,14 @@ enum SharedMediaCaptureArtifactStoreAudit {
     }
 
     private static func visit<T: PersistentModel>(_ context: ModelContext, _ descriptor: FetchDescriptor<T>,
-                                                  checkpoint: () throws -> Void, body: (T) throws -> Void) throws -> Int64 {
+                                                  checkpoint: () throws -> Void, rowCheckpoint: () throws -> Void,
+                                                  body: (T) throws -> Void) throws -> Int64 {
         var query = descriptor, offset = 0, count: Int64 = 0
         query.fetchLimit = SharedMediaStoragePolicy.pageSize
         while true {
             try checkpoint(); query.fetchOffset = offset
             let rows = try context.fetch(query)
-            for row in rows { try checkpoint(); try body(row) }
+            for row in rows { try rowCheckpoint(); try body(row) }
             try checkpoint()
             count = try SharedMediaStoragePolicy.add(count, Int64(rows.count))
             if rows.count < SharedMediaStoragePolicy.pageSize { return count }
