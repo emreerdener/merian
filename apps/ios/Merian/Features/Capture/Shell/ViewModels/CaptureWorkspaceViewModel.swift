@@ -40,6 +40,7 @@ final class CaptureWorkspaceViewModel {
     var activePresentation: PresentedRoute?
     var mediaReviewSession: CaptureMediaReviewSession?
     var mediaReviewPresentationID: UUID?
+    var opensAcceptedInsightAfterReview = false
     var isRootPresentationDismissing: Bool {
         operationState.isDismissingPresentation
     }

@@ -412,6 +412,21 @@ extension CaptureWorkspaceViewModelRefinementTests {
         XCTAssertEqual(model.mediaReviewSession?.id, replacement.id)
     }
 
+    func testAcceptedInsightWaitsForReviewToReleaseTheWorkspace() throws {
+        let model = makePhotoReviewModel(count: 1)
+        let review = try XCTUnwrap(model.mediaReviewSession)
+        model.retireMediaReview()
+        model.presentAcceptedInsight()
+        XCTAssertNil(model.activeSheet)
+        XCTAssertTrue(model.shouldSuppressCaptureChromeForCrop)
+        XCTAssertFalse(model.finishMediaReviewDismissal(sessionID: UUID()))
+        XCTAssertNil(model.activeSheet)
+        XCTAssertTrue(model.finishMediaReviewDismissal(sessionID: review.id))
+        XCTAssertEqual(model.activeSheet, .insight)
+        XCTAssertFalse(model.shouldSuppressCaptureChromeForCrop)
+        XCTAssertFalse(model.opensAcceptedInsightAfterReview)
+    }
+
     func testIdentifyWithNotesAndUnvisitedImportsKeepsReviewOccupied() throws {
         let model = makePhotoReviewModel(count: 2)
         let review = try XCTUnwrap(model.mediaReviewSession)

@@ -57,6 +57,7 @@ extension CaptureWorkspaceViewModel {
         if let notes = fieldNotesSession, !notes.isPresented {
             finishFieldNotesDismissal(sessionID: notes.id)
         }
+        if opensAcceptedInsightAfterReview { presentAcceptedInsight() }
         return true
     }
 

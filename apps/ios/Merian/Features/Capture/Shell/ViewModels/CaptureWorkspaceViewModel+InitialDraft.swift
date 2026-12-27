@@ -272,6 +272,16 @@ extension CaptureWorkspaceViewModel {
             return
         }
         offlineToastMessage = nil
+        presentAcceptedInsight()
+    }
+
+    /// Review's cover must release its presentation first. Opening the sheet in
+    /// the same update makes SwiftUI drop the cover's `onDismiss`, and the
+    /// workspace controls would stay hidden behind a review that never ends.
+    func presentAcceptedInsight() {
+        guard mediaReviewPresentationID == nil else { opensAcceptedInsightAfterReview = true; return }
+        opensAcceptedInsightAfterReview = false
+        guard activeSheet == nil else { return }
         activeSheet = .insight
     }
 }
