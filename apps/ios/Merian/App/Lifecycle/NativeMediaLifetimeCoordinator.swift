@@ -8,7 +8,7 @@ import SwiftData
 @Observable
 final class NativeMediaLifetimeCoordinator {
     private let supabaseManager: SupabaseManager
-    private let offlineQueueManager: OfflineQueueManager
+    let offlineQueueManager: OfflineQueueManager
     private let scanRepository: ScanRepository
     private let privateScanMapStore: PrivateScanMapStore
     let sceneLifecycle = NativeMediaSceneLifecycle()
