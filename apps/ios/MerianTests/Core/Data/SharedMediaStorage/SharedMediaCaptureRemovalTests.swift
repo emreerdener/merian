@@ -42,8 +42,9 @@ struct SharedMediaCaptureRemovalTests {
         }
         #expect(try names(store).isEmpty)
         try expectRemoved(store, plan: plan)
-        #expect(cold.isReadyForCaptureSettlement)
-        #expect(try await cold.captureExecutionRecoveryPage().candidates.isEmpty)
+        // The next scan must be accepted normally after the last one is removed.
+        let next = try await fixture.prepare(store, owner: cold, scanID: UUID(), generation: UUID())
+        #expect(try await cold.captureExecutionRecoveryPage().candidates.map(\.scanID) == [next.scanID])
         #expect(await cold.invalidateAndAwaitForAccountTransition())
     }
 

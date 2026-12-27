@@ -252,7 +252,8 @@ final class SharedMediaNativeStorageRepository {
         if try context.fetchCount(FetchDescriptor<SharedMediaCaptureDraftJournalRecord>()) > 0
             || context.fetchCount(FetchDescriptor<SharedMediaOrdinaryArtifactRecord>()) > 0
             || context.fetchCount(FetchDescriptor<SharedMediaOrdinarySubmissionRecord>(predicate: #Predicate { $0.formatRaw == format })) > 0
-            || context.fetchCount(FetchDescriptor<OfflineQueuedScan>(predicate: #Predicate { $0.mediaAuthorityRaw == authority })) > 0 {
+            || context.fetchCount(FetchDescriptor<OfflineQueuedScan>(predicate: #Predicate { $0.mediaAuthorityRaw == authority })) > 0
+            || !SharedMediaCaptureRemoval.pendingFiles(in: container).isEmpty { // An interrupted removal still owns files.
             let inspected = try await inspectAppCaptureArtifacts(grant: grant, qualify: true)
             return inspected.pending.isEmpty ? .captureDispatch(inspected.snapshot) : .capturePending(inspected.snapshot)
         }
