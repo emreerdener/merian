@@ -6,14 +6,19 @@ import Testing
 @MainActor
 @Suite("Ordinary completion proof", .sharedProcessState(.offlineQueueManager))
 struct OrdinaryInferenceCompletionTests {
-    @Test(arguments: ["success", "changedResult", "changedGeneration", "saveFailure"])
+    @Test(arguments: ["success", "acceptedSpecies", "unresolvedSpecies", "invalidSpecies",
+                      "changedResult", "changedResultWithSpecies", "changedGeneration", "saveFailure"])
     func sealedEnrollmentUsesOriginalResultAndNeverFallsBack(_ mode: String) async throws {
         let text = try DatabaseActorTestSupport.loadRepositorySource(at:
             "services/supabase/functions/_shared/analysisHistory/fixtures/page-v8.json")
         let page = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
         let items = try #require(page["items"] as? [[String: Any]])
         let originalText = try #require(items.first?["snapshot"] as? String)
-        let original = try #require(JSONSerialization.jsonObject(with: Data(originalText.utf8)) as? [String: Any])
+        var original = try #require(JSONSerialization.jsonObject(with: Data(originalText.utf8)) as? [String: Any])
+        // The wire result never carries the accepted dictionary species.
+        var wire = try #require(original["result"] as? [String: Any])
+        wire.removeValue(forKey: "species_id")
+        original["result"] = wire
         let fixture = try await Fixture(initialSnapshot: original)
         defer { fixture.finish() }
         try #require(await fixture.persist(background: false))
@@ -23,11 +28,14 @@ struct OrdinaryInferenceCompletionTests {
         for queue in try context.fetch(FetchDescriptor<OfflineQueuedScan>()) { context.delete(queue) }
         try context.save()
         var snapshot = original
-        if mode == "changedResult" {
-            var result = try #require(snapshot["result"] as? [String: Any])
-            result["scientific_name"] = "Different original result"
-            snapshot["result"] = result
+        if mode.hasPrefix("changedResult") { wire["scientific_name"] = "Different original result" }
+        switch mode {
+        case "acceptedSpecies", "changedResultWithSpecies": wire["species_id"] = UUID().uuidString.lowercased()
+        case "unresolvedSpecies": wire["species_id"] = NSNull()
+        case "invalidSpecies": wire["species_id"] = "not-a-species"
+        default: break
         }
+        snapshot["result"] = wire
         if mode == "changedGeneration" {
             var proof = try #require(snapshot["initial_evidence"] as? [String: Any])
             proof["generation"] = UUID().uuidString.lowercased()
@@ -55,7 +63,7 @@ struct OrdinaryInferenceCompletionTests {
             if mode == "saveFailure", saves == 2 { throw OrdinaryInferenceCompletion.Invalid.evidence }
             try context.save()
         })
-        if mode == "success" {
+        if ["success", "acceptedSpecies", "unresolvedSpecies"].contains(mode) {
             #expect(try await service.enroll(observationID: fixture.id, expectedOwnerID: fixture.owner,
                 container: fixture.container) == UUID(uuidString: analysis))
             let fresh = ModelContext(fixture.container)

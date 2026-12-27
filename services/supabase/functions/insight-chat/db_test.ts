@@ -5,17 +5,24 @@ import { fetchOwnedScan } from "./db.ts";
 const ownerId = "00000000-0000-4000-8000-000000000001";
 const scanId = "00000000-0000-4000-8000-000000000002";
 
+const selectedRoutine = "/rpc/get_insight_chat_selected_identification";
+
 for (const withoutZoom of [false, true]) {
   Deno.test(`owned scan retrieves saved traits (zoom fallback: ${withoutZoom})`, async () => {
     let requests = 0;
+    let selections = 0;
     const client = createClient("https://supabase.invalid", "test-key", {
       auth: { persistSession: false, autoRefreshToken: false },
       global: {
         fetch: (input) => {
-          requests++;
           const url = new URL(
             input instanceof Request ? input.url : String(input),
           );
+          if (url.pathname.endsWith(selectedRoutine)) {
+            selections++;
+            return Promise.resolve(Response.json(null));
+          }
+          requests++;
           assertEquals(url.pathname, "/rest/v1/scans");
           assertEquals(url.searchParams.get("id"), `eq.${scanId}`);
           const selected = url.searchParams.get("select")?.split(",") ?? [];
@@ -44,6 +51,7 @@ for (const withoutZoom of [false, true]) {
     assertEquals(scan?.identification_provenance, null);
     assertEquals(scan?.inference_tier, "flash");
     assertEquals(requests, withoutZoom ? 2 : 1);
+    assertEquals(selections, 1);
   });
 }
 
@@ -65,3 +73,41 @@ Deno.test("saved traits do not bypass owned scan authorization", async () => {
     "You do not have permission to chat about this scan.",
   );
 });
+
+for (const failed of [false, true]) {
+  Deno.test(`selected history identification ${failed ? "failure is not hidden" : "replaces only identification"}`, async () => {
+    const client = createClient("https://supabase.invalid", "test-key", {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        fetch: async (input, init) => {
+          const request = new Request(input, init);
+          if (!new URL(request.url).pathname.endsWith(selectedRoutine)) {
+            return Response.json({
+              id: scanId,
+              user_id: ownerId,
+              time_of_day: "morning",
+              ai_reasoning: "Original",
+              sex: "male",
+            });
+          }
+          assertEquals(await request.json(), {
+            p_owner_id: ownerId,
+            p_scan_id: scanId,
+          });
+          return failed
+            ? Response.json({ message: "unavailable" }, { status: 503 })
+            : Response.json({ ai_reasoning: "Selected", sex: null });
+        },
+      },
+    });
+    const read = () => fetchOwnedScan(ownerId, scanId, client);
+    if (failed) {
+      await assertRejects(read, Error, "Failed to fetch selected");
+      return;
+    }
+    const scan = await read();
+    assertEquals(scan?.ai_reasoning, "Selected");
+    assertEquals(scan?.sex, null);
+    assertEquals(scan?.time_of_day, "morning");
+  });
+}

@@ -6,7 +6,7 @@ export const FIELD_CHAT_BUNDLE_SHA256 = Object.freeze(
     "explore-post-chat":
       "eae6aa457814b854744d14fc3556ad60198dfae105dab9f3c5d757f6f05ad637",
     "insight-chat":
-      "172baa3b52b99682cd74f0a61fbef3a7019557abcacd91f113c2531f23470a6a",
+      "b6ea633a8896e183c8c21d7572ac5aa2a14733958246e2723e7fcc492e677388",
     "species-dictionary-chat":
       "ca8f9f8be77f7591dc53e0922bb2d4bb5d836b5097a69b0c4979f267927d53aa",
   } as const,

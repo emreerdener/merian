@@ -186,7 +186,7 @@ extension InsightSheetView {
             scanId: toolbarLocalScanId ?? toolbarFieldChatScanId,
             scanPresentationGeneration: toolbarGeneration,
             canShowInsightChat: toolbarFieldChatScanId != nil &&
-                (!permitsLegacyReview(toolbarFieldChatScanId) || !chatViewModel.isUnavailable(for: toolbarFieldChatScanId ?? "")),
+                (usesProtectedChat(toolbarFieldChatScanId) || !chatViewModel.isUnavailable(for: toolbarFieldChatScanId ?? "")),
             onInsightChat: {
                 guard let scanId = toolbarFieldChatScanId,
                       toolbarGeneration == viewModel.scanBoundActionGeneration,
@@ -194,7 +194,7 @@ extension InsightSheetView {
                         .caseInsensitiveCompare(scanId) == .orderedSame else {
                     return
                 }
-                if !permitsLegacyReview(scanId) {
+                if usesProtectedChat(scanId) {
                     openProtectedChat(toolbarRecordSnapshot?.selectedReviewBaseline, scanID: scanId,
                         generation: toolbarGeneration, engineGeneration: toolbarEngineGeneration)
                     return
@@ -317,7 +317,7 @@ extension InsightSheetView {
     }
 
     private var fieldChatScanId: String? {
-        if !viewModel.isProcessing, let scanID = viewModel.presentedLocalRecordScanId, !permitsLegacyReview(scanID) {
+        if !viewModel.isProcessing, let scanID = viewModel.presentedLocalRecordScanId, usesProtectedChat(scanID) {
             return scanID // Exact immutable eligibility is checked by protected admission.
         }
         guard !viewModel.isProcessing,
@@ -348,7 +348,7 @@ extension InsightSheetView {
         expectedScanId: String,
         expectedGeneration: UInt64
     ) async -> Bool {
-        guard permitsLegacyReview(expectedScanId), isPresentingFieldChatScan(
+        guard !usesProtectedChat(expectedScanId), isPresentingFieldChatScan(
             scanId: expectedScanId,
             generation: expectedGeneration
         ) else {
@@ -363,7 +363,7 @@ extension InsightSheetView {
             canLoad = await chatViewModel.prepareForPresentation(
                 scanId: expectedScanId
             ) { @MainActor in
-                guard permitsLegacyReview(expectedScanId), isPresentingFieldChatScan(
+                guard !usesProtectedChat(expectedScanId), isPresentingFieldChatScan(
                     scanId: expectedScanId,
                     generation: expectedGeneration
                 ) else {
@@ -376,7 +376,7 @@ extension InsightSheetView {
                             record,
                             expectedScanId
                         )
-                    guard permitsLegacyReview(expectedScanId), isPresentingFieldChatScan(
+                    guard !usesProtectedChat(expectedScanId), isPresentingFieldChatScan(
                         scanId: expectedScanId,
                         generation: expectedGeneration
                     ) else {
@@ -391,7 +391,7 @@ extension InsightSheetView {
                 } catch is CancellationError {
                     return false
                 } catch {
-                    guard permitsLegacyReview(expectedScanId), isPresentingFieldChatScan(
+                    guard !usesProtectedChat(expectedScanId), isPresentingFieldChatScan(
                         scanId: expectedScanId,
                         generation: expectedGeneration
                     ) else {

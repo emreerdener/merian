@@ -16459,8 +16459,16 @@ scan, entitlement or quota work; client ticket omission cannot select legacy
 behavior. Unknown/malformed routing holds with `field_chat_context_unavailable`.
 Until the bounded immutable execution owner is connected, required-context sends
 return 503 `field_chat_context_required`. No protected provider execution is
-enabled. Ordinary unenrolled legacy sends remain available when execution
-rollout is off.
+enabled. Ordinary sends remain available, including for observations with
+history, while execution rollout is off and no immutable turn exists.
+
+For ordinary load, send, summary and suggestions the handler overlays
+`get_insight_chat_selected_identification(owner, scan)` on the owned scan row,
+so answers follow the identification the person selected or reviewed. A failed
+read fails the request rather than answering from another identification. Deploy
+the migration before the function; the older function ignores the new routine.
+The native app must install its immutable chat access before
+`chat_execution_enabled` is opened.
 
 The existing public `reserve_field_chat_send` also enforces this boundary in
 Postgres, covering old deployed handlers and races after route lookup. Generic

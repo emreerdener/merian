@@ -110,8 +110,11 @@ extension InsightSheetView {
         switch action {
         case .reviewAlternatives:
             prepared?.cancel()
-            guard permitsLegacyReview(context.scanId),
-                  viewModel.canReviewIdentificationConcernCandidates else { return }
+            guard permitsLegacyReview(context.scanId) else {
+                candidateReviewAction(scanID: context.scanId, generation: context.generation)?()
+                return
+            }
+            guard viewModel.canReviewIdentificationConcernCandidates else { return }
             viewModel.presentCandidateSwipe(
                 source: .identificationConcern,
                 expectedScanId: context.scanId,

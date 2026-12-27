@@ -66,7 +66,7 @@ extension InsightSheetView {
         scanId: String,
         generation: UInt64
     ) -> some View {
-        if permitsLegacyReview(scanId), generation == viewModel.scanBoundActionGeneration,
+        if !usesProtectedChat(scanId), generation == viewModel.scanBoundActionGeneration,
            let speciesData = inferenceEngine.speciesData,
            speciesData.scanId?.caseInsensitiveCompare(scanId) == .orderedSame {
             InsightChatSheet(
@@ -392,7 +392,7 @@ extension InsightSheetView {
         case .fieldTripAuthor:
             true
         case .chat(let scanId, let generation):
-            permitsLegacyReview(scanId) && viewModel.state.isInsightChatSheetPresented &&
+            !usesProtectedChat(scanId) && viewModel.state.isInsightChatSheetPresented &&
                 selectedInsightChatScanId?
                     .caseInsensitiveCompare(scanId) == .orderedSame &&
                 selectedInsightChatGeneration == generation &&

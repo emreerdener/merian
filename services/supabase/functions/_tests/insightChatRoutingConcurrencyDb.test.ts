@@ -145,14 +145,14 @@ for (
         assert(blocked, "Expected deterministic row-lock serialization");
         await first.queryArray("COMMIT");
         const result = await pending;
-        assert(!result.ok);
-        assertEquals(result.code, "55000");
-        assert(result.message.includes(
-          scenario === "commit before enrollment"
-            ? "analysis_history_chat_in_progress"
-            : "field_chat_context_required",
-        ));
-        await second.queryArray("ROLLBACK");
+        // History alone never closes ordinary chat. Dispatched work still makes
+        // enrollment wait for its exact answer.
+        assertEquals(result.ok, scenario !== "commit before enrollment");
+        if (!result.ok) {
+          assertEquals(result.code, "55000");
+          assert(result.message.includes("analysis_history_chat_in_progress"));
+        }
+        await second.queryArray(result.ok ? "COMMIT" : "ROLLBACK");
         assertEquals(
           (await observer.queryObject<{ count: number }>(
             "SELECT count(*)::int count FROM internal.observation_histories WHERE observation_id=$1",
@@ -166,7 +166,7 @@ for (
               "SELECT state FROM internal.ai_quota_reservations WHERE id=$1",
               [quota.reservation_id],
             )).rows[0].state,
-            scenario === "commit before enrollment" ? "committed" : "reserved",
+            "committed",
           );
         }
       } finally {

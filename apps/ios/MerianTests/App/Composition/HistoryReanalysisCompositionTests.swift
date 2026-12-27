@@ -27,7 +27,8 @@ struct HistoryReanalysisCompositionTests {
         var feedback = 0
         let base = InsightShellDependencies(selectionFeedback: { feedback += 1 })
         let installed = bundle.insightAccesses.applying(to: base)
-        #expect(installed.historyAccess != nil && installed.reanalysisStatusAccess != nil && installed.savedReanalysisAccess != nil && installed.selectedReviewAccess != nil && installed.protectedChatAccess != nil)
+        #expect(installed.historyAccess != nil && installed.reanalysisStatusAccess != nil && installed.savedReanalysisAccess != nil && installed.selectedReviewAccess != nil)
+        #expect(installed.protectedChatAccess == nil)
         #expect(base.historyAccess == nil && base.reanalysisStatusAccess == nil && base.savedReanalysisAccess == nil && base.selectedReviewAccess == nil && base.protectedChatAccess == nil)
         installed.selectionFeedback()
         #expect(feedback == 1)

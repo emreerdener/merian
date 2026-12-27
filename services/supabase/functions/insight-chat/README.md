@@ -464,14 +464,16 @@ recovery must never reopen protected work.
 ### Server routing and legacy boundary
 
 `sendRoute.ts` performs a bounded, retry-disabled owner/scan route read before
-all mutable send work. The server requires immutable context for enrolled or
-previously protected observations and for the execution cutover; client fields
-cannot opt out. The handler delegates that route to the bounded immutable send
-owner and holds unknown route reads. Protected protocol fields cannot select
-legacy when the server has not enabled the protected route. SQL independently
-fences existing generic admission, quota commit and stale rescue, including old
-deployed handlers. Enrollment waits for the exact reply of any already-committed
-legacy attempt. See the
+all mutable send work. The server requires immutable context for previously
+protected observations and for the execution cutover; client fields cannot opt
+out. History alone does not require it: `fetchOwnedScan` overlays the
+identification selected in history on the scan's observation facts. The handler
+delegates that route to the bounded immutable send owner and holds unknown route
+reads. Protected protocol fields cannot select legacy when the server has not
+enabled the protected route. SQL independently fences existing generic
+admission, quota commit and stale rescue, including old deployed handlers.
+Enrollment waits for the exact reply of any already-committed legacy attempt.
+See the
 [storage contract](../../../../docs/backend-and-data/04-database-schema.md#legacy-insight-admission-and-enrollment-boundary).
 
 `protectedContextAdmission.ts` is the separate funding-bound adapter. It retains

@@ -26,7 +26,7 @@ export const GEMINI_DEPLOYMENT_IDENTITIES = Object.freeze(
     "identify-multimodal":
       "75f7233113d925c95c5e03785faab3bd95dd74694ee7ca31cef33ee1fb3daf81",
     "insight-chat":
-      "172baa3b52b99682cd74f0a61fbef3a7019557abcacd91f113c2531f23470a6a",
+      "b6ea633a8896e183c8c21d7572ac5aa2a14733958246e2723e7fcc492e677388",
     "moderate-publication-photos":
       "0b084940bca4cc8a19c05d4d18856d339d61feea19984749f6f51b8f7c2e3b2e",
     "recover-observation-analyses":

@@ -2921,11 +2921,20 @@ and legacy requests do not carry a server-verifiable parent association.
 
 ### Prepared protected Field Chat presentation
 
-Enrolled scans use a dedicated Field Chat presentation, with the identification
-actually displayed at entry. Protected entry runs before legacy Pro or chat
-availability caches; missing access or a stale baseline shows an unavailable
-message without falling back. The initial request preserves the displayed
-analysis and revisions, exact question and original IDs before any network work.
+The app currently opens the ordinary Field Chat for every scan, including scans
+with identification history; the server supplies the selected identification.
+The immutable presentation below is prepared but not installed, because its
+server execution is closed. `usesProtectedChat` selects it only when
+`protectedChatAccess` is installed, which must ship before that cutover. Asking
+to review alternatives from chat opens the history candidate review for scans
+with history.
+
+When installed, enrolled scans use a dedicated presentation, with the
+identification actually displayed at entry. Protected entry runs before legacy
+Pro or chat availability caches; missing access or a stale baseline shows an
+unavailable message without falling back. The initial request preserves the
+displayed analysis and revisions, exact question and original IDs before any
+network work.
 
 The composer saves synchronously at the final tap. If saving is uncertain, its
 parent retains the same question and IDs across sheet reopening and offers

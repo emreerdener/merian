@@ -241,9 +241,8 @@ struct OrdinaryInferenceCompletion: Sendable {
         let object = try metadata(raw)
         guard let completed = try OrdinaryInitialEvidenceProof.read(object[OrdinaryInitialEvidenceProof.completionKey]),
               let envelope = try JSONSerialization.jsonObject(with: result.bytes) as? [String: Any] else { throw Invalid.evidence }
-        let resultDigest = try canonicalResultDigest(envelope["result"])
-        return completed.matches(result)
-            && object[OrdinaryInitialEvidenceProof.resultKey] as? String == resultDigest
+        return try completed.matches(result)
+            && matchesRecordedResult(envelope["result"], sha256: object[OrdinaryInitialEvidenceProof.resultKey])
     }
 
     /// An existing proof-bearing row is immutable under original completion
@@ -295,7 +294,18 @@ struct OrdinaryInferenceCompletion: Sendable {
         guard let proof = try retainedInitial(for: record, owner: owner, context: context), proof.matches(result),
               let raw = try context.fetchOfflineJob(id: OfflineQueueManager.scanIngestionJobId(scanId: record.id))?.metadataJSON,
               let envelope = try JSONSerialization.jsonObject(with: result.bytes) as? [String: Any] else { return false }
-        return try metadata(raw)[OrdinaryInitialEvidenceProof.resultKey] as? String == canonicalResultDigest(envelope["result"])
+        return try matchesRecordedResult(envelope["result"], sha256: metadata(raw)[OrdinaryInitialEvidenceProof.resultKey])
+    }
+
+    /// History stores the wire result plus the dictionary species the server
+    /// accepted. Only that one server-owned member may differ from the result
+    /// this device recorded, and it must be null or a UUID.
+    private static func matchesRecordedResult(_ value: Any?, sha256: Any?) throws -> Bool {
+        guard let expected = sha256 as? String else { return false }
+        if try canonicalResultDigest(value) == expected { return true }
+        guard var wire = value as? [String: Any], let species = wire.removeValue(forKey: "species_id"),
+              species is NSNull || (species as? String).flatMap(UUID.init(uuidString:)) != nil else { return false }
+        return try canonicalResultDigest(wire) == expected
     }
 
     private static func canonicalResultDigest(_ value: Any?) throws -> String {

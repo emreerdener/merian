@@ -1,6 +1,12 @@
 import SwiftUI
 
 extension InsightSheetView {
+    /// Ordinary chat answers from the selected identification. The immutable
+    /// protocol opens only where its access is explicitly installed.
+    func usesProtectedChat(_ scanID: String?) -> Bool {
+        dependencies.protectedChatAccess != nil && !permitsLegacyReview(scanID)
+    }
+
     /// Actual tap owns the loaded baseline; protected failure never enters legacy chat.
     func openProtectedChat(_ baseline: SelectedAnalysisReviewBaseline?, scanID: String,
                            generation: UInt64, engineGeneration: UInt64) {

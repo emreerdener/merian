@@ -52,3 +52,33 @@ Deno.test("finalizer locks subject before private quota core and enrollment wait
     ]
   ) assertStringIncludes(sql, marker);
 });
+
+Deno.test("history alone keeps ordinary chat while the cutover and immutable turns stay sticky", async () => {
+  const migration = await Deno.readTextFile(
+    new URL(
+      "../../migrations/20261227175333_chat_with_selected_history_identification.sql",
+      import.meta.url,
+    ),
+  );
+  const routing = migration.split(
+    "CREATE FUNCTION public.get_insight_chat_selected_identification",
+  )[0];
+  assert(!routing.includes("observation_histories"));
+  for (
+    const marker of [
+      "chat_execution_enabled",
+      "FROM internal.insight_chat_execution_fences",
+      "JOIN internal.insight_chat_turn_contexts",
+    ]
+  ) assertStringIncludes(routing, marker);
+  for (
+    const marker of [
+      "internal.require_service_role()",
+      "s.user_id=p_owner_id AND NOT s.is_tombstoned",
+      "UUID) FROM PUBLIC,anon,authenticated;",
+      "internal.privileged_routine_grants",
+      "field_chat_context_unavailable",
+    ]
+  ) assertStringIncludes(migration, marker);
+  assert(!migration.includes("UPDATE internal.observation_history_rollout"));
+});

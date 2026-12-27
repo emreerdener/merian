@@ -8985,13 +8985,16 @@ moves their original implementations into private cores with no API grants. Only
 SQL owners of immutable context call the private admission core directly; no
 caller flag or session setting bypasses the legacy wrapper.
 
-An observation requires immutable chat when it has history, any retained turn
-context, an execution fence, or the server `chat_execution_enabled` cutover is
-open. Closing rollout cannot downgrade existing context. A service-only route
-read exposes this single boolean under owner/deletion locks; it is not mutation
-or execution permission. Public legacy Insight admission rechecks the condition
-under the same locks, preserving ordinary unenrolled replay but holding enrolled
-legacy turns, including old turns without snapshots.
+An observation requires immutable chat when it has any retained turn context, an
+execution fence, or the server `chat_execution_enabled` cutover is open.
+Migration `20261227175333` removed history itself from that list: enrolled
+observations had lost chat entirely while the immutable protocol stayed closed.
+They now use ordinary chat until the cutover. Closing rollout cannot downgrade
+existing context. A service-only route read exposes this single boolean under
+owner/deletion locks; it is not mutation or execution permission. Public legacy
+Insight admission rechecks the condition under the same locks, preserving
+ordinary replay, with or without history, and holding only observations that
+require immutable context.
 
 Quota commit takes subject locks before the quota core, closing the interval
 between legacy admission and enrollment. Immutable-required commits need the
@@ -9003,6 +9006,17 @@ request lacks its exact deterministic assistant receipt. This protects the
 window where an old worker already committed quota before enrollment began. Once
 the receipt exists, enrollment may proceed without retroactively inventing
 context for the old turn.
+
+Selecting or reviewing an analysis changes history and not the scan row.
+`get_insight_chat_selected_identification(owner, scan)`, also added by
+`20261227175333`, is a service-only read of the selected identification in the
+bounded chat projection. It returns null without initialized history. It never
+returns capture facts such as time, place, weather or the person's notes; those
+stay with the scan row. For the first analysis it omits detail the retained
+result lacks, because the scan row is that same result. For a later analysis
+missing detail is explicitly null, so it cannot leak from the original
+identification. Missing selected evidence raises
+`field_chat_context_unavailable`.
 
 ### Exact immutable chat completion and local refusal
 

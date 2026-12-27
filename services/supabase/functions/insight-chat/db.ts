@@ -101,7 +101,18 @@ export async function fetchOwnedScan(
       "scan_access_forbidden",
     );
   }
-  return data as unknown as ChatScanContext;
+  const selected = await supabaseAdmin.rpc(
+    "get_insight_chat_selected_identification",
+    { p_owner_id: userId, p_scan_id: scanId },
+  );
+  if (selected.error) {
+    throw new Error(
+      `Failed to fetch selected identification: ${selected.error.message}`,
+    );
+  }
+  // Observation facts stay with the scan; the person may have selected or
+  // reviewed a different identification in its history.
+  return { ...data, ...(selected.data ?? {}) } as unknown as ChatScanContext;
 }
 
 export async function fetchConversation(

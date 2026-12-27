@@ -35,7 +35,9 @@ struct PreparedHistoryReanalysisComposition {
     let selectedReview: SelectedAnalysisReviewAccess
 
     var insightAccesses: InsightHistoryReanalysisAccesses {
-        .init(history: history, status: status, reanalyze: reanalyze, protectedChat: protectedChat, selectedReview: selectedReview)
+        // The server keeps immutable chat closed, so installing `protectedChat`
+        // would only remove working chat. Install it here before that cutover.
+        .init(history: history, status: status, reanalyze: reanalyze, selectedReview: selectedReview)
     }
 
     init(routes: any AppRouteRequesting, cloud: ObservationHistoryCloudClient,
