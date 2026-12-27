@@ -267,6 +267,7 @@ final class SharedMediaNativeBootstrapFiles {
     func take(_ name: String) throws -> SharedMediaNativeLockedRoot {
         guard let result = roots.removeValue(forKey: name) else { throw SharedMediaStorageFailure.closed }; return result
     }
+    private let captureAuditSeal = SharedMediaCaptureAuditSeal()
     var inspectionMeasurement: SharedMediaNativeInspectionMeasurement { .init(authority: authority) }
     func check() throws { try check(synchronizeControls: true) }
 
@@ -366,6 +367,7 @@ final class SharedMediaNativeBootstrapFiles {
             captureSnapshotValid = true
             let files = try SharedMediaCaptureArtifactFiles(controls: controls,
                 rootURL: parent.appendingPathComponent(SharedMediaCaptureRootJournal.rootName, isDirectory: true))
+            files.auditSeal = captureAuditSeal
             try check()
             captureBorrowActive = true
             defer { captureBorrowActive = false }

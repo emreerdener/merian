@@ -48,6 +48,14 @@ struct SharedMediaCaptureSubmissionAcceptance: Codable, Equatable, Sendable {
     @MainActor
     static func decode(_ data: Data, sha256: String, submission: SharedMediaCaptureSubmission,
                        artifacts: [SharedMediaCaptureArtifactLedger.Snapshot]) throws -> Self {
+        try SharedMediaReceiptMemos.acceptances.value(sha256, .init(data, .init(submission, artifacts))) {
+            try decodeCanonical(data, sha256: sha256, submission: submission, artifacts: artifacts)
+        }
+    }
+
+    @MainActor
+    private static func decodeCanonical(_ data: Data, sha256: String, submission: SharedMediaCaptureSubmission,
+                                        artifacts: [SharedMediaCaptureArtifactLedger.Snapshot]) throws -> Self {
         guard data.count <= SharedMediaCaptureArtifactRequest.maximumEnvelopeBytes,
               SharedMediaAcquisitionEncoding.isHash(sha256), SharedMediaAcquisitionEncoding.digest(data) == sha256 else {
             throw SharedMediaStorageFailure.conflict

@@ -134,8 +134,22 @@ Both must run under the same storage lock. Before the reuse, the full control
 check runs again, and the database header and the exact identity of every
 retained file must match the earlier audit. Any difference runs a new audit.
 Every save discards the earlier result first, so the audit after a save is
-always fresh. A result is never stored or carried past the lock, which is
-released before each network wait. Discard, release and erasure never reuse one.
+always fresh.
+
+The storage repository may also carry its last complete root qualification past
+the lock, because an upload releases and reopens the root around each network
+wait. SQLite's `data_version`, read before and after the audit on a separate
+read-only connection, must show that no connection has committed anything to the
+store since. The live grant, account, roots, published controls, database header
+and exact file identities are all checked again first. An unreadable counter,
+any commit, or any difference runs a complete audit. Discard, release, erasure
+and interrupted-partial cleanup never reuse one.
+
+Canonical receipts are immutable, so their parsing and validation is remembered
+in memory by exact input. Every use compares the full bytes and every joined
+value; a difference repeats the full check, and failures are never remembered.
+The database rows, joins and files are still read. The memory is bounded and
+cleared when the account's native owner closes or a capture is removed.
 
 A new original runs the full admission graph and capacity calculation within one
 verified storage scope. A new camera still saves the pending journal, original,

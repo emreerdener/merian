@@ -585,7 +585,7 @@ final class SharedMediaNativeOriginalOwner {
             return false
         }
         guard pendingSettlement == nil, !releaseStageSettlement.hasPending, !recoveryPresentationLive.hasLiveIntervals else { return false }
-        storage = nil; scopedIdentity = nil; appProfile = nil; appParent = nil
+        storage = nil; scopedIdentity = nil; appProfile = nil; appParent = nil; SharedMediaReceiptMemos.removeAll()
         return true
     }
 }

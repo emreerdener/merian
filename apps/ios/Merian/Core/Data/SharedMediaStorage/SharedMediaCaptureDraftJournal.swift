@@ -96,6 +96,9 @@ struct SharedMediaCaptureDraftJournal: Codable, Equatable, Sendable {
         return bytes
     }
     static func decode(_ bytes: Data, sha256: String) throws -> Self {
+        try SharedMediaReceiptMemos.journals.value(sha256, bytes) { try decodeCanonical(bytes, sha256: sha256) }
+    }
+    private static func decodeCanonical(_ bytes: Data, sha256: String) throws -> Self {
         guard !bytes.isEmpty, bytes.count <= maximumBytes,
               SharedMediaAcquisitionEncoding.digest(bytes) == sha256 else { throw SharedMediaStorageFailure.conflict }
         let result = try JSONDecoder().decode(Self.self, from: bytes)

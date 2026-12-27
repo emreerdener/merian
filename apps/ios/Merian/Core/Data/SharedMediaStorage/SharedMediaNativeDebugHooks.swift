@@ -166,6 +166,16 @@ extension SharedMediaNativeAppDispatchGrant {
         #endif
     }
 
+    /// Tests that watch or interrupt an audit need it to run every time.
+    var observesInspection: Bool {
+        #if DEBUG
+        debug.inspectionTrace != nil || debug.inspectionReadFault != nil || debug.inspectionPageFault != nil
+            || debug.scopedPagePause != nil || debug.captureByteAudit != nil
+        #else
+        false
+        #endif
+    }
+
     /// Test-only capacity clamp supplied through the already registered grant.
     /// Release builds return real availability without an override or extra authority.
     func limitingAllocationAvailableBytes(_ actual: Int64) -> Int64 {

@@ -65,6 +65,12 @@ enum SharedMediaNativeAppEligibility {
     static func profileAssertion(_ inventory: SharedMediaInventoryRecord) throws -> SharedMediaNativeAppProfile {
         guard inventory.modeRaw == SharedMediaNativeAppProfile.mode,
               inventory.revision >= 0 else { throw SharedMediaStorageFailure.conflict }
+        let saved = SharedMediaReceiptMemos.Inventory(id: inventory.id, generation: inventory.generation,
+            storeIdentity: inventory.storeIdentity, rootIdentity: inventory.rootIdentity)
+        return try SharedMediaReceiptMemos.profiles.value(saved.id.uuidString, saved) { try profileAssertion(saved) }
+    }
+
+    private static func profileAssertion(_ inventory: SharedMediaReceiptMemos.Inventory) throws -> SharedMediaNativeAppProfile {
         let bytes = Data(inventory.rootIdentity.utf8)
         let fields = try SharedMediaNativeBootstrapCodec.decode([String].self, bytes)
         let format = try SharedMediaNativeAppProfile.PhysicalBindingFormat(bindingFields: fields)

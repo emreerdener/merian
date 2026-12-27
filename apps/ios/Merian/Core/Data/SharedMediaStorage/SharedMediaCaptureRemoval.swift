@@ -68,7 +68,7 @@ enum SharedMediaCaptureRemoval {
         try SharedMediaCaptureStageRevision.save(context, scanID: scanID, authority: authority)
         try boundary(.afterSave)
         try files.finishRemovals(container)
-        SharedMediaCaptureLibraryMedia.discard(submission)
+        SharedMediaCaptureLibraryMedia.discard(submission); SharedMediaReceiptMemos.removeAll()
         try acknowledge(jobID: submission.jobID, container: container)
         files.forgetAudit()
         _ = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files)

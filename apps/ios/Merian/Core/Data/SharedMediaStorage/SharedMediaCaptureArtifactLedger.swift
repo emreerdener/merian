@@ -23,6 +23,12 @@ struct SharedMediaCaptureArtifactStage: Codable, Equatable, Sendable {
     }
 
     func validate(_ request: SharedMediaCaptureArtifactRequest) throws {
+        _ = try SharedMediaReceiptMemos.stageChecks.value(memoKey, .init(self, request)) { try requireValid(request); return true }
+    }
+
+    private var memoKey: String { requestSHA256 + phase.rawValue }
+
+    private func requireValid(_ request: SharedMediaCaptureArtifactRequest) throws {
         try request.validate()
         guard version == 1, requestSHA256 == (try request.digest),
               inventoryRevision >= (try SharedMediaStoragePolicy.add(request.inventoryRevision, phase == .partial ? 2 : 3)) else {
@@ -49,11 +55,19 @@ struct SharedMediaCaptureArtifactStage: Codable, Equatable, Sendable {
     }
 
     func encoded(request: SharedMediaCaptureArtifactRequest) throws -> Data {
-        try validate(request)
-        return try SharedMediaAcquisitionEncoding.encode(self, maximum: SharedMediaCaptureArtifactRequest.maximumEnvelopeBytes)
+        try SharedMediaReceiptMemos.stageBytes.value(memoKey, .init(self, request)) {
+            try validate(request)
+            return try SharedMediaAcquisitionEncoding.encode(self, maximum: SharedMediaCaptureArtifactRequest.maximumEnvelopeBytes)
+        }
     }
 
     static func decode(_ data: Data, sha256: String, request: SharedMediaCaptureArtifactRequest) throws -> Self {
+        try SharedMediaReceiptMemos.stages.value(sha256, .init(data, request)) {
+            try decodeCanonical(data, sha256: sha256, request: request)
+        }
+    }
+
+    private static func decodeCanonical(_ data: Data, sha256: String, request: SharedMediaCaptureArtifactRequest) throws -> Self {
         guard data.count <= SharedMediaCaptureArtifactRequest.maximumEnvelopeBytes,
               SharedMediaAcquisitionEncoding.isHash(sha256), SharedMediaAcquisitionEncoding.digest(data) == sha256 else {
             throw SharedMediaStorageFailure.conflict

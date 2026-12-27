@@ -55,15 +55,23 @@ struct SharedMediaCaptureSubmission: Codable, Equatable, Sendable {
     }
 
     func plan() throws -> CaptureInitialEvidencePlan {
-        try observation.validate()
-        let plan = try CaptureInitialEvidencePlan(ownerID: profile.ownerID, data: observation.bytes)
-        guard try plan.encoded() == observation.bytes, plan.scanID == scanID, plan.generation == generation else {
+        let plan = try SharedMediaReceiptMemos.plans.value(observation.sha256, .init(profile.ownerID, observation)) {
+            try observation.validate()
+            let plan = try CaptureInitialEvidencePlan(ownerID: profile.ownerID, data: observation.bytes)
+            guard try plan.encoded() == observation.bytes else { throw SharedMediaStorageFailure.conflict }
+            return plan
+        }
+        guard plan.scanID == scanID, plan.generation == generation else {
             throw SharedMediaStorageFailure.conflict
         }
         return plan
     }
 
     func validate() throws {
+        _ = try SharedMediaReceiptMemos.submissionChecks.value(generation.uuidString, self) { try requireValid(); return true }
+    }
+
+    private func requireValid() throws {
         let plan = try plan()
         try context.validate(plan: plan)
         _ = try profile.binding
@@ -149,10 +157,15 @@ struct SharedMediaCaptureSubmission: Codable, Equatable, Sendable {
     }
 
     func encoded() throws -> Data {
-        try validate()
-        return try SharedMediaAcquisitionEncoding.encode(self, maximum: Int(PhotoPreparationPolicy.metadata) - SharedMediaCaptureArtifactRequest.maximumEnvelopeBytes - 128)
+        try SharedMediaReceiptMemos.submissionBytes.value(generation.uuidString, self) {
+            try validate()
+            return try SharedMediaAcquisitionEncoding.encode(self, maximum: Int(PhotoPreparationPolicy.metadata) - SharedMediaCaptureArtifactRequest.maximumEnvelopeBytes - 128)
+        }
     }
     static func decode(_ data: Data, sha256: String) throws -> Self {
+        try SharedMediaReceiptMemos.submissions.value(sha256, data) { try decodeCanonical(data, sha256: sha256) }
+    }
+    private static func decodeCanonical(_ data: Data, sha256: String) throws -> Self {
         guard data.count <= PhotoPreparationPolicy.metadata, SharedMediaAcquisitionEncoding.isHash(sha256),
               SharedMediaAcquisitionEncoding.digest(data) == sha256 else { throw SharedMediaStorageFailure.conflict }
         let value: Self = try SharedMediaAcquisitionEncoding.decode(data, maximum: Int(PhotoPreparationPolicy.metadata))

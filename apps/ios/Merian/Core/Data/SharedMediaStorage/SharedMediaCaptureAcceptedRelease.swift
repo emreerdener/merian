@@ -80,6 +80,15 @@ struct SharedMediaCaptureAcceptedRelease: Codable, Equatable, Sendable {
     static func decode(_ data: Data, sha256: String, submission: SharedMediaCaptureSubmission,
                        acceptance: SharedMediaCaptureSubmissionAcceptance,
                        artifacts: [SharedMediaCaptureArtifactLedger.Snapshot]) throws -> Self {
+        try SharedMediaReceiptMemos.acceptedReleases.value(sha256, .init(.init(data, acceptance), .init(submission, artifacts))) {
+            try decodeCanonical(data, sha256: sha256, submission: submission, acceptance: acceptance, artifacts: artifacts)
+        }
+    }
+
+    @MainActor
+    private static func decodeCanonical(_ data: Data, sha256: String, submission: SharedMediaCaptureSubmission,
+                                        acceptance: SharedMediaCaptureSubmissionAcceptance,
+                                        artifacts: [SharedMediaCaptureArtifactLedger.Snapshot]) throws -> Self {
         guard SharedMediaAcquisitionEncoding.isHash(sha256), SharedMediaAcquisitionEncoding.digest(data) == sha256 else {
             throw SharedMediaStorageFailure.conflict
         }
@@ -124,6 +133,13 @@ struct SharedMediaCaptureMemberRelease: Codable, Equatable, Sendable {
 
     static func decode(_ data: Data, sha256: String, request: SharedMediaCaptureArtifactRequest,
                        stage: SharedMediaCaptureArtifactStage, remote: SharedMediaCaptureRemoteStage) throws -> Self {
+        try SharedMediaReceiptMemos.memberReleases.value(sha256, .init(.init(data, request), .init(stage, remote))) {
+            try decodeCanonical(data, sha256: sha256, request: request, stage: stage, remote: remote)
+        }
+    }
+
+    private static func decodeCanonical(_ data: Data, sha256: String, request: SharedMediaCaptureArtifactRequest,
+                                        stage: SharedMediaCaptureArtifactStage, remote: SharedMediaCaptureRemoteStage) throws -> Self {
         guard SharedMediaAcquisitionEncoding.isHash(sha256), SharedMediaAcquisitionEncoding.digest(data) == sha256 else {
             throw SharedMediaStorageFailure.conflict
         }

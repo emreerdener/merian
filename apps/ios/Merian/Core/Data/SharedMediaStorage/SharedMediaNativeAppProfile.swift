@@ -81,13 +81,14 @@ struct SharedMediaNativeAppProfile: Codable, Equatable, Sendable {
     }
 
     var binding: Data {
-        get throws {
-            var fields = [Self.mode, ownerID.uuidString, inventoryID.uuidString, generation.uuidString,
-                storeIdentity, physicalBinding, receiptDigest]
-            if physicalBindingFormat == .physicalRootsV1 { fields.append(physicalBindingFormat.rawValue) }
-            let result = try SharedMediaNativeBootstrapCodec.encode(fields)
-            guard result.count <= 512 else { throw SharedMediaStorageFailure.invalid }; return result
-        }
+        get throws { try SharedMediaReceiptMemos.bindings.value(inventoryID.uuidString, self) { try encodedBinding() } }
+    }
+    private func encodedBinding() throws -> Data {
+        var fields = [Self.mode, ownerID.uuidString, inventoryID.uuidString, generation.uuidString,
+            storeIdentity, physicalBinding, receiptDigest]
+        if physicalBindingFormat == .physicalRootsV1 { fields.append(physicalBindingFormat.rawValue) }
+        let result = try SharedMediaNativeBootstrapCodec.encode(fields)
+        guard result.count <= 512 else { throw SharedMediaStorageFailure.invalid }; return result
     }
     var rootIdentity: String {
         get throws {

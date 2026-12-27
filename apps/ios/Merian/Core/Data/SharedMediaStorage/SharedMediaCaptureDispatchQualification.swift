@@ -80,13 +80,23 @@ enum SharedMediaCaptureDispatchQualification {
             try pendingGenerations(container: container, profile: grant.profile,
                 rootBindingSHA256: files.rootBindingSHA256, checkpoint: check)
         }
+        func fullHeader() throws -> SharedMediaNativeAppEligibility.Header { try authority?.header(container) ?? header() }
+        let seal = qualify && cleanupTarget == nil && !grant.observesInspection ? files.auditSeal : nil
+        if let saved = try seal?.current(container, profile: grant.profile, files: files, header: fullHeader) {
+            try check()
+            return saved
+        }
+        let version = seal?.version(container)
         let pending = qualify ? try generations() : []
         let result: SharedMediaNativeScopedSnapshot
-        if let authority, cleanupTarget == nil {
-            // Always a fresh audit. The operation that asked for it may then
-            // use its result while this borrow and every audited fact hold.
-            result = try await SharedMediaCaptureBudget.auditGraph(container, authority: authority, files: files,
-                betweenPages: betweenPages, configure: { grant.configureInspection(&$0) })
+        if cleanupTarget == nil {
+            // Nothing matched an earlier audit, so this one is complete. The
+            // operation that asked for it may then use its result while this
+            // borrow and every audited fact hold.
+            let read = authority.map { authority in { try authority.auditHeader(container) } } ?? readCheckpoint
+            result = try await SharedMediaCaptureBudget.auditGraph(container, profile: grant.profile, files: files,
+                header: fullHeader, readCheckpoint: read, betweenPages: betweenPages,
+                configure: { grant.configureInspection(&$0) })
         } else {
             result = try await SharedMediaNativeScopedAudit.runAppCapture(container: container, profile: grant.profile,
                 files: files, cleanupTarget: cleanupTarget, header: header, readCheckpoint: readCheckpoint,
@@ -96,6 +106,8 @@ enum SharedMediaCaptureDispatchQualification {
             guard try generations() == pending else { throw SharedMediaStorageFailure.stale }
         }
         try check()
+        try seal?.remember(container, profile: grant.profile, files: files, before: version,
+            header: before, result: (result, pending))
         return (result, pending)
     }
 }

@@ -117,6 +117,10 @@ struct SharedMediaCaptureArtifactRequest: Codable, Equatable, Sendable {
     }
 
     func validate() throws {
+        _ = try SharedMediaReceiptMemos.requestChecks.value(id.uuidString, self) { try requireValid(); return true }
+    }
+
+    private func requireValid() throws {
         let ids = [id, profile.ownerID, profile.inventoryID, profile.generation, writerEpoch,
             scanID, submissionGeneration, mediaID, allocationID, referenceID, leaseID]
         guard Set(ids).count == ids.count, (0..<64).contains(itemIndex),
@@ -137,13 +141,23 @@ struct SharedMediaCaptureArtifactRequest: Codable, Equatable, Sendable {
         try role.require(contentType: contentType, byteCount: byteCount, frameIndex: frameIndex)
     }
 
-    func encoded() throws -> Data {
-        try validate()
-        return try SharedMediaAcquisitionEncoding.encode(self, maximum: Self.maximumEnvelopeBytes)
+    private var canonical: SharedMediaReceiptMemos.Encoded {
+        get throws {
+            try SharedMediaReceiptMemos.requestBytes.value(id.uuidString, self) {
+                try validate()
+                let bytes = try SharedMediaAcquisitionEncoding.encode(self, maximum: Self.maximumEnvelopeBytes)
+                return .init(bytes: bytes, sha256: SharedMediaAcquisitionEncoding.digest(bytes))
+            }
+        }
     }
-    var digest: String { get throws { try SharedMediaAcquisitionEncoding.digest(encoded()) } }
+    func encoded() throws -> Data { try canonical.bytes }
+    var digest: String { get throws { try canonical.sha256 } }
 
     static func decode(_ data: Data, sha256: String) throws -> Self {
+        try SharedMediaReceiptMemos.requests.value(sha256, data) { try decodeCanonical(data, sha256: sha256) }
+    }
+
+    private static func decodeCanonical(_ data: Data, sha256: String) throws -> Self {
         guard SharedMediaAcquisitionEncoding.isHash(sha256), data.count <= maximumEnvelopeBytes,
               SharedMediaAcquisitionEncoding.digest(data) == sha256 else { throw SharedMediaStorageFailure.conflict }
         let value: Self = try SharedMediaAcquisitionEncoding.decode(data, maximum: maximumEnvelopeBytes)

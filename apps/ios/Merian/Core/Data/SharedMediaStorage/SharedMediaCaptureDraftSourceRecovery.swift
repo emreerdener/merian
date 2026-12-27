@@ -27,6 +27,9 @@ enum SharedMediaCaptureDraftSourceRecovery {
         var query = FetchDescriptor<SharedMediaOrdinaryArtifactRecord>(sortBy: [SortDescriptor(\.cursorKey)])
         query.fetchLimit = pageSize
         var scans: [UUID: UUID] = [:], generations: [UUID: UUID] = [:]
+        // One clean context reads this whole synchronous pass, so members of
+        // the same observation can share its audited parent.
+        var parents: [SharedMediaReceiptMemos.Joined<UUID, UUID>: SharedMediaCaptureSubmissionReceipt.Snapshot] = [:]
         while true {
             try checkpoint(); query.fetchOffset = offset
             let rows = try context.fetch(query)
@@ -43,8 +46,10 @@ enum SharedMediaCaptureDraftSourceRecovery {
                     count = try SharedMediaStoragePolicy.add(count, 1)
                     continue
                 }
-                if let parent = try SharedMediaCaptureSubmissionReceipt.auditMatching(scanID: request.scanID,
+                let key = SharedMediaReceiptMemos.Joined(request.scanID, request.submissionGeneration)
+                if let parent = try parents[key] ?? SharedMediaCaptureSubmissionReceipt.auditMatching(scanID: request.scanID,
                     generation: request.submissionGeneration, in: context) {
+                    parents[key] = parent
                     guard parent.submission.scanID == request.scanID,
                           parent.submission.generation == request.submissionGeneration,
                           parent.artifacts.contains(artifact) else { throw SharedMediaStorageFailure.conflict }

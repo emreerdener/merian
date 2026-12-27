@@ -88,6 +88,13 @@ struct SharedMediaCaptureArtifactRetirement: Codable, Equatable, Sendable {
 
     static func decode(_ data: Data, sha256: String, request: SharedMediaCaptureArtifactRequest,
                        stage: SharedMediaCaptureArtifactStage?) throws -> Self {
+        try SharedMediaReceiptMemos.retirements.value(sha256, .init(data, .init(request, stage))) {
+            try decodeCanonical(data, sha256: sha256, request: request, stage: stage)
+        }
+    }
+
+    private static func decodeCanonical(_ data: Data, sha256: String, request: SharedMediaCaptureArtifactRequest,
+                                        stage: SharedMediaCaptureArtifactStage?) throws -> Self {
         guard data.count <= maximumBytes, SharedMediaAcquisitionEncoding.isHash(sha256),
               SharedMediaAcquisitionEncoding.digest(data) == sha256 else { throw SharedMediaStorageFailure.conflict }
         let value: Self = try SharedMediaAcquisitionEncoding.decode(data, maximum: maximumBytes)

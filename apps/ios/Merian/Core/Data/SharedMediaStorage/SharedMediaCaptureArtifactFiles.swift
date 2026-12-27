@@ -28,8 +28,8 @@ final class SharedMediaCaptureArtifactFiles {
         var timestampDrift: SharedMediaInboxFileIdentity?
     }
 
-    /// Facts from one complete audit inside this exclusive borrow. They never
-    /// outlive it, and any save discards them. See `unchangedAudit`.
+    /// Facts from one complete audit. Any save discards them. Only the audit
+    /// seal may carry them to a later borrow. See `unchangedAudit`.
     struct AuditReceipt {
         let header: SharedMediaNativeAppEligibility.Header
         let totals: SharedMediaStoragePolicy.Totals?
@@ -38,6 +38,8 @@ final class SharedMediaCaptureArtifactFiles {
     }
 
     private var lastAudit: AuditReceipt?
+    /// Set by the repository's own borrow. Nil means every step audits.
+    var auditSeal: SharedMediaCaptureAuditSeal?
     private let validateControls: () throws -> Void
     private let isErasure: Bool
     private let rootURL: URL
@@ -99,6 +101,13 @@ final class SharedMediaCaptureArtifactFiles {
     }
 
     func forgetAudit() { lastAudit = nil }
+
+    /// The seal proves the header and store are unchanged. This proves the
+    /// controls and every retained file, exactly as inside one borrow.
+    func adoptAudit(_ receipt: AuditReceipt) throws -> Bool {
+        lastAudit = receipt
+        return try unchangedAudit(header: receipt.header) != nil
+    }
 
     /// `before` was read ahead of the audit. An equal stamp now proves that no
     /// file moved or changed while the audit was hashing it.

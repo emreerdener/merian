@@ -31,7 +31,7 @@ enum SharedMediaCaptureBudget {
                 graph = try await SharedMediaNativeScopedAudit.verifyCaptureAdmission(container: container, profile: authority.profile,
                     header: { try authority.header(container) }, readCheckpoint: read, ordinary: ordinary)
             }
-            return try totals(container, authority: authority, files: files, ordinary: ordinary, check: check)
+            return try totals(container, profile: authority.profile, files: files, ordinary: ordinary, check: check)
         }
         // Row checks above are read-only. This full check closes the bracket
         // before any caller can use the totals to admit a write.
@@ -47,35 +47,45 @@ enum SharedMediaCaptureBudget {
                            files: SharedMediaCaptureArtifactFiles, reuseUnchanged: Bool = false,
                            betweenPages: @escaping () async throws -> Void = { await Task.yield() },
                            configure: (inout SharedMediaNativeScopedAudit) -> Void = { _ in }) async throws -> SharedMediaNativeScopedSnapshot {
-        let header = try authority.header(container)
+        try await auditGraph(container, profile: authority.profile, files: files, reuseUnchanged: reuseUnchanged,
+            header: { try authority.header(container) }, readCheckpoint: { try authority.auditHeader(container) },
+            betweenPages: betweenPages, configure: configure)
+    }
+
+    static func auditGraph(_ container: ModelContainer, profile: SharedMediaNativeAppProfile,
+                           files: SharedMediaCaptureArtifactFiles, reuseUnchanged: Bool = false,
+                           header current: @escaping () throws -> SharedMediaNativeAppEligibility.Header,
+                           readCheckpoint read: @escaping () throws -> SharedMediaNativeAppEligibility.Header,
+                           betweenPages: @escaping () async throws -> Void,
+                           configure: (inout SharedMediaNativeScopedAudit) -> Void) async throws -> SharedMediaNativeScopedSnapshot {
+        let header = try current()
         if reuseUnchanged, let graph = try files.unchangedAudit(header: header)?.graph { return graph }
         files.forgetAudit()
         let physical = files.physicalStamp()
-        let read = { try authority.auditHeader(container) }
         var budget: SharedMediaStoragePolicy.Totals?
-        let result = try await SharedMediaNativeScopedAudit.runAppCapture(container: container, profile: authority.profile,
-            files: files, header: { try authority.header(container) }, readCheckpoint: read, betweenPages: betweenPages,
+        let result = try await SharedMediaNativeScopedAudit.runAppCapture(container: container, profile: profile,
+            files: files, header: current, readCheckpoint: read, betweenPages: betweenPages,
             configure: configure, verified: { ordinary in
-                budget = try? totals(container, authority: authority, files: files, ordinary: ordinary, check: {
+                budget = try? totals(container, profile: profile, files: files, ordinary: ordinary, check: {
                     guard try read() == header else { throw SharedMediaStorageFailure.stale }
                 })
             })
-        guard try authority.header(container) == header else { throw SharedMediaStorageFailure.stale }
+        guard try current() == header else { throw SharedMediaStorageFailure.stale }
         files.rememberAudit(header: header, totals: budget, graph: result, before: physical)
         return result
     }
 
-    private static func totals(_ container: ModelContainer, authority: SharedMediaNativeAppOperationAuthority,
+    private static func totals(_ container: ModelContainer, profile: SharedMediaNativeAppProfile,
                                files: SharedMediaCaptureArtifactFiles, ordinary: SharedMediaOrdinaryInspection,
                                check: () throws -> Void) throws -> SharedMediaStoragePolicy.Totals {
         let context = ModelContext(container); context.autosaveEnabled = false
-        let inventory = try inventory(context, profile: authority.profile)
+        let inventory = try inventory(context, profile: profile)
         var totals = try SharedMediaNativeAcquisitionBudget.evaluateScoped(context: context, inventory: inventory,
-            ownerID: authority.profile.ownerID, format: .appV2, ordinary: ordinary, checkpoint: check).totals
+            ownerID: profile.ownerID, format: .appV2, ordinary: ordinary, checkpoint: check).totals
         // The read audit charges physical liabilities once.
         // Admission additionally enforces per-observation and
         // pending-package limits, including prior artifacts.
-        let journals = try SharedMediaCaptureDraftJournalReceipt.inventory(context: context, profile: authority.profile,
+        let journals = try SharedMediaCaptureDraftJournalReceipt.inventory(context: context, profile: profile,
             rootBindingSHA256: files.rootBindingSHA256, checkpoint: check, rowCheckpoint: check)
         var packages = journals.packages, offset = 0
         // Synchronous rows between two full page checks. See the capture audit.
