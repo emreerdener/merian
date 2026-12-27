@@ -15,6 +15,12 @@ extension OfflineQueueManager {
         serverPollTokenToPreserve: UUID? = nil,
         enumerateBackgroundTasks: (() async -> [URLSessionTask])? = nil
     ) async -> Bool {
+        // The capture owner takes this scan's lock itself. Only the person may
+        // delete its unfinished work; completion never routes through here.
+        if userInitiated, let capture = nativeCaptureID(scanId: scanId) {
+            guard SupabaseManager.shared.allowsLocalLibraryMutation else { return false }
+            return await captureRemoval?(capture) ?? false
+        }
         await ScanInferencePersistenceCoordinator.shared.acquire(scanId: scanId)
         guard !Task.isCancelled,
               !userInitiated || SupabaseManager.shared.allowsLocalLibraryMutation else {

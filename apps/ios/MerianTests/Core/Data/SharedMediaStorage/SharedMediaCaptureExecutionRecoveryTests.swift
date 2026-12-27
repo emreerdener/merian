@@ -74,6 +74,51 @@ struct SharedMediaCaptureExecutionRecoveryTests {
         #expect(await cold.invalidateAndAwaitForAccountTransition())
     }
 
+    @Test func repeatedEmptyRecoveryReopensTheSameDispatch() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let plan = try await fixture.prepare(store, owner: owner)
+        let pending = try #require(try await owner.captureExecutionRecoveryPage().candidates.first)
+        var claim = try await owner.beginAppCaptureExecution(pending, now: Date())
+        claim = try await owner.reserveAppCaptureDispatch(claim)
+        let first = try #require(claim.dispatch)
+        for _ in 0..<SharedMediaCaptureExecutionIntent.recoveryAttemptsBeforeResend {
+            #expect(claim.dispatch == first)
+            let waiting = try await owner.postponeAppCaptureExecution(claim, until: Date(timeIntervalSince1970: 1))
+            claim = try await owner.beginAppCaptureExecution(waiting, now: Date())
+        }
+        #expect(claim.dispatch == first)
+        let waiting = try await owner.postponeAppCaptureExecution(claim, until: Date(timeIntervalSince1970: 1))
+        claim = try await owner.beginAppCaptureExecution(waiting, now: Date())
+        #expect(claim.dispatch == nil && claim.scanID == plan.scanID && claim.generation == plan.generation)
+        let again = try await owner.reserveAppCaptureDispatch(claim)
+        #expect(again.dispatch?.generation == first.generation && again.dispatch?.id != first.id)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
+    @Test func personRetryRestartsAPausedScanUnderItsOwnIdentity() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let plan = try await fixture.prepare(store, owner: owner)
+        let pending = try #require(try await owner.captureExecutionRecoveryPage().candidates.first)
+        let claim = try await owner.beginAppCaptureExecution(pending, now: Date())
+        await #expect(throws: (any Error).self) { try await owner.retryAppCapture(scanID: plan.scanID) }
+        try await owner.resumeAppCaptureRoot()
+        let sent = try await owner.reserveAppCaptureDispatch(claim)
+        _ = try await owner.postponeAppCaptureExecution(sent, until: Date())
+        let context = ModelContext(store.container); context.autosaveEnabled = false
+        let job = try #require(try context.fetch(FetchDescriptor<OfflineJobRecord>()).first)
+        let row = try #require(try context.fetch(FetchDescriptor<OfflineQueuedScan>()).first)
+        job.status = .needsAttention; job.nextRunAt = nil
+        job.attemptCount = OfflineQueueRetryPolicy.maximumAutomaticRetryAttempts
+        row.queueNeedsAttention = true; row.queueNextRetryAt = nil; row.queueAttemptCount = job.attemptCount
+        try context.save()
+        #expect(try await owner.captureExecutionRecoveryPage().candidates.isEmpty)
+        let retried = try await owner.retryAppCapture(scanID: plan.scanID)
+        #expect(retried.status == .pending && retried.attemptCount == 0 && retried.dispatch == nil && retried.due == nil)
+        #expect(retried.scanID == plan.scanID && retried.generation == plan.generation)
+        #expect(try await owner.captureExecutionRecoveryPage().candidates == [retried])
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
     @Test func committedResultIsExcludedAndPartialResultCannotRedispatch() async throws {
         let store = try await Store(), owner = try await store.open()
         let plan = try await fixture.prepare(store, owner: owner)

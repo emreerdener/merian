@@ -869,6 +869,12 @@ immutable initial supporting contexts. Selection changes result-centric display,
 not the parent capture's submitted text. No paths are written into legacy media
 snapshots and no automatic AI execution occurs.
 
+An accepted Capture (`sharedCaptureInitialV1`) is different: its finished record
+holds ordinary library copies of the person's own media. See
+[Accepted Capture recovery and removal](../../apps/ios/Merian/Core/Data/SharedMediaStorage/README.md#accepted-capture-recovery-and-removal).
+Insight opens as soon as Identify is accepted, follows the queued scan, and
+becomes the saved result.
+
 `MediaItem.retainedDisplayImage` is presentation-only. Inline/fullscreen
 galleries and original-capture review views render it; upload inputs and Field
 Chat exclude it. Download and sharing remain unavailable for this candidate

@@ -1880,6 +1880,17 @@ the compare-before-clear checks to silence these logs.
 
 ## Deletions in Offline Environments
 
+An unfinished scan owned by the native capture worker uses the same **Retry
+now** and **Cancel upload & delete** actions as a queued upload.
+`OfflineQueueManager` routes both to that worker; legacy queue mutation still
+refuses these rows. Neither action interrupts a request that is on the network
+for that scan. See the
+[capture storage contract](../../apps/ios/Merian/Core/Data/SharedMediaStorage/README.md#accepted-capture-recovery-and-removal).
+
+Historical sync never edits a scan protected by identification history. The only
+exception is a finished scan saved without any media: it may take the media the
+server lists for it.
+
 ### Reanalysis history compatibility status — October 2, 2026
 
 The replacement and deletion flows below remain the current native behavior. The

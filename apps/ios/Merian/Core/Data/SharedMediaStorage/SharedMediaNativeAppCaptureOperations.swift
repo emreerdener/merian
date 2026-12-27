@@ -176,7 +176,9 @@ final class SharedMediaNativeAppCaptureOperations {
     }
     func releaseAppCaptureSubmission(scanID: UUID, generation: UUID) async throws -> SharedMediaCaptureAcceptedRelease {
         try await withFiles { scope, capture, authority in
-            try await SharedMediaCaptureAcceptedReleaseWriter.release(scanID: scanID, generation: generation,
+            await SharedMediaCaptureLibraryMedia.backfill(scanID: scanID, generation: generation, container: scope.container,
+                authority: authority, files: capture)
+            return try await SharedMediaCaptureAcceptedReleaseWriter.release(scanID: scanID, generation: generation,
                 container: scope.container, authority: authority, files: capture, availableBytes: { try scope.availableBytes() },
                 boundary: { point in
                     #if DEBUG
@@ -211,6 +213,26 @@ final class SharedMediaNativeAppCaptureOperations {
     func beginAppCaptureExecution(_ candidate: SharedMediaCaptureExecutionRecovery.Candidate, now: Date) async throws -> SharedMediaCaptureExecutionRecovery.Candidate {
         try await withFiles { scope, capture, authority in
             try await SharedMediaCaptureExecutionRecovery.begin(candidate, now: now, container: scope.container,
+                authority: authority, files: capture, boundary: { point in
+                    #if DEBUG
+                    try scope.debug?.captureSubmissionWriteFault?(point)
+                    #endif
+                })
+        }
+    }
+    func retryAppCapture(scanID: UUID, now: Date) async throws -> SharedMediaCaptureExecutionRecovery.Candidate {
+        try await withFiles { scope, capture, authority in
+            try await SharedMediaCaptureExecutionRecovery.retryNow(scanID: scanID, now: now, container: scope.container,
+                authority: authority, files: capture, boundary: { point in
+                    #if DEBUG
+                    try scope.debug?.captureSubmissionWriteFault?(point)
+                    #endif
+                })
+        }
+    }
+    func removeAppCapture(scanID: UUID, now: Date) async throws {
+        try await withFiles { scope, capture, authority in
+            try await SharedMediaCaptureRemoval.remove(scanID: scanID, now: now, container: scope.container,
                 authority: authority, files: capture, boundary: { point in
                     #if DEBUG
                     try scope.debug?.captureSubmissionWriteFault?(point)

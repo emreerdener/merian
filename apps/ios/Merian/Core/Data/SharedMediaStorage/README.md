@@ -56,6 +56,34 @@ unchanged. Exact validation results and outstanding device checks live in the
 [Capture plan](../../../../../../docs/product/capture-review-plan.md); this
 ownership summary does not claim deployment or activation.
 
+## Accepted Capture recovery and removal
+
+This section describes an accepted Capture (`sharedCaptureInitialV1`) after it
+has been sent, and supersedes older text that calls its dispatch marker strictly
+one-way.
+
+- **Resend.** A saved dispatch marker allows recovery only. After three recovery
+  attempts find no result, the next claim removes the marker and sends the
+  original request again. Scan, generation, media and funding identity do not
+  change, so the server settles the same request. The ten-attempt automatic
+  limit still applies.
+- **Retry now.** The person can restart a waiting or paused scan. This resets
+  the automatic budget and removes the marker under the same identity. A claimed
+  attempt is never reset.
+- **Delete.** `SharedMediaCaptureRemoval` deletes an accepted scan that has no
+  result. The submission, artifacts, allocations, leases, references, draft
+  journal and queue row leave in one save. The ingestion job stays as
+  `cancelled` with its funding, because another scan may still wait on it, and
+  names the private files to unlink. Each complete capture audit first unlinks
+  files named by an unfinished removal, so a crash after the save is finished on
+  the next open. A finished scan is refused.
+- **Library media.** Private originals are released once History holds them.
+  Before a result is saved, `SharedMediaCaptureLibraryMedia` writes ordinary
+  copies of the prepared photo, recordings and playback video to Documents, and
+  the library record refers to those. A failed copy never blocks the result; it
+  is tried again before release. These copies are presentation only and give no
+  custody of the originals.
+
 ## Accepted whole-library erasure integration — November 21, 2026
 
 `SharedMediaNativeLibraryErasure` now joins the accepted account operation,

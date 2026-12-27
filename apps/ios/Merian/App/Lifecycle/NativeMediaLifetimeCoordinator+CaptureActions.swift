@@ -1,0 +1,45 @@
+import Foundation
+
+/// The person's own actions on an unfinished Capture, and the library refresh
+/// its worker owes the screen. The native owner alone changes the saved scan.
+extension NativeMediaLifetimeCoordinator {
+    func configureCaptureActions() {
+        offlineQueueManager.captureRetry = { [weak self] scanID in
+            guard let self else { return false }
+            Task { await self.retryCapture(scanID) }
+            return true
+        }
+        offlineQueueManager.captureRemoval = { [weak self] in await self?.removeCapture($0) ?? false }
+    }
+
+    /// The finished record is durable: refresh the Library and let an open
+    /// insight sheet become the result now.
+    func didCompleteCapture() {
+        AppDIContainer.shared.appEventPublisher.send(.scanLibraryChanged)
+        requestCaptureHistory()
+    }
+
+    private func retryCapture(_ scanID: UUID) async {
+        do {
+            try await admittedNativeMediaOwner().retryAppCapture(scanID: scanID)
+        } catch {
+            MerianLog.data.error("Capture retry was not saved: \(error, privacy: .private)")
+        }
+        AppDIContainer.shared.appEventPublisher.send(.scanLibraryChanged)
+        requestCaptureExecution()
+    }
+
+    private func removeCapture(_ scanID: UUID) async -> Bool {
+        do {
+            try await admittedNativeMediaOwner().removeAppCapture(scanID: scanID)
+        } catch {
+            // The removal may be saved even when its later cleanup was not. The
+            // queue row decides; remaining files are unlinked by the next audit.
+            MerianLog.data.error("Capture removal did not finish: \(error, privacy: .private)")
+            guard offlineQueueManager.nativeCaptureID(scanId: scanID.uuidString.lowercased()) == nil else { return false }
+        }
+        offlineQueueManager.updateUnsyncedItemCount()
+        AppDIContainer.shared.appEventPublisher.send(.scanLibraryChanged)
+        return true
+    }
+}

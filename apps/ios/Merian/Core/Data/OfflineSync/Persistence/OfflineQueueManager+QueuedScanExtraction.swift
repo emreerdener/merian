@@ -32,13 +32,12 @@ extension OfflineQueuedScan {
                 mediaItems: capturedMediaItems,
                 inferenceImagePaths: inferenceImagePaths
             ),
-            visualMediaItemsJSON: visualMediaItemsJSON,
-            supportsQueueActions: !isNativeCapture
+            visualMediaItemsJSON: visualMediaItemsJSON
         )
     }
 
     /// An accepted Capture whose media and execution belong to the native
-    /// capture worker. Legacy queue retry and deletion refuse these rows.
+    /// capture worker. Retry and deletion are routed to that owner.
     @MainActor
     var isNativeCapture: Bool {
         work == .ordinary && mediaAuthorityRaw == SharedMediaCaptureAcceptance.mediaAuthority && sharedMediaConsumerID == nil
@@ -46,6 +45,16 @@ extension OfflineQueuedScan {
 }
 
 extension OfflineQueueManager {
+    /// The scan's identity when the native capture worker owns its queue row.
+    func nativeCaptureID(scanId: String) -> UUID? {
+        guard let container = modelContext?.container, let id = UUID(uuidString: scanId) else { return nil }
+        let key = id.uuidString.lowercased()
+        var descriptor = FetchDescriptor<OfflineQueuedScan>(predicate: #Predicate { $0.id == key })
+        descriptor.fetchLimit = 1
+        guard let row = try? ModelContext(container).fetch(descriptor).first, row.isNativeCapture else { return nil }
+        return id
+    }
+
     /// Reads and maps one queued scan while preserving the distinction between
     /// an absent row and an unavailable persistence boundary.
     func extractedQueuedScanData(

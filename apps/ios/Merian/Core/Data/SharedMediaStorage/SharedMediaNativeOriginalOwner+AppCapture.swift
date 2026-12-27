@@ -168,6 +168,26 @@ extension SharedMediaNativeOriginalOwner {
             try await captureSettlementWorkflow { try await $0.postponeAppCaptureExecution(candidate, until: due) }
         }
     }
+    /// The person's own retry or delete of an unfinished scan. Neither
+    /// interrupts a request that is on the network for that same scan.
+    @discardableResult
+    func retryAppCapture(scanID: UUID, now: Date = Date()) async throws -> SharedMediaCaptureExecutionRecovery.Candidate {
+        guard captureNetwork.activeScanID != scanID else { throw SharedMediaStorageFailure.busy }
+        return try await withCapturePersistence(scanID: scanID) { [self] in
+            try await captureRootWorkflow(requalify: true, waitForDraftSlot: true) { operations in
+                let retried = try await operations.retryAppCapture(scanID: scanID, now: now)
+                return retried
+            }
+        }
+    }
+    func removeAppCapture(scanID: UUID, now: Date = Date()) async throws {
+        guard captureNetwork.activeScanID != scanID else { throw SharedMediaStorageFailure.busy }
+        try await withCapturePersistence(scanID: scanID) { [self] in
+            try await captureRootWorkflow(requalify: true, waitForDraftSlot: true) { operations in
+                try await operations.removeAppCapture(scanID: scanID, now: now)
+            }
+        }
+    }
     func reserveAppCaptureDispatch(_ candidate: SharedMediaCaptureExecutionRecovery.Candidate) async throws -> SharedMediaCaptureExecutionRecovery.Candidate {
         try await withCapturePersistence(scanID: candidate.scanID) { [self] in
             try await captureSettlementWorkflow { try await $0.reserveAppCaptureDispatch(candidate) }

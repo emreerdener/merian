@@ -32,10 +32,32 @@ actor HistoricalDatabaseActor {
                 let lower = $0.id.lowercased(), upper = $0.id.uppercased()
                 var pending = FetchDescriptor<PendingCloudDeletionTask>(predicate: #Predicate { $0.scanId == lower || $0.scanId == upper })
                 pending.fetchLimit = 1
-                return try activeContext.fetch(pending).isEmpty && !ObservationHistoryEnrollmentIntent.protects($0.id, context: activeContext)
+                guard try activeContext.fetch(pending).isEmpty else { return false }
+                guard try ObservationHistoryEnrollmentIntent.protects($0.id, context: activeContext) else { return true }
+                try fillMissingMedia($0)
+                return false
             }
+            if activeContext.hasChanges { try saveHistoricalContext("fillMissingMedia") }
             return try reconcileOwnedScanPage(responses: eligible)
         }
+    }
+
+    /// History owns a protected scan's identification, so sync never edits it.
+    /// A finished scan saved without any media may still take its own media.
+    private func fillMissingMedia(_ response: HistoricalScanResponse) throws {
+        let id = response.id
+        var query = FetchDescriptor<LocalScanRecord>(predicate: #Predicate { $0.id == id })
+        query.fetchLimit = 1
+        guard let record = try activeContext.fetch(query).first, record.capturedMediaSnapshot.items.isEmpty else { return }
+        let items = CapturedMediaSnapshot.cloudHydratedItems(
+            capturedMediaItems: response.capturedMediaItems,
+            imageStorageURLs: response.image_storage_urls,
+            videoStorageURLs: response.video_storage_urls,
+            audioStorageURLs: response.audio_storage_urls,
+            observationContext: response.user_observation_context?.observationContext
+        )
+        guard !items.isEmpty else { return }
+        record.replaceCapturedMedia(with: items)
     }
 
     private func reconcileOwnedScanPage(responses: [HistoricalScanResponse]) throws -> Int {

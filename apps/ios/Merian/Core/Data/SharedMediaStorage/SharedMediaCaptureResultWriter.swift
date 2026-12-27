@@ -44,6 +44,10 @@ enum SharedMediaCaptureResultWriter {
             account: account, initialEvidence: prepared.initialEvidence)
         try completion.requireInitialSubmission(.init(ownerID: authority.profile.ownerID,
             scanID: scanID, generation: submissionGeneration))
+        // Copied ahead of the audited save; the originals are released later.
+        let media = await SharedMediaCaptureLibraryMedia.copies(scanID: scanID, generation: submissionGeneration,
+            container: container, authority: authority, files: files)
+        try completion.account.validate(); try Task.checkCancellation()
         let before = try authority.header(container)
         let totals = try await SharedMediaCaptureBudget.evaluate(container, authority: authority, files: files, reuseUnchanged: true)
         try completion.account.validate(); try files.check()
@@ -90,6 +94,7 @@ enum SharedMediaCaptureResultWriter {
         record.gpsElevation = submitted.gpsElevation; record.locationName = submitted.locationName
         record.weatherCondition = submitted.weatherCondition; record.weatherTemperatureF = submitted.weatherTemperatureF
         record.zoomFactor = submitted.zoomFactor
+        if !media.isEmpty { record.replaceCapturedMedia(with: media) }
         // Compute immutable result proof before modifying this clean context.
         let retained = try fundingReceipt.retaining(in: completion.retentionMetadata(on: record, metadata: raw))
         // Result metadata and the library projection are new database copies.

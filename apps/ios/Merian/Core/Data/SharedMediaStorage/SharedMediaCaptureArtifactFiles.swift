@@ -41,7 +41,8 @@ final class SharedMediaCaptureArtifactFiles {
     private let validateControls: () throws -> Void
     private let isErasure: Bool
     private let rootURL: URL
-    private let root: Int32, child: Int32
+    private let root: Int32
+    let child: Int32 // Shared only with this type's own extensions.
     private let binding: SharedMediaNativeLockedRoot.CaptureBinding
     let rootBindingSHA256: String
     #if DEBUG
@@ -209,7 +210,8 @@ final class SharedMediaCaptureArtifactFiles {
     func verify(context: ModelContext, profile: SharedMediaNativeAppProfile,
                 requireExactReadyIdentity: Bool = false,
                 checkpoint: () throws -> Void = {}) async throws -> Inventory {
-        try await verify(context: context, profile: profile, erasure: nil,
+        try finishRemovals(context.container)
+        return try await verify(context: context, profile: profile, erasure: nil,
             requireExactReadyIdentity: requireExactReadyIdentity, checkpoint: checkpoint)
     }
 
@@ -217,6 +219,7 @@ final class SharedMediaCaptureArtifactFiles {
     /// once. The caller must `close` it before any result may leave the scope.
     func open(context: ModelContext, profile: SharedMediaNativeAppProfile,
               checkpoint: () throws -> Void) async throws -> Opening {
+        try finishRemovals(context.container)
         // Read ahead of hashing, so an equal stamp at the end covers it too.
         let stamp = physicalStamp()
         let inventory = try await verify(context: context, profile: profile, erasure: nil,
@@ -255,7 +258,8 @@ final class SharedMediaCaptureArtifactFiles {
 
     func verifyForErasure(context: ModelContext, erasure: SharedMediaNativeErasureAuditScope,
                           checkpoint: () throws -> Void) async throws -> Inventory {
-        try await verify(context: context, profile: erasure.profile, erasure: erasure,
+        try finishRemovals(context.container)
+        return try await verify(context: context, profile: erasure.profile, erasure: erasure,
             requireExactReadyIdentity: true, checkpoint: checkpoint)
     }
 
@@ -541,7 +545,7 @@ final class SharedMediaCaptureArtifactFiles {
         guard try identity(name) == expected else { throw SharedMediaStorageFailure.conflict }
     }
 
-    private func identity(_ name: String) throws -> SharedMediaInboxFileIdentity? {
+    func identity(_ name: String) throws -> SharedMediaInboxFileIdentity? {
         var info = stat()
         if fstatat(child, name, &info, AT_SYMLINK_NOFOLLOW) != 0 {
             guard errno == ENOENT else { throw SharedMediaStorageFailure.conflict }

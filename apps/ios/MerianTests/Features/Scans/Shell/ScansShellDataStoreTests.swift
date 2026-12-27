@@ -110,10 +110,11 @@ final class ScansShellDataStoreTests: XCTestCase {
         XCTAssertEqual(result.snapshots.first?.captureDraft, drafts[1])
         XCTAssertEqual(result.snapshots.first?.queueNeedsAttention, true)
         XCTAssertNil(result.snapshots.last?.captureDraft)
-        XCTAssertTrue(result.snapshots.allSatisfy {
-            !$0.supportsQueueActions && !$0.canRetryNow
-        })
-        XCTAssertFalse(accepted.queuedScanContext().supportsQueueActions)
+        XCTAssertEqual(result.snapshots.map(\.supportsQueueActions), [false, true])
+        XCTAssertTrue(result.snapshots.allSatisfy { !$0.canRetryNow })
+        XCTAssertTrue(accepted.queuedScanContext().supportsQueueActions)
+        accepted.queueNeedsAttention = true
+        XCTAssertTrue(accepted.queuedScanContext().canRetryNow)
     }
 
     func testRecordQueriesApplyBiologicalSelectionAndLimitPolicies() throws {

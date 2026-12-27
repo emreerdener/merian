@@ -83,9 +83,11 @@ struct LibraryView: View {
                                             return
                                         }
                                         Task {
-                                            await offlineQueueManager.deleteQueuedScan(scanId: snapshot.id, userInitiated: true)
+                                            let deleted = await offlineQueueManager.deleteQueuedScan(scanId: snapshot.id, userInitiated: true)
                                             await MainActor.run {
-                                                toastMessage = .success("Scan cancelled & deleted")
+                                                toastMessage = deleted
+                                                    ? .success("Scan cancelled & deleted")
+                                                    : .warning("This scan is still in progress. Try again in a moment.")
                                             }
                                         }
                                     },

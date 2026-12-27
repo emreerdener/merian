@@ -147,6 +147,8 @@ enum SharedMediaCaptureExecutionRecovery {
     /// Persist the attempt before external work. A restart may retry a running
     /// job only through the one account-lifetime execution worker. No new
     /// inference generation, funding reservation or observation is created.
+    /// A dispatch whose recovery keeps finding nothing is reopened here, so the
+    /// claim resends the original request instead of waiting on it forever.
     static func begin(_ expected: Candidate, now: Date, container: ModelContainer,
                       authority: SharedMediaNativeAppOperationAuthority,
                       files: SharedMediaCaptureArtifactFiles,
@@ -158,11 +160,46 @@ enum SharedMediaCaptureExecutionRecovery {
                   OfflineQueueRetryPolicy.canScheduleAutomaticRetry(currentAttempt: expected.attemptCount) else {
                 throw SharedMediaStorageFailure.closed
             }
+            if let dispatch = expected.dispatch,
+               expected.attemptCount - dispatch.attemptCount >= SharedMediaCaptureExecutionIntent.recoveryAttemptsBeforeResend {
+                let context = ModelContext(container); context.autosaveEnabled = false
+                let saved = try retained(scanID: expected.scanID, context: context, authority: authority, files: files)
+                job.metadataJSON = try SharedMediaCaptureExecutionIntent.reopening(job.metadataJSON, submission: saved.submission)
+            }
             job.status = .running
             job.attemptCount += 1
             job.lastAttemptAt = now; job.updatedAt = now; job.nextRunAt = nil
             job.lastErrorCode = nil; job.lastErrorMessage = nil
         }
+    }
+
+    /// The person's own retry of a paused scan. It starts a fresh automatic
+    /// budget under the same scan, generation and funding, as the legacy queue
+    /// does. A claimed attempt keeps its owner and is never reset here.
+    static func retryNow(scanID: UUID, now: Date, container: ModelContainer,
+                         authority: SharedMediaNativeAppOperationAuthority,
+                         files: SharedMediaCaptureArtifactFiles,
+                         boundary: (SharedMediaCaptureReservationBoundary) throws -> Void = { _ in }) async throws -> Candidate {
+        guard now.timeIntervalSinceReferenceDate.isFinite else { throw SharedMediaStorageFailure.conflict }
+        let context = ModelContext(container); context.autosaveEnabled = false
+        let (saved, job) = try unfinished(scanID: scanID, context: context, authority: authority, files: files)
+        let current = try candidate(saved, job: job)
+        guard [.pending, .waiting, .needsAttention].contains(current.status) else { throw SharedMediaStorageFailure.busy }
+        return try await update(current, container: container, authority: authority, files: files, boundary: boundary) { job in
+            job.metadataJSON = try SharedMediaCaptureExecutionIntent.reopening(job.metadataJSON, submission: saved.submission)
+            job.status = .pending; job.attemptCount = 0
+            job.updatedAt = now; job.nextRunAt = nil
+            job.lastErrorCode = nil; job.lastErrorMessage = nil
+        }
+    }
+
+    /// An accepted scan that has no result yet. Finished scans are refused.
+    static func unfinished(scanID: UUID, context: ModelContext, authority: SharedMediaNativeAppOperationAuthority,
+                           files: SharedMediaCaptureArtifactFiles) throws -> (SharedMediaCaptureSubmissionReceipt.Snapshot, OfflineJobRecord) {
+        let saved = try retained(scanID: scanID, context: context, authority: authority, files: files)
+        let job = try SharedMediaCaptureCompletionReadback.job(saved.submission, context: context)
+        guard job.status != .complete else { throw SharedMediaStorageFailure.closed }
+        return (saved, job)
     }
 
     /// An uncertain network outcome retains the exact accepted body and
@@ -184,7 +221,8 @@ enum SharedMediaCaptureExecutionRecovery {
     }
 
     /// Only a fresh positively acknowledged save may precede one primary HTTP
-    /// call. After a throw or process restart, the saved marker is recovery-only.
+    /// call. After a throw or process restart, the saved marker is recovery-only
+    /// until `begin` or `retryNow` reopens it.
     static func reserveDispatch(_ claimed: Candidate, container: ModelContainer,
                                 authority: SharedMediaNativeAppOperationAuthority,
                                 files: SharedMediaCaptureArtifactFiles,

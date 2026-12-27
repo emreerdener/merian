@@ -85,7 +85,6 @@ struct ScansShellDataStore {
         let queuedSnapshots = visibleQueuedScans.map { scan in
             var value = Self.snapshot(from: scan)
             if scan.isNativeCapture {
-                value.supportsQueueActions = false
                 value.previewSource = captures.previewSources[scan.id.lowercased()]
             }
             return value
