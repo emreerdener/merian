@@ -1,7 +1,10 @@
 import {
+  merianAudioModelContract,
+  merianModelContract,
   parseMerianAudioIdentification,
   parseMerianIdentification,
 } from "./contract.ts";
+import { fitModelDraft } from "./draftFitting.ts";
 import type { ClientPayload, MerianIdentification } from "./types.ts";
 import {
   type AudioSubjectKind,
@@ -34,6 +37,10 @@ export interface IdentificationNormalizationContext {
   // Supplied by the prepared result policy, never inferred from a paid tier.
   // Evaluation uses unqualified for OpenAI; that grants no production authority.
   readonly confidencePolicy: IdentificationConfidencePolicy;
+  // The live route shortens or omits unusable descriptive detail rather than
+  // discarding a completed answer. Evaluation leaves this off so its
+  // contract-failure counts stay comparable.
+  readonly fitDescriptiveDetail?: boolean;
 }
 
 /** In-memory diagnostics for the route's existing logger; never evaluation artifacts. */
@@ -80,9 +87,16 @@ export function normalizeIdentification(
         !Number.isFinite(policy.threshold) || policy.threshold <= 0 ||
         policy.threshold > 1))
   ) throw new Error("identification_confidence_policy_invalid");
-  const parsedData = context.hasAudioEvidence && !context.hasVisualEvidence
-    ? parseMerianAudioIdentification(draft)
-    : parseMerianIdentification(draft);
+  const audioOnly = context.hasAudioEvidence && !context.hasVisualEvidence;
+  const candidateDraft = context.fitDescriptiveDetail
+    ? fitModelDraft(
+      audioOnly ? merianAudioModelContract : merianModelContract,
+      draft,
+    )
+    : draft;
+  const parsedData = audioOnly
+    ? parseMerianAudioIdentification(candidateDraft)
+    : parseMerianIdentification(candidateDraft);
   const diagnostics: IdentificationNormalizationDiagnostic[] = [];
 
   if (parsedData.scientific_name) {

@@ -354,6 +354,21 @@ deadline; explicit server-directed delays remain authoritative. Provider
 response text and previews are never written to logs; malformed output
 diagnostics are limited to bounded structural/error metadata.
 
+The live route sets `fitDescriptiveDetail` before strict parsing. It shortens
+overlong prose and lists, rounds and bounds whole-number scores, and omits an
+unusable optional value or list item. Dictionary detail added afterwards is
+fitted the same way. The biological decision, primary identity, confidence score
+and required structure are never altered and still fail validation. Evaluation
+keeps strict parsing so its contract-failure counts stay comparable.
+
+A private Capture attempt that ends without a result returns `503` and calls
+`release_private_capture_attempt` for its exact reservation, lease and attempt.
+When SQL confirms the release, the job stage is `private_attempt_released` and
+the app's normal resend starts a new fenced attempt; otherwise the stage is
+`private_execution_held`. At most three provider attempts are possible for one
+observation. `last_error` and the `multimodal/private_attempt_ended` log contain
+a reason code and contract field paths, never provider text.
+
 Run `make generate-edge-dto-contract` for intentional response changes and
 `make generate-captured-media-dto-contract` for an intentional durable-media
 change. `make validate-edge-dto-contract` validates both generated boundaries.

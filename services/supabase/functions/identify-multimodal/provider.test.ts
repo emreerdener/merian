@@ -1840,12 +1840,49 @@ Deno.test("multimodal handler preserves admission, evidence and recovery through
       }
     }
     await t.step(
+      "unusable dictionary detail is omitted without losing the identification",
+      async () => {
+        const db = database({
+          cachedSpecies: {
+            ...cachedSpecies,
+            alternative_common_names: Array.from(
+              { length: 130 },
+              (_, index) => `Synthetic name ${index}`,
+            ),
+            reference_image_url: "",
+            wikipedia_overview: "x".repeat(20_001),
+            gbif_taxon_key: -1,
+          },
+        });
+        const result = await run(db, {
+          ...facts,
+          kind: "draft",
+          draft: {
+            ...draft,
+            is_biological_subject: true,
+            scientific_name: "Danaus plexippus",
+            common_name: "Monarch",
+            ai_reasoning: "Synthetic wing pattern.".repeat(200),
+          },
+        });
+        assertEquals(result.status, 200);
+        const { data } = await result.json();
+        assertEquals(data.scientific_name, "Danaus plexippus");
+        assertEquals(data.alternative_common_names.length, 100);
+        assertEquals(data.reference_image_url, null);
+        assertEquals(data.wikipedia_overview.length <= 20_000, true);
+        assertEquals("gbif_taxon_key" in data, false);
+        assertEquals(data.ai_reasoning.length <= 2_000, true);
+        assert(db.events.includes("complete"));
+      },
+    );
+    await t.step(
       "hydrated wire validation still fails before persistence",
       async () => {
         const db = database({
           cachedSpecies: {
             ...cachedSpecies,
-            reference_image_url: "",
+            common_names: { en: "x".repeat(300) },
           },
         });
         const result = await run(db, {

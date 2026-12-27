@@ -1,6 +1,7 @@
 import { assertEquals, assertThrows } from "@std/assert";
 import { diagnosticTriggerForTier } from "./thresholds.ts";
 import { ContractValueError } from "./contract.ts";
+import { contractFailurePaths } from "./draftFitting.ts";
 import {
   type IdentificationNormalizationContext,
   normalizeIdentification,
@@ -517,4 +518,89 @@ Deno.test("audio taxon candidate thresholds never turn high presence confidence 
       }
     }
   }
+});
+
+Deno.test("oversized optional detail is shortened instead of discarding a completed identification", () => {
+  const long = "Synthetic sentence. ".repeat(60);
+  const input = {
+    ...draft,
+    ai_reasoning: long.repeat(3),
+    extracted_visual_traits: ["", ...Array(12).fill(long)],
+    candidates: [
+      { ...candidate, distinguishing_feature: long },
+      { ...candidate, confidence_score: 7 },
+    ],
+    image_quality: {
+      sharpness: 0,
+      framing: 8.6,
+      diagnostic_utility: 12,
+      overall_score: 101,
+    },
+    invasive_rationale: long,
+    invasive_confidence: 9,
+    life_stage: "mature",
+    sex_evidence: " ",
+    individual_count: 0.2,
+    ecological_interactions: [long, null],
+  };
+  const before = structuredClone(input);
+  const { identification } = normalizeIdentification(input, {
+    ...context,
+    hasInvasiveLocationContext: true,
+    fitDescriptiveDetail: true,
+  });
+  assertEquals(input, before);
+  assertEquals(identification.scientific_name, "Danaus plexippus");
+  assertEquals(identification.confidence_score, 0.88);
+  assertEquals(identification.ai_reasoning.length <= 2000, true);
+  assertEquals(identification.extracted_visual_traits.length, 10);
+  assertEquals(
+    identification.extracted_visual_traits.every((text) =>
+      text.length <= 500 && text.endsWith("…")
+    ),
+    true,
+  );
+  assertEquals(identification.candidates.length, 1);
+  assertEquals(
+    identification.candidates[0].distinguishing_feature.length <= 500,
+    true,
+  );
+  assertEquals(identification.image_quality, {
+    sharpness: 1,
+    framing: 9,
+    diagnostic_utility: 10,
+    overall_score: 100,
+  });
+  assertEquals(identification.invasive_rationale!.length <= 500, true);
+  assertEquals(identification.invasive_confidence, undefined);
+  assertEquals(identification.individual_count, 1);
+  assertEquals(identification.ecological_interactions?.length, 1);
+});
+
+Deno.test("required facts, confidence and identity are never repaired", () => {
+  for (
+    const change of [
+      { is_biological_subject: "true" },
+      { confidence_score: 1.2 },
+      { confidence_score: undefined },
+      { scientific_name: "x".repeat(300) },
+      { common_name: 4 },
+      { ai_reasoning: null },
+      { extracted_visual_traits: [""] },
+      { image_quality: { ...draft.image_quality, sharpness: "10" } },
+    ]
+  ) {
+    const error = assertThrows(
+      () =>
+        normalizeIdentification({ ...draft, ...change }, {
+          ...context,
+          fitDescriptiveDetail: true,
+        }),
+      ContractValueError,
+    );
+    const paths = contractFailurePaths(error);
+    assertEquals(paths.length, 1);
+    assertEquals(paths[0].startsWith("model_response."), true);
+  }
+  assertEquals(contractFailurePaths(new Error("Synthetic text")), []);
 });

@@ -15,6 +15,13 @@ or scans, changed generation and changed media/notes/geometry. It does not need
 transient jobs/intents and cannot reopen admission. An unsealed operation
 returns null and follows ordinary recovery.
 
+While nothing is sealed or accepted, that reader also gives up a primary permit
+older than ten minutes, so an observation whose worker stopped can be sent
+again. The response is still `held`. A live worker that ends without a result
+gives up its own attempt immediately. The app keeps its existing order: ask for
+the completed result, then resend the same observation. At most three provider
+attempts are possible, and a saved result is never replaced.
+
 Accepted result binding precedes scan insertion. The private finalizer requires
 exact ready retained evidence, immutable admission/witness/result identity and
 the existing entitlement fence; public media arrays stay empty. First insertion

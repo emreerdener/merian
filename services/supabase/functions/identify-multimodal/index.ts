@@ -89,6 +89,11 @@ import {
 } from "../_shared/identify/types.ts";
 import { parseIdentifySuccessEnvelope } from "../_shared/identify/contract.ts";
 import {
+  contractFailurePaths,
+  fitHydratedDetail,
+} from "../_shared/identify/draftFitting.ts";
+import { releasePrivateCaptureAttempt } from "../_shared/analysisHistory/privateCaptureAttempt.ts";
+import {
   hydratePayloadFromCachedSpecies,
   isNewToMerianDictionary,
 } from "../_shared/identify/clientPayload.ts";
@@ -1303,14 +1308,33 @@ export async function handleIdentifyMultimodalRequest(
   let databaseFinalizationMs = 0;
   let providerAttempted = false;
   let providerCommitAttempted = false;
-  const holdPrivateExecution = async () => {
-    // A missing/malformed reply or lost commit acknowledgement cannot reopen
-    // the original funding or authorize another provider invocation. Accepted
-    // results are discovered independently by the finalize-only worker.
-    await updateIngestionJobBestEffort("processing", "private_execution_held", {
-      lastError: "Original analysis requires completion recovery.",
-      retryAfter: null,
+  const attemptedReservation = quotaLease.reservation;
+  const holdPrivateExecution = async (reason: string, error?: unknown) => {
+    // This worker is finished without a result. SQL gives up only this exact
+    // attempt, only when nothing was accepted, and at most twice; a saved
+    // result stays with the finalize-only worker. The app then resends the
+    // same observation. Paths never contain provider text.
+    const paths = contractFailurePaths(error);
+    const released = await releasePrivateCaptureAttempt(
+      supabaseAdmin,
+      user.id,
+      attemptedReservation,
+    );
+    logStructuredError("multimodal/private_attempt_ended", {
+      user_id: user.id,
+      scan_id: generatedScanId,
+      reason,
+      paths,
+      retry_available: released,
     });
+    await updateIngestionJobBestEffort(
+      "processing",
+      released ? "private_attempt_released" : "private_execution_held",
+      {
+        lastError: [reason, ...paths].join(" "),
+        retryAfter: null,
+      },
+    );
     return jsonResponse({
       error: "Original analysis is awaiting recovery.",
       code: "capture_execution_held",
@@ -1392,7 +1416,7 @@ export async function handleIdentifyMultimodalRequest(
     llmUsageMetadata.accounting_contract = "identification_invocation_v1";
   } catch (genErr) {
     if (privateSubmission && providerCommitAttempted) {
-      return await holdPrivateExecution();
+      return await holdPrivateExecution("ai_inference_failed", genErr);
     }
     if (providerAttempted) {
       await quotaLease.fail();
@@ -1424,7 +1448,9 @@ export async function handleIdentifyMultimodalRequest(
     (result.kind === "invalid_output" && result.reason === "finish")
   ) {
     const isPermanent = result.kind === "refusal";
-    if (privateSubmission && !isPermanent) return await holdPrivateExecution();
+    if (privateSubmission && !isPermanent) {
+      return await holdPrivateExecution("ai_inference_non_stop_finish");
+    }
     if (!isPermanent) await quotaLease.fail();
     logStructuredError("multimodal/non_stop_finish", {
       user_id: user.id,
@@ -1459,13 +1485,16 @@ export async function handleIdentifyMultimodalRequest(
     normalized = normalizeIdentification(result.draft, {
       hasVisualEvidence: resolvedImageBase64s.length > 0,
       hasAudioEvidence: processedAudios.length > 0,
+      fitDescriptiveDetail: true,
       hasInvasiveLocationContext: (safeGpsLat != null && safeGpsLon != null) ||
         (typeof semanticLocation === "string" &&
           semanticLocation.trim().length > 0),
       confidencePolicy: resultPolicy.confidence,
     });
-  } catch {
-    if (privateSubmission) return await holdPrivateExecution();
+  } catch (error) {
+    if (privateSubmission) {
+      return await holdPrivateExecution("ai_response_malformed", error);
+    }
     await quotaLease.fail();
     await updateIngestionJobBestEffort(
       "failed_retryable",
@@ -1639,11 +1668,13 @@ export async function handleIdentifyMultimodalRequest(
     );
     responseEnvelope = parseIdentifySuccessEnvelope({
       success: true,
-      data: payloadReadyForClient,
+      data: fitHydratedDetail(payloadReadyForClient),
     });
     payloadReadyForClient = responseEnvelope.data;
   } catch (error) {
-    if (privateSubmission) return await holdPrivateExecution();
+    if (privateSubmission) {
+      return await holdPrivateExecution("identify_response_invalid", error);
+    }
     await quotaLease.fail();
     logStructuredError("multimodal/wire_contract_failed", {
       user_id: user.id,
@@ -2273,7 +2304,7 @@ export async function handleIdentifyMultimodalRequest(
       const terminalFailure = e instanceof ModerationRejectedError;
       const persistenceOutcomeUnknown = isScanPersistenceOutcomeUnknown(e);
       if (privateSubmission && !terminalFailure) {
-        await holdPrivateExecution();
+        await holdPrivateExecution("scan_persistence_failed", e);
         throw e;
       }
       await updateIngestionJobBestEffort(

@@ -2,9 +2,9 @@
 export const GEMINI_DEPLOYMENT_IDENTITIES = Object.freeze(
   {
     "analyze-observation":
-      "fde315287d72397d5f5f7b0cc02e7f0acb196976ba4f9a1d5a3d794bec75046c",
+      "fd55e761f013164d8a0c54f3a08bb74cd1aade0a77495e52f57f0905efc6720c",
     "analyze-observation-video":
-      "62a359a79e08c7fd533df4968878811a84f5147d6e2cf62eab94c7c2cca8bfe7",
+      "bd2f69b4d9bdc4fbcd50557155b8114719fd6eba7bf872ac88db507b5def1f59",
     "audio-spec":
       "9c42a1a4ef8f10b610a7634965bdc9464ff8ffa68be0f4ff7fd2fac59f32cdf1",
     "backfill-explore-audio-spectrograms":
@@ -24,15 +24,15 @@ export const GEMINI_DEPLOYMENT_IDENTITIES = Object.freeze(
     "identify-describe":
       "896386686b3996535958b975cb15fbf48cf8d6c5931e36a41b137453e41a946c",
     "identify-multimodal":
-      "56887bda0d7f360d8330bd28013dccaf23c4eeb69902c031cd2e405d3610af6c",
+      "75f7233113d925c95c5e03785faab3bd95dd74694ee7ca31cef33ee1fb3daf81",
     "insight-chat":
       "172baa3b52b99682cd74f0a61fbef3a7019557abcacd91f113c2531f23470a6a",
     "moderate-publication-photos":
       "0b084940bca4cc8a19c05d4d18856d339d61feea19984749f6f51b8f7c2e3b2e",
     "recover-observation-analyses":
-      "2b5b3c44af6a0e3a79bebd2ec7713739d40769dbe0eba11d90bdb1ef7b68652a",
+      "34a82f3b4a04f84dfc62dd0aff4e2af2cc6041ae9a539741102869a20fc28720",
     "recover-observation-video-analyses":
-      "4061f2a549c1569181c898062043a055d069324dc38d6dcffe0e569deedc120b",
+      "980c7eb6f569de4aaa47c821afef6c2c20c73750c0451fb842bb5afe67b9ffd4",
     "refresh-species-model-content":
       "9bff574e564a83b1d2c9881469c7595d64095bcce88bcbbfe1bdf38278aef7f5",
     "request-community-identification":

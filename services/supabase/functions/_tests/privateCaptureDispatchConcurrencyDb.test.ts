@@ -1263,3 +1263,263 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name:
+    "a failed private attempt can be given up twice and never after a result",
+  ignore: !url,
+  async fn(t) {
+    assert(
+      url &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname),
+    );
+    for (const recovery of ["worker", "abandoned"] as const) {
+      await t.step(recovery, async () => {
+        const db = new Client(url), rival = new Client(url);
+        const owner = crypto.randomUUID(), scan = crypto.randomUUID();
+        await Promise.all([db.connect(), rival.connect()]);
+        try {
+          for (const client of [db, rival]) {
+            await client.queryArray(
+              "SELECT set_config('request.jwt.claim.role','service_role',false); SET statement_timeout='15s'",
+            );
+          }
+          await seed(db, owner, scan, async () => {
+            await db.queryArray(
+              "DELETE FROM internal.ai_quota_reservations WHERE user_id=$1",
+              [owner],
+            );
+          });
+          await grantSyntheticCurrentConsent(db, owner);
+          const evidence = (await db.queryObject<
+            { plan: Record<string, unknown> }
+          >(
+            "SELECT jsonb_build_object('schema_version',1,'scan_id',scan_id,'generation',generation,'items',evidence_manifest->'items') plan FROM internal.ordinary_initial_evidence WHERE scan_id=$1",
+            [scan],
+          )).rows[0];
+          const attempt = async () => {
+            const row = (await db.queryObject<{
+              reservation_id: string;
+              lease_token: string;
+              attempt_count: number;
+              is_replay: boolean;
+              model: string;
+              binding: string;
+              policy_version: bigint;
+            }>(
+              "SELECT * FROM public.reserve_identification_quota($1,'scan_identification',$2,repeat('c',64),$2,FALSE,3,FALSE,'multimodal_photo_v1','google_gemini',7)",
+              [owner, scan],
+            )).rows[0];
+            assertEquals(row.is_replay, false);
+            assertEquals(
+              (await db.queryObject<{ may_dispatch: boolean }>(
+                "SELECT * FROM public.commit_identification_invocation($1,$2,$3,$4,$5::jsonb)",
+                [
+                  row.reservation_id,
+                  owner,
+                  row.lease_token,
+                  row.attempt_count,
+                  JSON.stringify({
+                    ...provenance,
+                    model: row.model,
+                    binding: row.binding,
+                    policy_version: Number(row.policy_version),
+                  }),
+                ],
+              )).rows[0].may_dispatch,
+              true,
+            );
+            return row;
+          };
+          type Attempt = Awaited<ReturnType<typeof attempt>>;
+          const release = async (
+            row: Attempt,
+            changed: Partial<Attempt> = {},
+            as = owner,
+            client = db,
+          ) => {
+            const exact = { ...row, ...changed };
+            return (await client.queryObject<{ done: boolean }>(
+              "SELECT public.release_private_capture_attempt($1,$2,$3,$4) done",
+              [
+                as,
+                exact.reservation_id,
+                exact.lease_token,
+                exact.attempt_count,
+              ],
+            )).rows[0].done;
+          };
+          const recover = async (age: string) => {
+            // Age the immutable permit as the table owner; no caller can.
+            await db.queryArray(
+              "ALTER TABLE internal.private_capture_primary_dispatch DISABLE TRIGGER guard_private_capture_dispatch",
+            );
+            await db.queryArray(
+              "UPDATE internal.private_capture_primary_dispatch SET permitted_at=clock_timestamp()-$2::interval WHERE scan_id=$1",
+              [scan, age],
+            );
+            await db.queryArray(
+              "ALTER TABLE internal.private_capture_primary_dispatch ENABLE TRIGGER guard_private_capture_dispatch",
+            );
+            assertEquals(
+              (await db.queryObject<{ value: unknown }>(
+                "SELECT public.recover_private_capture_completion($1,$2::jsonb) value",
+                [owner, JSON.stringify(evidence.plan)],
+              )).rows[0].value,
+              null,
+            );
+          };
+          const state = async () =>
+            (await db.queryObject<
+              { state: string; permits: number; invocations: number }
+            >(
+              "SELECT state,(SELECT count(*)::int FROM internal.private_capture_primary_dispatch WHERE scan_id=$1) permits,(SELECT count(*)::int FROM internal.identification_invocations WHERE scan_id=$1) invocations FROM internal.ai_quota_reservations WHERE original_analysis_id=$1",
+              [scan],
+            )).rows[0];
+          const giveUp = async (row: Attempt) => {
+            if (recovery === "worker") return await release(row);
+            await recover("9 minutes");
+            assertEquals((await state()).permits, 1);
+            await recover("11 minutes");
+            return (await state()).permits === 0;
+          };
+
+          const first = await attempt();
+          for (
+            const changed of [
+              { lease_token: crypto.randomUUID() },
+              { attempt_count: 2 },
+              { reservation_id: crypto.randomUUID() },
+            ]
+          ) assertEquals(await release(first, changed), false);
+          assertEquals(await release(first, {}, crypto.randomUUID()), false);
+          assertEquals((await state()).permits, 1);
+          await assertRejects(
+            () =>
+              db.queryArray(
+                "SELECT public.finalize_ai_quota_reservation($1,$2,$3,'failed')",
+                [first.reservation_id, owner, first.lease_token],
+              ),
+            PostgresError,
+            "private_capture_dispatch_consumed",
+          );
+          // The worker's job marker is a separate best-effort write.
+          await db.queryArray(
+            "UPDATE public.scan_ingestion_jobs SET status='processing',stage='private_attempt_released',last_error='ai_response_malformed' WHERE scan_id=$1::text AND user_id=$2",
+            [scan, owner],
+          );
+
+          assertEquals(await giveUp(first), true);
+          assertEquals(await state(), {
+            state: "failed",
+            permits: 0,
+            invocations: 1,
+          });
+          assertEquals(await release(first), false);
+
+          const second = await attempt();
+          assertEquals(second.reservation_id, first.reservation_id);
+          assertEquals(second.attempt_count, 2);
+          // A late first worker cannot end the second attempt.
+          assertEquals(await release(first), false);
+          if (recovery === "worker") {
+            const both = await Promise.all([
+              release(second),
+              release(second, {}, owner, rival),
+            ]);
+            assertEquals(both.sort(), [false, true]);
+          } else assertEquals(await giveUp(second), true);
+
+          const third = await attempt();
+          assertEquals(third.attempt_count, 3);
+          assertEquals(await release(third), false);
+          await recover("1 day");
+          assertEquals(await state(), {
+            state: "committed",
+            permits: 1,
+            invocations: 3,
+          });
+        } finally {
+          await db.queryArray("DELETE FROM public.users WHERE id=$1", [owner]);
+          await db.queryArray("DELETE FROM auth.users WHERE id=$1", [owner]);
+          await db.queryArray(
+            "DELETE FROM internal.capture_source_admissions WHERE owner_id=$1",
+            [owner],
+          );
+          await db.queryArray(
+            "DELETE FROM internal.capture_source_admission_stops WHERE scan_id=$1",
+            [scan],
+          );
+          await db.queryArray(
+            "DELETE FROM internal.ai_quota_counters WHERE scope_key=$1",
+            [owner],
+          );
+          await Promise.all([db.end(), rival.end()]);
+        }
+      });
+    }
+
+    await t.step(
+      "accepted, deleted and closing accounts stay held",
+      async () => {
+        for (const kind of ["accepted", "deleted", "account"] as const) {
+          const db = new Client(url);
+          const owner = crypto.randomUUID(), scan = crypto.randomUUID();
+          await db.connect();
+          try {
+            await db.queryArray(
+              "SELECT set_config('request.jwt.claim.role','service_role',false); SET statement_timeout='15s'",
+            );
+            const { reservation, lease } = await seed(db, owner, scan);
+            await db.queryArray(
+              "SELECT * FROM public.commit_identification_invocation($1,$2,$3,1,$4::jsonb)",
+              [reservation, owner, lease, JSON.stringify(provenance)],
+            );
+            if (kind === "accepted") {
+              await db.queryArray(
+                "SELECT public.bind_owned_initial_result($1,jsonb_build_object('schema_version',1,'scan_id',scan_id,'generation',generation,'evidence_manifest',evidence_manifest,'evidence_digest',evidence_digest),jsonb_build_object('scan_id',scan_id,'is_biological_subject',false,'confidence_score',0.5,'inference_tier','flash','ai_reasoning','Synthetic'),NULL) FROM internal.ordinary_initial_evidence WHERE scan_id=$2",
+                [owner, scan],
+              );
+            } else if (kind === "deleted") {
+              await db.queryArray(
+                "SELECT public.fail_scan_ingestion_terminal($1,$2,'user_deleted',NULL,'user_deleted')",
+                [scan, owner],
+              );
+            } else {
+              await db.queryArray(
+                "INSERT INTO internal.account_deletion_jobs(user_id) VALUES($1)",
+                [owner],
+              );
+            }
+            assertEquals(
+              (await db.queryObject<{ done: boolean }>(
+                "SELECT public.release_private_capture_attempt($1,$2,$3,1) done",
+                [owner, reservation, lease],
+              )).rows[0].done,
+              false,
+              kind,
+            );
+          } finally {
+            await db.queryArray("DELETE FROM public.users WHERE id=$1", [
+              owner,
+            ]);
+            await db.queryArray("DELETE FROM auth.users WHERE id=$1", [owner]);
+            await db.queryArray(
+              "DELETE FROM internal.capture_source_admissions WHERE owner_id=$1",
+              [owner],
+            );
+            await db.queryArray(
+              "DELETE FROM internal.capture_source_admission_stops WHERE scan_id=$1",
+              [scan],
+            );
+            await db.queryArray(
+              "DELETE FROM internal.account_deletion_jobs WHERE user_id=$1",
+              [owner],
+            );
+            await db.end();
+          }
+        }
+      },
+    );
+  },
+});

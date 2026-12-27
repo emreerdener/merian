@@ -10679,3 +10679,17 @@ their own reservations and returned `ai_entitlement_unavailable`. Updates whose
 operation is unchanged and is not an identification now leave the guard.
 Identification operations, changes of operation, the single primary permit and
 the invocation guard are unchanged.
+
+`20261227173053` makes a failed attempt recoverable. The permit still admits one
+provider call at a time, but it can now be given up when its exact reservation,
+lease and attempt left no accepted result. `release_private_capture_attempt` is
+service-only and is called by the worker that owns the attempt. When a worker
+stops without reporting, `recover_private_capture_completion` gives up a permit
+older than ten minutes before it reports that nothing is complete. Both take
+owner, then scan, then evidence, permit and reservation. Sealed, accepted or
+retired evidence, a tombstone, a source stop and account deletion all keep the
+permit. The reservation becomes `failed`, so the next request reserves a new
+fenced attempt under the same reservation. Every invocation, receipt and usage
+row remains, and no release is allowed after the third invocation. A daily
+provider counter is used by each attempt, as for ordinary failed scans; an
+existing complimentary hold is reused.

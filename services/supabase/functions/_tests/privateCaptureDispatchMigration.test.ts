@@ -120,3 +120,30 @@ Deno.test("follow-up AI requests bypass only the primary identification guard", 
   assert(!sql.includes("GRANT "));
   assert(!sql.includes("DROP TRIGGER"));
 });
+
+Deno.test("a failed private attempt is given up exactly, boundedly and never after a result", async () => {
+  const sql = await Deno.readTextFile(
+    new URL(
+      "../../migrations/20261227173053_release_failed_private_capture_attempt.sql",
+      import.meta.url,
+    ),
+  );
+  for (
+    const invariant of [
+      "evidence.accepted_result IS NOT NULL OR evidence.sealed_at IS NOT NULL OR evidence.retired_at IS NOT NULL",
+      "internal.scan_deletion_tombstones",
+      "internal.capture_source_admission_stops",
+      "internal.account_deletion_jobs",
+      "reservation_id=p_reservation AND attempt_count=p_attempt FOR UPDATE",
+      "internal.identification_invocations WHERE scan_id=p_scan AND user_id=p_owner)>=3",
+      "IS DISTINCT FROM permit.lease_sha256",
+      "quota.state<>'committed'",
+      "internal.require_service_role()",
+      "interval '10 minutes'",
+      "private_capture_recovery_drift",
+      "internal.release_private_capture_permit(UUID,UUID,UUID,INTEGER) FROM PUBLIC,anon,authenticated,service_role",
+    ]
+  ) assert(sql.includes(invariant), invariant);
+  assert(!sql.includes("DELETE FROM internal.identification_invocations"));
+  assert(!sql.includes("DELETE FROM internal.gemini_invocation_receipts"));
+});
