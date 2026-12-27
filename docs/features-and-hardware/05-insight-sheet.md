@@ -1157,10 +1157,6 @@ delegate writes.
 
 **Set to `false` (badge cleared):**
 
-When an accepted capture opens its own insight, the sheet waits for the Review
-cover's `onDismiss`. Opening both in one update drops that callback and leaves
-the workspace controls hidden.
-
 - `CameraSheetRouter.scans.onAppear` — when the scans sheet opens from the
   camera tab bar.
 - `CameraSheetRouter.insight.onAppear` — when the insight sheet opens from the
@@ -1172,6 +1168,10 @@ the workspace controls hidden.
   (a scan completing while the user is already in the library).
 - `InsightSheetView.onAppear` — clears the badge whenever any insight sheet
   opens (camera or library path).
+
+When an accepted capture opens its own insight, the sheet waits for the Review
+cover's `onDismiss`. Opening both in one update drops that callback and leaves
+the workspace controls hidden.
 
 ---
 
