@@ -368,7 +368,8 @@ struct InferenceArchitectureTests {
             #expect(!engine.contains(token))
         }
         for token in [
-            "preparedVisualHandoffUsesGenericPhrasesWithoutLiveMedia",
+            "preparedVisualHandoffUsesGenericPhrasesAndCarriesStagedMedia",
+            "preparedVisualHandoffWithoutStagedMediaCarriesNone",
             "activeVisualHandoffRequiresExactOwnerAndCurrentAttempt",
             "nonVisualHandoffNeverCarriesVisualContext",
             "firstRenderMetricIsExactAndConsumedOnce",

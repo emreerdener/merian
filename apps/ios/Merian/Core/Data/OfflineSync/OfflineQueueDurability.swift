@@ -266,9 +266,7 @@ extension OfflineQueueManager {
     }
 
     @discardableResult
-    func retryQueuedScanNow(
-        scanId: String, openAIPermission: AIProcessingConsentCoordinator? = nil
-    ) -> Bool {
+    func retryQueuedScanNow(scanId: String, openAIPermission: AIProcessingConsentCoordinator? = nil) -> Bool {
         if let capture = nativeCaptureID(scanId: scanId) { return captureRetry?(capture) ?? false }
         guard let context = modelContext, SharedMediaLegacyQueueAccess.permitsFresh(context.container, scanID: scanId),
               (try? SharedMediaLegacyQueueAccess.permits(context, scanID: scanId)) == true else { return false }

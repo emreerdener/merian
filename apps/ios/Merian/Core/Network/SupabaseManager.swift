@@ -154,9 +154,8 @@ import SwiftData
         authRuntimeState.accountWorkLeaseIsCurrent(
             lease,
             publishedSession: transitionSession(from: currentUser),
-            sdkSession: sdkSessionIdentity.current(generation: authSessionGeneration) {
-                transitionSession(from: client.auth.currentSession?.user)
-            }
+            sdkSession: sdkSessionIdentity
+                .current(generation: authSessionGeneration) { transitionSession(from: client.auth.currentSession?.user) }
         )
     }
 
@@ -248,8 +247,7 @@ import SwiftData
         }
 
         let client = MerianSupabaseClientFactory.makeClient(
-            emitLocalSessionAsInitialSession: true,
-            revision: sdkSessionIdentity.revision
+            emitLocalSessionAsInitialSession: true, revision: sdkSessionIdentity.revision
         )
         self.client = client
         self.authSessionLifecycleLiveProvider = .live(client: client)
