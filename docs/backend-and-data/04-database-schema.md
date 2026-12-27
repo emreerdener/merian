@@ -10671,3 +10671,11 @@ guard now permits one NULL-to-scan binding when the request is that scan, the
 reservation is unused, and its owner's evidence is retained, current and has no
 permit, stop or retirement. All other identity changes remain immutable, and
 commitment still requires the single primary permit.
+
+`20261227163515` limits the same guard to its purpose. It had also matched every
+later AI request about a retained capture, so Field Chat, suggested questions,
+field-note summaries, enrichment and sharing checks failed to bind or commit
+their own reservations and returned `ai_entitlement_unavailable`. Updates whose
+operation is unchanged and is not an identification now leave the guard.
+Identification operations, changes of operation, the single primary permit and
+the invocation guard are unchanged.

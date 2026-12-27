@@ -56,5 +56,9 @@ SELECT extensions.ok(position(fragment IN definition)>0,'first quota binding req
  'e.primary_dispatch_fence_version=1',
  'NOT EXISTS(SELECT 1 FROM internal.private_capture_primary_dispatch WHERE scan_id=NEW.original_analysis_id)'
  ]) fragment;
+SELECT extensions.ok(position(bypass IN definition) BETWEEN position('analysis_history_current_snapshot_required' IN definition)
+ AND position('private_capture_dispatch_immutable' IN definition),'follow-up requests leave only the primary identification guard')
+ FROM (SELECT pg_get_functiondef('internal.guard_private_capture_quota_state()'::regprocedure) definition,
+ 'NEW.operation=OLD.operation AND OLD.operation NOT IN (''scan_identification'',''scan_audio_identification'')'::TEXT bypass) f;
 SELECT * FROM extensions.finish();
 ROLLBACK;
