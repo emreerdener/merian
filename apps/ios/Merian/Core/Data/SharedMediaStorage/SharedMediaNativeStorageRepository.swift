@@ -247,16 +247,15 @@ final class SharedMediaNativeStorageRepository {
     func resumeAppCaptureRoot(grant: SharedMediaNativeAppDispatchGrant) async throws -> SharedMediaNativeAppOpenResult {
         try grant.validate(); try requireAppIdentity(profile: grant.profile, epoch: grant.writerEpoch)
         let context = ModelContext(container); context.autosaveEnabled = false
-        let format = SharedMediaCaptureSubmission.Format.v1.rawValue
-        let authority = SharedMediaCaptureAcceptance.mediaAuthority
+        let format = SharedMediaCaptureSubmission.Format.v1.rawValue, authority = SharedMediaCaptureAcceptance.mediaAuthority
         if try context.fetchCount(FetchDescriptor<SharedMediaCaptureDraftJournalRecord>()) > 0
             || context.fetchCount(FetchDescriptor<SharedMediaOrdinaryArtifactRecord>()) > 0
             || context.fetchCount(FetchDescriptor<SharedMediaOrdinarySubmissionRecord>(predicate: #Predicate { $0.formatRaw == format })) > 0
-            || context.fetchCount(FetchDescriptor<OfflineQueuedScan>(predicate: #Predicate { $0.mediaAuthorityRaw == authority })) > 0
-            || !SharedMediaCaptureRemoval.pendingFiles(in: container).isEmpty { // An interrupted removal still owns files.
+            || context.fetchCount(FetchDescriptor<OfflineQueuedScan>(predicate: #Predicate { $0.mediaAuthorityRaw == authority })) > 0 {
             let inspected = try await inspectAppCaptureArtifacts(grant: grant, qualify: true)
             return inspected.pending.isEmpty ? .captureDispatch(inspected.snapshot) : .capturePending(inspected.snapshot)
         }
+        try await files.finishCaptureRemovals(.init(existingParent: grant.parent, inventoryID: inventoryID, storeIdentity: storeIdentity, container: container, grant: grant))
         try recoverAppCaptureRoot(grant: grant)
         return .dispatch(try await inspectApp(grant: grant))
     }
