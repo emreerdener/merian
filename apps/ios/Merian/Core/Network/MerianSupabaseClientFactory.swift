@@ -7,7 +7,8 @@ import Supabase
 enum MerianSupabaseClientFactory {
     static func makeClient(
         emitLocalSessionAsInitialSession: Bool = true,
-        session: URLSession = .shared
+        session: URLSession = .shared,
+        revision: AuthSessionRevision? = nil
     ) -> SupabaseClient {
         MerianEnvironment.requireHistoryQualificationConfiguration()
         let url = SecureTransportPolicy.httpsURL(
@@ -15,12 +16,13 @@ enum MerianSupabaseClientFactory {
         ) ?? SecureTransportPolicy.httpsURL(
             from: MerianEnvironment.fallbackSupabaseURL
         )!
+        let storage = makeAuthStorage()
         return SupabaseClient(
             supabaseURL: url,
             supabaseKey: MerianEnvironment.supabaseAnonKey,
             options: SupabaseClientOptions(
                 auth: .init(
-                    storage: makeAuthStorage(),
+                    storage: revision.map { change -> any AuthLocalStorage in RevisionedAuthStorage(backing: storage, revision: change) } ?? storage,
                     storageKey: MerianEnvironment.isHistoryQualificationBuild ? QualificationAuthStorage.sessionKey : nil,
                     emitLocalSessionAsInitialSession: emitLocalSessionAsInitialSession
                 ),
@@ -58,6 +60,55 @@ enum MerianSupabaseClientFactory {
             return QualificationAuthStorage(storage: QualificationKeychainStorage(), scope: scope)
         }
         return KeychainLocalStorage()
+    }
+}
+
+/// Counts every completed SDK session write or removal in this process.
+final class AuthSessionRevision: Sendable {
+    private let count = OSAllocatedUnfairLock(initialState: UInt64(0))
+    var value: UInt64 { count.withLock { $0 } }
+    fileprivate func advance() { count.withLock { $0 &+= 1 } }
+}
+
+/// Advances after the write, even a failed one. A reader that sampled the
+/// revision before the write can therefore never keep the replaced session.
+struct RevisionedAuthStorage: AuthLocalStorage {
+    let backing: any AuthLocalStorage
+    let revision: AuthSessionRevision
+
+    func store(key: String, value: Data) throws {
+        defer { revision.advance() }
+        try backing.store(key: key, value: value)
+    }
+
+    func retrieve(key: String) throws -> Data? { try backing.retrieve(key: key) }
+
+    func remove(key: String) throws {
+        defer { revision.advance() }
+        try backing.remove(key: key)
+    }
+}
+
+/// The SDK reads the Keychain four times and decodes the whole session on every
+/// `currentSession`. Lease checks run for each storage row, so they share one
+/// read until the SDK changes its saved session or Auth advances its generation.
+/// An absent or unreadable session is never remembered. Qualification builds
+/// settle sessions outside the SDK's storage, so they always read through.
+@MainActor
+final class AuthSessionIdentityCache {
+    let revision: AuthSessionRevision?
+    private var saved: (revision: UInt64, generation: UInt64, session: AuthTransitionSession)?
+
+    init(revision: AuthSessionRevision? = MerianEnvironment.isHistoryQualificationBuild ? nil : AuthSessionRevision()) {
+        self.revision = revision
+    }
+
+    func current(generation: UInt64, read: () -> AuthTransitionSession?) -> AuthTransitionSession? {
+        guard let observed = revision?.value else { return read() }
+        if let saved, saved.revision == observed, saved.generation == generation { return saved.session }
+        let session = read()
+        saved = session.map { (observed, generation, $0) }
+        return session
     }
 }
 

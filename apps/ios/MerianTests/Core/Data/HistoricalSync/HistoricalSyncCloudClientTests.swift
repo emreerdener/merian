@@ -19,6 +19,50 @@ struct HistoricalSyncCloudClientTests {
         #expect(try first.retrieve(key: key) == nil)
     }
 
+    @Test func leaseIdentityIsReadOnceUntilTheSavedSessionChanges() throws {
+        let revision = AuthSessionRevision()
+        let storage = RevisionedAuthStorage(backing: MerianSupabaseClientFactory.makeAuthStorage(), revision: revision)
+        let cache = AuthSessionIdentityCache(revision: revision)
+        let first = AuthTransitionSession(userID: UUID(), isAnonymous: true)
+        let second = AuthTransitionSession(userID: UUID(), isAnonymous: false)
+        var saved: AuthTransitionSession? = first, reads = 0
+        func current(_ generation: UInt64 = 1) -> AuthTransitionSession? {
+            cache.current(generation: generation) { reads += 1; return saved }
+        }
+        for _ in 0..<100 { #expect(current() == first) }
+        #expect(reads == 1)
+
+        saved = second
+        try storage.store(key: "session", value: Data("replacement".utf8))
+        #expect(current() == second)
+        #expect(reads == 2)
+        #expect(current(2) == second)
+        #expect(reads == 3)
+
+        // Sign-out is observed at once, and an absent session is never kept.
+        saved = nil
+        try storage.remove(key: "session")
+        #expect(current(2) == nil)
+        #expect(current(2) == nil)
+        #expect(reads == 5)
+    }
+
+    @Test func leaseIdentityNeverKeepsASessionReplacedDuringItsRead() throws {
+        let revision = AuthSessionRevision()
+        let storage = RevisionedAuthStorage(backing: MerianSupabaseClientFactory.makeAuthStorage(), revision: revision)
+        let cache = AuthSessionIdentityCache(revision: revision)
+        let old = AuthTransitionSession(userID: UUID(), isAnonymous: false)
+        let new = AuthTransitionSession(userID: UUID(), isAnonymous: false)
+        _ = cache.current(generation: 1) {
+            try? storage.store(key: "session", value: Data("new".utf8))
+            return old
+        }
+        #expect(cache.current(generation: 1) { new } == new)
+        let unmanaged = AuthSessionIdentityCache(revision: nil)
+        #expect(unmanaged.current(generation: 1) { old } == old)
+        #expect(unmanaged.current(generation: 1) { new } == new)
+    }
+
     @Test func sdkScanReadsCarryTheResultReaderCapability() async throws {
         let transport = ScopedMockTransport()
         let session = transport.makeSession()

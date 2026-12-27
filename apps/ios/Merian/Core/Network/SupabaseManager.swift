@@ -32,6 +32,7 @@ import SwiftData
 
     // MARK: - Client
     let client: SupabaseClient
+    @ObservationIgnored private let sdkSessionIdentity = AuthSessionIdentityCache()
     private let appleOAuthCredentialRegistrationService:
         AppleOAuthCredentialRegistrationService
     private let authSessionBootstrapLiveService:
@@ -153,9 +154,9 @@ import SwiftData
         authRuntimeState.accountWorkLeaseIsCurrent(
             lease,
             publishedSession: transitionSession(from: currentUser),
-            sdkSession: transitionSession(
-                from: client.auth.currentSession?.user
-            )
+            sdkSession: sdkSessionIdentity.current(generation: authSessionGeneration) {
+                transitionSession(from: client.auth.currentSession?.user)
+            }
         )
     }
 
@@ -247,7 +248,8 @@ import SwiftData
         }
 
         let client = MerianSupabaseClientFactory.makeClient(
-            emitLocalSessionAsInitialSession: true
+            emitLocalSessionAsInitialSession: true,
+            revision: sdkSessionIdentity.revision
         )
         self.client = client
         self.authSessionLifecycleLiveProvider = .live(client: client)

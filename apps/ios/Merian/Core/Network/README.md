@@ -401,6 +401,13 @@ Keychain test shim. Each UI scenario starts without another test's ownership or
 recovery markers; relaunching its same `XCUIApplication` retains that scenario's
 markers. Normal Keychain storage is never cleared for a test.
 
+`AuthSessionIdentityCache` serves the SDK side of account-lease checks. Reading
+`auth.currentSession` costs four Keychain reads and a full decode, and lease
+checks run per storage row, so one read is shared until `RevisionedAuthStorage`
+records an SDK write or removal, or the Auth generation advances. Absent or
+unreadable sessions are never cached. Lease admission and every Auth mutation
+still read the SDK session directly.
+
 `MerianSupabaseClientFactory` enables `emitLocalSessionAsInitialSession`. The
 pinned Supabase Swift SDK therefore emits the cached session immediately,
 including a session whose access token is expired, and refreshes an expired
