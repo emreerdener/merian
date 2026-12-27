@@ -80,8 +80,8 @@ struct SharedMediaCaptureDraftAcceptanceTests {
         var passes = 0
         try owner.configureCaptureByteAuditForTesting { passes += 1 }
         _ = try await owner.acceptAppCaptureDraft(plan: plan, context: context) { _ in bytes }
-        // Opening, reservation, two photos, acceptance; each audit hashes twice.
-        #expect(passes == 5 * 2)
+        // Opening, reservation, two photos, acceptance; each audit hashes once.
+        #expect(passes == 5)
         #expect(owner.isReadyForCaptureDispatch)
         #expect(await owner.invalidateAndAwaitForAccountTransition())
     }
