@@ -9,11 +9,12 @@ struct SharedMediaCaptureAuditSealTests {
     typealias Files = SharedMediaCaptureArtifactFilesTests.Store
     typealias Owner = SharedMediaCaptureArtifactWriterTests.Store
 
-    private struct Sealed {
-        let store: Files, seal = SharedMediaCaptureAuditSeal()
+    @MainActor private struct Sealed {
+        let store: Files, seal: SharedMediaCaptureAuditSeal
         let header: SharedMediaNativeAppEligibility.Header
 
-        @MainActor init() async throws {
+        init() async throws {
+            seal = SharedMediaCaptureAuditSeal()
             store = try Files(fullSchema: true)
             _ = try store.finish()
             let container = store.ledger.container
@@ -26,7 +27,7 @@ struct SharedMediaCaptureAuditSealTests {
                 result: (.init(inventory: inventory, pendingPackages: 0, consumers: 0, receipts: 0, allocations: 1), [store.request.scanID]))
             store.files.forgetAudit()
         }
-        @MainActor func reused(profile: SharedMediaNativeAppProfile? = nil) throws -> Bool {
+        func reused(profile: SharedMediaNativeAppProfile? = nil) throws -> Bool {
             try seal.current(store.ledger.container, profile: profile ?? store.request.profile, files: store.files) { header } != nil
         }
     }
