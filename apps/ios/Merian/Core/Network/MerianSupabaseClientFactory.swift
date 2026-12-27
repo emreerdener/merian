@@ -97,7 +97,8 @@ struct RevisionedAuthStorage: AuthLocalStorage {
 @MainActor
 final class AuthSessionIdentityCache {
     let revision: AuthSessionRevision?
-    private var saved: (revision: UInt64, generation: UInt64, session: AuthTransitionSession)?
+    private struct Saved { let revision, generation: UInt64; let session: AuthTransitionSession }
+    private var saved: Saved?
 
     init(revision: AuthSessionRevision? = MerianEnvironment.isHistoryQualificationBuild ? nil : AuthSessionRevision()) {
         self.revision = revision
@@ -107,7 +108,7 @@ final class AuthSessionIdentityCache {
         guard let observed = revision?.value else { return read() }
         if let saved, saved.revision == observed, saved.generation == generation { return saved.session }
         let session = read()
-        saved = session.map { (observed, generation, $0) }
+        saved = session.map { Saved(revision: observed, generation: generation, session: $0) }
         return session
     }
 }
