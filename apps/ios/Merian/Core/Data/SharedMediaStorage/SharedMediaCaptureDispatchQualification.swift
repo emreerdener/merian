@@ -46,10 +46,10 @@ enum SharedMediaCaptureDispatchQualification {
             guard !overflow else { throw SharedMediaStorageFailure.capacity }; offset = next
         }
         let sources = try SharedMediaCaptureDraftSourceRecovery.unboundInventory(context: context,
-            profile: profile, rootBindingSHA256: rootBindingSHA256, checkpoint: checkpoint)
+            profile: profile, rootBindingSHA256: rootBindingSHA256, checkpoint: checkpoint, rowCheckpoint: checkpoint)
         pending.formUnion(sources.generations)
         let journals = try SharedMediaCaptureDraftJournalReceipt.inventory(context: context, profile: profile,
-            rootBindingSHA256: rootBindingSHA256, checkpoint: checkpoint)
+            rootBindingSHA256: rootBindingSHA256, checkpoint: checkpoint, rowCheckpoint: checkpoint)
         pending.formUnion(journals.pending)
         let raw = SharedMediaCaptureAcceptance.mediaAuthority
         guard parents > 0 || sources.artifactCount > 0 || journals.entryCount > 0,

@@ -76,7 +76,7 @@ enum SharedMediaCaptureBudget {
         // Admission additionally enforces per-observation and
         // pending-package limits, including prior artifacts.
         let journals = try SharedMediaCaptureDraftJournalReceipt.inventory(context: context, profile: authority.profile,
-            rootBindingSHA256: files.rootBindingSHA256, checkpoint: check)
+            rootBindingSHA256: files.rootBindingSHA256, checkpoint: check, rowCheckpoint: check)
         var packages = journals.packages, offset = 0
         // Synchronous rows between two full page checks. See the capture audit.
         func rowCheck() throws {

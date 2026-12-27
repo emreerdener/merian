@@ -22,7 +22,7 @@ enum SharedMediaCaptureDraftSourceRecovery {
     /// a generic orphan cannot be excused as an unfinished draft.
     static func unboundInventory(context: ModelContext, profile: SharedMediaNativeAppProfile,
                                  rootBindingSHA256: String, checkpoint: () throws -> Void,
-                                 rowCheckpoint: (() throws -> Void)? = nil) throws -> Inventory {
+                                 rowCheckpoint: () throws -> Void) throws -> Inventory {
         var count: Int64 = 0, offset = 0
         var query = FetchDescriptor<SharedMediaOrdinaryArtifactRecord>(sortBy: [SortDescriptor(\.cursorKey)])
         query.fetchLimit = pageSize
@@ -31,7 +31,7 @@ enum SharedMediaCaptureDraftSourceRecovery {
             try checkpoint(); query.fetchOffset = offset
             let rows = try context.fetch(query)
             for row in rows {
-                if let rowCheckpoint { try rowCheckpoint() } else { try checkpoint() }
+                try rowCheckpoint()
                 let artifact = try SharedMediaCaptureArtifactLedger.auditReceipt(row), request = artifact.request
                 if let retirement = artifact.retirement {
                     guard request.profile == profile,
