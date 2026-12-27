@@ -133,7 +133,10 @@ struct ActiveScanToolbar: View {
                     .font(.caption).padding(8)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                     .fixedSize(horizontal: false, vertical: true)
-                    .alignmentGuide(.top) { $0[.bottom] + 8 }
+                    // A zero-height, bottom-aligned frame keeps the hint above the tray
+                    // at every text size; it never covers the toolbar controls.
+                    .frame(height: 0, alignment: .bottom)
+                    .offset(y: -8)
                     .allowsHitTesting(false)
             }
         }
