@@ -102,3 +102,21 @@ Deno.test("first quota binding is exact, unused and drift checked", async () => 
   ) assert(sql.includes(invariant), invariant);
   assert(!sql.includes("GRANT "));
 });
+
+Deno.test("follow-up AI requests bypass only the primary identification guard", async () => {
+  const sql = await Deno.readTextFile(
+    new URL(
+      "../../migrations/20261227163515_allow_scan_followup_ai_quota.sql",
+      import.meta.url,
+    ),
+  );
+  for (
+    const invariant of [
+      "NEW.operation=OLD.operation AND OLD.operation NOT IN ('scan_identification','scan_audio_identification')",
+      "internal.guard_private_capture_quota_state()",
+      "private_capture_followup_guard_drift",
+    ]
+  ) assert(sql.includes(invariant), invariant);
+  assert(!sql.includes("GRANT "));
+  assert(!sql.includes("DROP TRIGGER"));
+});

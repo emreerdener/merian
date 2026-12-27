@@ -1178,6 +1178,72 @@ Deno.test({
         )).rows[0],
         { state: "committed", permits: 1 },
       );
+
+      // Later AI requests about the same scan have their own reservations. They
+      // bind and settle normally, but can never become a second identification.
+      const permits = () =>
+        db.queryObject<{ permits: number; invocations: number }>(
+          "SELECT (SELECT count(*)::int FROM internal.private_capture_primary_dispatch WHERE scan_id=$1) permits,(SELECT count(*)::int FROM internal.identification_invocations WHERE scan_id=$1) invocations",
+          [scan],
+        );
+      const before = (await permits()).rows[0];
+      for (
+        const operation of [
+          "insight_chat_reply",
+          "insight_chat_prompt_suggestions",
+          "insight_chat_summary",
+          "explore_post_chat_reply",
+          "scan_overview_enrichment",
+          "scan_lookalike_enrichment",
+          "scan_group_tag_enrichment",
+          "explore_audio_moderation",
+        ]
+      ) {
+        const followup = (await db.queryObject<{
+          reservation_id: string;
+          lease_token: string;
+          attempt_count: number;
+          reservation_state: string;
+        }>(
+          "SELECT * FROM public.reserve_ai_quota($1,$2,$3,repeat('c',64),$4,FALSE,3,FALSE)",
+          [owner, operation, crypto.randomUUID(), scan],
+        )).rows[0];
+        assertEquals(followup.reservation_state, "reserved", operation);
+        await deny(
+          "UPDATE internal.ai_quota_reservations SET operation='scan_identification' WHERE id=$1",
+          [followup.reservation_id],
+          "private_capture_dispatch_immutable",
+        );
+        // A chat reply commits only beside its saved message, so settle it as
+        // the refusal path does; that owner's tests cover its commitment.
+        const settled = operation === "insight_chat_reply"
+          ? "refunded"
+          : "committed";
+        await db.queryArray(
+          "SELECT public.finalize_ai_quota_reservation($1,$2,$3,$4)",
+          [followup.reservation_id, owner, followup.lease_token, settled],
+        );
+        if (settled === "committed") {
+          await db.queryArray(
+            "SELECT public.authorize_gemini_transport($1,$2,$3,$4)",
+            [
+              followup.reservation_id,
+              owner,
+              followup.lease_token,
+              followup.attempt_count,
+            ],
+          );
+        }
+        assertEquals(
+          (await db.queryObject<{ state: string; bound: string }>(
+            "SELECT state,original_analysis_id bound FROM internal.ai_quota_reservations WHERE id=$1",
+            [followup.reservation_id],
+          )).rows[0],
+          { state: settled, bound: scan },
+          operation,
+        );
+      }
+      assertEquals((await permits()).rows[0], before);
     } finally {
       await db.queryArray("DELETE FROM public.users WHERE id=$1", [owner]);
       await db.queryArray("DELETE FROM auth.users WHERE id=$1", [owner]);
