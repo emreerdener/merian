@@ -1,9 +1,17 @@
-import { createClient, SupabaseClient, User } from "@supabase/supabase-js";
+import {
+  createClient,
+  isAuthApiError,
+  isAuthError,
+  isAuthRetryableFetchError,
+  SupabaseClient,
+  User,
+} from "@supabase/supabase-js";
 import { corsHeaders } from "./http.ts";
 import { createDeadlineFetchTransport } from "./outbound.ts";
 import { requirePublicApiKeyFromEnvironment } from "./publishableKey.ts";
 
 const SUPABASE_AUTH_REQUEST_TIMEOUT_MS = 15_000;
+const AUTH_UNAVAILABLE_RETRY_AFTER_SECONDS = 5;
 
 export function bearerTokenFromAuthorizationHeader(
   authorizationHeader: string | null,
@@ -19,6 +27,37 @@ export function authFailureCode(message: string | undefined): string {
   }
 
   return "invalid_session_token";
+}
+
+/**
+ * True when Auth did not decide about the token: a network failure, timeout,
+ * throttle, server error, or unreadable answer. Clients treat a 401 as evidence
+ * about their session, so only a decision by Auth may produce one.
+ */
+export function isAuthUnavailable(error: unknown): boolean {
+  if (!isAuthError(error) || isAuthRetryableFetchError(error)) return true;
+  if (isAuthApiError(error)) {
+    return error.status === 408 || error.status === 429 || error.status >= 500;
+  }
+  return error.name === "AuthUnknownError";
+}
+
+function authUnavailableResponse(): Response {
+  console.error("auth_session_validation_unavailable");
+  return new Response(
+    JSON.stringify({
+      code: "service_unavailable",
+      error: "The service is temporarily unavailable.",
+    }),
+    {
+      status: 503,
+      headers: {
+        ...corsHeaders,
+        "Content-Type": "application/json",
+        "Retry-After": String(AUTH_UNAVAILABLE_RETRY_AFTER_SECONDS),
+      },
+    },
+  );
 }
 
 export async function requireAuth(
@@ -60,8 +99,16 @@ export async function requireAuth(
 
   // Edge Functions are stateless; pass the JWT explicitly instead of relying
   // on a persisted SDK session.
-  const { data: { user }, error: authError } = await supabaseClient.auth
-    .getUser(bearerToken);
+  let result: Awaited<ReturnType<typeof supabaseClient.auth.getUser>>;
+  try {
+    result = await supabaseClient.auth.getUser(bearerToken);
+  } catch {
+    return { user: null, response: authUnavailableResponse() };
+  }
+  const { data: { user }, error: authError } = result;
+  if (authError && isAuthUnavailable(authError)) {
+    return { user: null, response: authUnavailableResponse() };
+  }
 
   if (authError || !user) {
     const message = authError?.message || "Invalid or expired session token.";

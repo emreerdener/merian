@@ -2,8 +2,17 @@ import { assert, assertEquals } from "@std/assert";
 import {
   authFailureCode,
   bearerTokenFromAuthorizationHeader,
+  isAuthUnavailable,
+  requireAuth,
   validateVerifiedClaims,
 } from "../_shared/auth.ts";
+import {
+  AuthApiError,
+  AuthRetryableFetchError,
+  AuthSessionMissingError,
+  AuthUnknownError,
+  type SupabaseClient,
+} from "@supabase/supabase-js";
 
 Deno.test("bearerTokenFromAuthorizationHeader extracts bearer token", () => {
   assertEquals(
@@ -38,6 +47,99 @@ Deno.test("authFailureCode maps missing sessions to a stable code", () => {
 Deno.test("authFailureCode maps other failures to invalid session token", () => {
   assertEquals(authFailureCode("JWT expired"), "invalid_session_token");
   assertEquals(authFailureCode(undefined), "invalid_session_token");
+});
+
+Deno.test("only a decision by Auth counts as a rejected session", () => {
+  for (
+    const error of [
+      new TypeError("network failure"),
+      new AuthRetryableFetchError("fetch failed", 0),
+      new AuthRetryableFetchError("bad gateway", 502),
+      new AuthApiError("server error", 500, "unexpected_failure"),
+      new AuthApiError("slow down", 429, "over_request_rate_limit"),
+      new AuthApiError("timeout", 408, "request_timeout"),
+      new AuthUnknownError("not JSON", new Error("parse")),
+    ]
+  ) {
+    assertEquals(isAuthUnavailable(error), true, error.message);
+  }
+  for (
+    const error of [
+      new AuthSessionMissingError(),
+      new AuthApiError("expired", 403, "bad_jwt"),
+      new AuthApiError("gone", 403, "session_not_found"),
+      new AuthApiError("banned", 403, "user_banned"),
+    ]
+  ) {
+    assertEquals(isAuthUnavailable(error), false, error.message);
+  }
+});
+
+Deno.test("requireAuth reports an Auth outage as a retryable 503", async () => {
+  const environment = {
+    SUPABASE_URL: "https://project.supabase.co",
+    SUPABASE_ANON_KEY: "",
+    SUPABASE_PUBLISHABLE_KEYS:
+      '{"default":"sb_publishable_abcdefghijklmnopqrstuvwxyz"}',
+  };
+  const previous = new Map(
+    Object.keys(environment).map((name) => [name, Deno.env.get(name)]),
+  );
+  const originalFetch = globalThis.fetch;
+  const originalConsoleError = console.error;
+  const logs: unknown[][] = [];
+  try {
+    for (const [name, value] of Object.entries(environment)) {
+      Deno.env.set(name, value);
+    }
+    console.error = (...values: unknown[]) => logs.push(values);
+    const answers: Array<[() => Promise<Response>, number, string]> = [
+      [
+        () => Promise.reject(new TypeError("private network detail")),
+        503,
+        "service_unavailable",
+      ],
+      [
+        () => Promise.resolve(Response.json({ msg: "down" }, { status: 500 })),
+        503,
+        "service_unavailable",
+      ],
+      [
+        () =>
+          Promise.resolve(
+            Response.json({ error_code: "bad_jwt", msg: "expired" }, {
+              status: 403,
+            }),
+          ),
+        401,
+        "invalid_session_token",
+      ],
+    ];
+    for (const [answer, status, code] of answers) {
+      globalThis.fetch = () => answer();
+      const { user, response } = await requireAuth(
+        new Request("https://project.supabase.co/functions/v1/test", {
+          headers: { Authorization: "Bearer header.payload.signature" },
+        }),
+        {} as SupabaseClient,
+      );
+      assertEquals(user, null);
+      assertEquals(response?.status, status);
+      assertEquals(
+        response?.headers.get("Retry-After"),
+        status === 503 ? "5" : null,
+      );
+      assertEquals((await response?.json()).code, code);
+    }
+    assertEquals(JSON.stringify(logs).includes("private network"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.error = originalConsoleError;
+    for (const [name, value] of previous) {
+      if (value === undefined) Deno.env.delete(name);
+      else Deno.env.set(name, value);
+    }
+  }
 });
 
 const validClaims = {

@@ -4,11 +4,11 @@
 export const FIELD_CHAT_BUNDLE_SHA256 = Object.freeze(
   {
     "explore-post-chat":
-      "eae6aa457814b854744d14fc3556ad60198dfae105dab9f3c5d757f6f05ad637",
+      "973aa0eed8ed84f8f0b27bed0a498ee97cba9d45fa9fa85a953b9f64d8306ebd",
     "insight-chat":
-      "b6ea633a8896e183c8c21d7572ac5aa2a14733958246e2723e7fcc492e677388",
+      "217f5c9c43db1a9666f124dee1f2fc235325d78e6bc65e466381b4541c123964",
     "species-dictionary-chat":
-      "ca8f9f8be77f7591dc53e0922bb2d4bb5d836b5097a69b0c4979f267927d53aa",
+      "f0c66c418ed06801050dd9383fc4c774f523913d8e6d25f439af7281f8de722a",
   } as const,
 );
 

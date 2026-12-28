@@ -2,48 +2,48 @@
 export const GEMINI_DEPLOYMENT_IDENTITIES = Object.freeze(
   {
     "analyze-observation":
-      "fd55e761f013164d8a0c54f3a08bb74cd1aade0a77495e52f57f0905efc6720c",
+      "23408dfb16e858b2422562f8b135655f670d2e3fa0d6cc916bc613ebe8085b10",
     "analyze-observation-video":
-      "bd2f69b4d9bdc4fbcd50557155b8114719fd6eba7bf872ac88db507b5def1f59",
+      "2045f0e73f22ccd367f5f3bb398e96ff187b25af67029d8b4408fc350d4e34c2",
     "audio-spec":
-      "9c42a1a4ef8f10b610a7634965bdc9464ff8ffa68be0f4ff7fd2fac59f32cdf1",
+      "6df6c93b14b56387b55de951459df1a64b4374da2a6e7881904829fad58fd52b",
     "backfill-explore-audio-spectrograms":
-      "414b897e44497b826de6156e55d083bc85843126b3fef028af6a2684ba79aa83",
+      "abcf1709018992e144f09a76f8180f6e78e3ac9fafe04520de0192934ff48a71",
     "copy-publication-photos":
-      "89617e3d6e90d5a59bfafa292cfe1b327b2144f85e49f981a5cc564713acbccd",
+      "3456fedea5e43355cf083a680eae1f08726b783712dc9994837750f7bff4fcad",
     "enrich-scan":
-      "86d6dbc314c376fb461233ac9e0fb8c13bcf35762bbde41e6718de9f89aa1e59",
+      "ce474d1692949cf8d4465d0bd95bbdb149806a5a7668fe4045922b33c52aea07",
     "erase-publication-photos":
-      "834d7b30e08e67c9943f1f177a7cc4b081d7436d6d2cf3c5ae36ddae73cd79f6",
+      "3d211264923541e34096012447f1020963d9abc9242146918b25049028971e58",
     "explore-post-chat":
-      "eae6aa457814b854744d14fc3556ad60198dfae105dab9f3c5d757f6f05ad637",
+      "973aa0eed8ed84f8f0b27bed0a498ee97cba9d45fa9fa85a953b9f64d8306ebd",
     "gemini-release-smoke":
-      "9bcd0dfb836dc816137ec6497d7b8059c3e9c35d26d9740d11d0f01d4255c30c",
+      "8776f995ec1844d585dc2fd5ee332a30248ed21bcc6869b7a6a332992c5f9b2b",
     "identify":
-      "ea5670073a02984e13845a2cc148b4398e79b3cf4cb2bb0c010f620fc620949f",
+      "586da6836e459d80f50158e866c31c412b82d6db2dbc2dde530e881d6a6d57b3",
     "identify-describe":
-      "896386686b3996535958b975cb15fbf48cf8d6c5931e36a41b137453e41a946c",
+      "b332e9278ed9b39b8d21982e04f7b5d121682d315ab81029b9192c47af692f92",
     "identify-multimodal":
-      "75f7233113d925c95c5e03785faab3bd95dd74694ee7ca31cef33ee1fb3daf81",
+      "8f9063aa15890705a52b75ba3c1aeadb2ba9735ef70f88a31a7b87dd5e9ea9d5",
     "insight-chat":
-      "b6ea633a8896e183c8c21d7572ac5aa2a14733958246e2723e7fcc492e677388",
+      "217f5c9c43db1a9666f124dee1f2fc235325d78e6bc65e466381b4541c123964",
     "moderate-publication-photos":
-      "0b084940bca4cc8a19c05d4d18856d339d61feea19984749f6f51b8f7c2e3b2e",
+      "73bec1e3b7d083bbf79c4d6b51cf0dd2c3ea50499ba5f1c8aaa0c4eac4970f0a",
     "recover-observation-analyses":
-      "34a82f3b4a04f84dfc62dd0aff4e2af2cc6041ae9a539741102869a20fc28720",
+      "45b205b208e3bd94b2d2f808362e7b85924eabeaa0974edfee198a42668f061c",
     "recover-observation-video-analyses":
-      "980c7eb6f569de4aaa47c821afef6c2c20c73750c0451fb842bb5afe67b9ffd4",
+      "3c893e903e9d2a2d4973d4bad47a4fa512748f4c20c2b5c5b822f8406af31d67",
     "refresh-species-model-content":
-      "9bff574e564a83b1d2c9881469c7595d64095bcce88bcbbfe1bdf38278aef7f5",
+      "1bc2bbfadaa4434f5cc649b9a92506304a671f96fc7d7a05208af9cb6f8f5d7c",
     "request-community-identification":
-      "2f889f79952c4b494fcb212f779ee404a1da2de35cede8c26ad8cbcdf74bbeda",
+      "662382abf05b0097004b284dab5a13c7be6c6667dc4b74b1ef18fa2139726844",
     "share-scan-to-explore":
-      "fca4b3b1a4828472600a55096cc15d487ee0cacf2cd795c5ef157a43a8ded036",
+      "ded3e297b468f8bf894bca569d6a2aaa747509afadab2417c11cd076d47db9e9",
     "species-dictionary-chat":
-      "ca8f9f8be77f7591dc53e0922bb2d4bb5d836b5097a69b0c4979f267927d53aa",
+      "f0c66c418ed06801050dd9383fc4c774f523913d8e6d25f439af7281f8de722a",
     "species-discovery-search":
-      "b832fa6427701688dc008e5e464fc4d7f6b9f2c8f93220e1a4624cb6e3d31e43",
+      "bf6f63ee74f8a547574f000cc79bd4d84dda687d5ce9762ecca8a9b41c2f3ac1",
     "update-explore-field-notes":
-      "47ec84087a903591bdeb7643e5e69a04443dce8f8cb5af011e7a58489959fa02",
+      "747bf52d3e90d4933bd6fe2bce53c626d89e478b5f1e4fb388074296b5660aa0",
   } as const,
 );

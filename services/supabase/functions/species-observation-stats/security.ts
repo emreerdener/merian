@@ -263,6 +263,7 @@ async function optionalAuthenticatedUserId(
   if (acceptedPublicApiKeys.includes(token)) return null;
 
   const { user, response } = await requireAuth(req, supabaseAdmin);
+  if (response?.status === 503) throw unavailableError();
   if (response || !user || !UUID_PATTERN.test(user.id)) {
     throw new SpeciesObservationStatsError(
       401,

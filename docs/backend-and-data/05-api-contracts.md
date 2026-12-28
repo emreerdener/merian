@@ -1274,10 +1274,23 @@ because an expired access JWT was rejected while its refresh token remains
 valid. The rejected handler request has not crossed the endpoint's domain
 mutation boundary, so the one refresh replay is safe.
 
+A `401` is a decision by Auth. When Auth cannot decide (network failure,
+timeout, throttling, or an Auth server error), the shared handler returns `503`
+`service_unavailable` with `Retry-After`. Clients keep the session and retry.
+
+On iOS, an ordinary refresh renews the token of the same account. It opens no
+Auth transition and drains no account work, because the waiting request can be
+part of that work. It is refused while a transition is active, and its result is
+published only if the published and SDK sessions are still the same account.
+After a failed refresh the client keeps its session. It requests a replacement
+guest only when Auth confirmed that the guest session is gone, and the rejected
+request, which is bound to the old guest, is not replayed.
+
 On iOS, `AuthenticatedRequestExecutor` owns bounded replay selection and
-`AuthSessionRecoveryCoordinator` owns the task-free Auth transition sequence.
-The coordinator captures the exact expected session before quiescing account
-work and repeats the expected/current-session check afterward, alongside
+`AuthSessionRecoveryCoordinator` owns the task-free recovery sequence. For
+transition-owned refresh, anonymous replacement, and terminal clear, the
+coordinator captures the exact expected session before quiescing account work
+and repeats the expected/current-session check afterward, alongside
 cancellation, transition ownership, SDK identity, purchase readiness,
 entitlement, and final SDK readback around the refresh and anonymous-replacement
 suspension points. Terminal clear returns a typed completed, rejected, or

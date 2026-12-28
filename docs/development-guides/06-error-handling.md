@@ -614,6 +614,10 @@ The complete error and recovery ordering contract is
 `AuthenticatedRequestExecutor`, which classifies 401 responses and applies the
 selected recovery effect through injected live dependencies:
 
+The server returns `401` only when Auth rejected the credential. An Auth outage
+arrives as `503 service_unavailable` with `Retry-After` and follows ordinary
+transient retry.
+
 1. A shared-auth stable code of `auth_session_missing` or
    `invalid_session_token` first calls the pinned Supabase Swift SDK's
    `refreshSession()`. The SDK coalesces concurrent refreshes, rotates the
@@ -624,9 +628,16 @@ selected recovery effect through injected live dependencies:
 2. If refresh fails, account recovery remains identity-sensitive:
    - an authenticated OAuth account is preserved and the unresolved response
      becomes `MerianError.invalidResponse`; and
-   - an anonymous account may enter the existing Ghost replacement path, wait
-     1.5 seconds for gateway propagation, and retry once. Its durable local scan
-     and media remain queued throughout.
+   - an anonymous account is preserved too, unless Auth confirmed that its
+     session is gone. The SDK removes its stored session only in that case.
+     Network errors, timeouts, and busy account transitions never count. The
+     executor then requests the existing Ghost replacement without waiting for
+     it, because replacement drains account work that can include the rejected
+     request. That request fails with `MerianError.invalidResponse`; its durable
+     local scan and media remain queued. Replacement is refused while the local
+     library is not empty.
+
+   An ordinary refresh does not open an Auth transition or drain account work.
 3. An unclassified 401 never replaces either a Ghost or OAuth account. Endpoint
    policy/configuration rejection is not Auth-deletion evidence, so it becomes
    `MerianError.invalidResponse` without rotating the Supabase UUID or creating

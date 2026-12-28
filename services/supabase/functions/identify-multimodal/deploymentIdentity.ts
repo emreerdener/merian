@@ -2,4 +2,4 @@
 // Excludes this file from its own runtime-graph digest. Not a Git revision.
 
 export const IDENTIFICATION_BUNDLE_SHA256 =
-  "da4271dc04e71e5b1ef541e5957eff85834a2b6cfa41a22d4a129e8dd2d2bd82";
+  "182b5f1ecf2a22c746c4444a9b9b8ab3b554f3bf5a49b3fc6a1ed8c24de1baf2";

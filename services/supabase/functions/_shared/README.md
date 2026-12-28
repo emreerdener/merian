@@ -94,7 +94,10 @@ contract](../../../../docs/backend-and-data/16-scan-ingestion-reliability-and-re
   unbounded clone to a production handler.
 - **`auth.ts`**: Shared bearer parsing, claims validation, generic public
   authentication failures, and the compatibility Auth-server `getUser` strategy
-  used by existing authenticated endpoints.
+  used by existing authenticated endpoints. A `401` always means that Auth
+  rejected the credential. Network failures, timeouts, throttling, and Auth
+  server errors return a retryable `503` with `Retry-After` instead, so an Auth
+  outage never tells a client that its session is invalid.
 - **`clientAddress.ts`**: Shared proxy-observed client-address extraction and
   purpose-separated daily HMAC derivation. Abuse controls store only the HMAC; a
   missing proxy address joins a conservative shared fail-safe bucket.
