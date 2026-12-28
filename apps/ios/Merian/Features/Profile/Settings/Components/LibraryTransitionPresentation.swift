@@ -33,7 +33,7 @@ struct LibraryAccountAccessView<Content: View>: View {
 
     private var transitionBlocksLibrary: Bool {
         supabase.librarySignOutRecoveryPending
-            || (supabase.libraryTransferResult != .completed && !supabase.isGuestUser)
+            || supabase.libraryTransferBlocksLibrary
     }
 
     private var presentation: LibraryAccountRecoveryPresentation {
@@ -58,6 +58,7 @@ struct LibraryAccountAccessView<Content: View>: View {
                         Text("Sign in to the account that owns this library to see your saved scans. Guest libraries require their original session. You can keep capturing without signing in.")
                         Button("Sign in with Apple") { supabase.startAppleSignIn() }
                         Button("Sign in with Google") { Task { await supabase.signInWithGoogle() } }
+                        DeviceResetButton(purpose: .startNewLibrary)
                     }
                 }
                 .padding()
@@ -86,7 +87,7 @@ struct LibraryTransitionPresentation: ViewModifier {
     @State private var reviewsPendingChanges = false
 
     private var transferBlocksLibrary: Bool {
-        supabase.libraryTransferResult != .completed && !supabase.isGuestUser
+        supabase.libraryTransferBlocksLibrary
     }
 
     private var blocksLibrary: Bool {
@@ -104,6 +105,7 @@ struct LibraryTransitionPresentation: ViewModifier {
                         Text("Finishing sign out").font(.headline)
                         Text("Your previous library is unavailable while sign-out finishes.")
                         Button("Retry") { Task { await supabase.resumeLibrarySignOut() } }
+                        DeviceResetButton(purpose: .signOutAndErase)
                     }
                     .padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -115,6 +117,9 @@ struct LibraryTransitionPresentation: ViewModifier {
                              ? "Transfer needs attention. Contact support before changing accounts. Recovery information is retained on this device."
                              : "Your library will be available after the transfer finishes.")
                         Button("Retry transfer") { Task { await supabase.retryLibraryTransfer() } }
+                        if let owner = supabase.currentUser?.id {
+                            DeviceResetButton(purpose: .continueWithoutTransfer(owner: owner))
+                        }
                         if supabase.libraryTransferResult == .needsAttention,
                            let supportURL = URL(string: "mailto:\(PublicBrand.supportEmail)") {
                             Link("Contact support", destination: supportURL)
@@ -208,8 +213,11 @@ struct LibraryPendingChangesView: View {
                     }
                     Button("Open library to review or repair") { openLibrary() }
                 }
-                Text("Account changes remain blocked until pending changes are resolved. Retrying does not discard your work. Start sign-in or sign-out again afterward.")
+                Text("Retrying does not discard your work. Start sign-in or sign-out again after your changes sync.")
                     .font(.footnote)
+                Section {
+                    DeviceResetButton(purpose: .signOutAndErase)
+                }
             }
             .navigationTitle("Pending changes")
             .toolbar { Button("Done") { dismiss() } }

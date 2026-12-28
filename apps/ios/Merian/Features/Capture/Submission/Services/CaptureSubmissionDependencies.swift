@@ -70,7 +70,7 @@ struct CaptureSubmissionDependencies {
                     let manager = diContainer.supabaseManager
                     return manager.libraryAccountRecoveryRequired
                         || manager.librarySignOutRecoveryPending
-                        || (manager.libraryTransferResult != .completed && !manager.isGuestUser)
+                        || manager.libraryTransferBlocksLibrary
                 }
             ),
             deferredContext: .live(

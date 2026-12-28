@@ -13,7 +13,7 @@ extension CaptureNativeRecoveryModel {
             manager.currentUser?.id == ownerID && manager.authSessionGeneration == generation
                 && diContainer.offlineQueueManager.modelContext?.container === container
                 && !manager.libraryAccountRecoveryRequired && !manager.librarySignOutRecoveryPending
-                && (manager.libraryTransferResult == .completed || manager.isGuestUser)
+                && !manager.libraryTransferBlocksLibrary
         }
         let transport = MerianNetworkClient.shared.nativeReceivedStatusTransport()
         let status = CaptureNativeRecoveryStatusAccess.app(isCurrent: current,
@@ -92,7 +92,7 @@ extension CaptureNativeRecoveryModel {
             manager.currentUser?.id == ownerID && manager.authSessionGeneration == generation
                 && diContainer.offlineQueueManager.modelContext?.container === container
                 && !manager.libraryAccountRecoveryRequired && !manager.librarySignOutRecoveryPending
-                && (manager.libraryTransferResult == .completed || manager.isGuestUser)
+                && !manager.libraryTransferBlocksLibrary
         }
         let current = { accountCurrent() && isPresentedCurrent() }
         try Task.checkCancellation()

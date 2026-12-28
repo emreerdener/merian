@@ -57,7 +57,17 @@ private struct ConsentRestorationView: View {
 }
 
 private struct AccountDeletionRecoveryView: View {
+    let needsReopen: Bool
+
     var body: some View {
+        if needsReopen {
+            DeviceResetPendingView()
+        } else {
+            progress
+        }
+    }
+
+    private var progress: some View {
         ZStack {
             Color(.systemBackground).ignoresSafeArea()
             VStack(spacing: 16) {
@@ -89,6 +99,7 @@ struct MerianApp: App {
     @State private var isShowingManualAppleRevocationNotice =
         ManualAppleRevocationNoticeStore.isPending()
     @State private var isAccountDeletionRecoveryPending: Bool
+    @State private var accountDeletionNeedsReopen = false
     @State private var signOutToast: ToastPayload?
     @State private var hasPendingWhatsNew: Bool
     
@@ -110,6 +121,8 @@ struct MerianApp: App {
     @MainActor
     init() {
         MerianEnvironment.requireHistoryQualificationConfiguration()
+        // Must stay ahead of every reader of the session, library or preferences.
+        DeviceReset.performIfRequestedAtLaunch()
         // Test-mode Keychain reads use synthetic storage and cannot establish
         // whether a production recovery proof is absent.
         if !TestExecutionCoordinator.isRunningTests {
@@ -285,7 +298,7 @@ struct MerianApp: App {
             }
             .overlay {
                 if isAccountDeletionRecoveryPending {
-                    AccountDeletionRecoveryView()
+                    AccountDeletionRecoveryView(needsReopen: accountDeletionNeedsReopen)
                         .transition(.opacity)
                         .zIndex(1)
                 }
@@ -363,6 +376,11 @@ struct MerianApp: App {
                         return
                     }
                     retryIndex += 1
+                    // Server deletion is done. Repeated local failures cannot
+                    // hold the device; the next launch erases it instead.
+                    if retryIndex == retryDelays.count {
+                        accountDeletionNeedsReopen = DeviceReset.requestAfterAcceptedDeletion()
+                    }
                 }
             }
             .onChange(of: diContainer.supabaseManager.currentUser?.id) { _, _ in

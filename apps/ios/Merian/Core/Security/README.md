@@ -37,6 +37,11 @@ pin lifecycle. See the
 
 ## Components
 
+- `DeviceReset` erases app-owned storage at the next launch, before any other
+  owner opens it. Add new app-owned directories and account-bound Keychain keys
+  to its lists. See the
+  [device reset contract](../../../../../docs/backend-and-data/21-guest-library-transitions.md#device-reset).
+
 - `DeviceIdentityManager` persists the stable IDFV-backed device identity used
   before Supabase establishes the canonical account UUID.
 - `KeychainKeys.swift` is the single registry for exact app-owned Keychain key

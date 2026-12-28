@@ -165,4 +165,6 @@ enum UserDefaultsKeys {
     /// retirement so launch recovery can resume without inferring authority.
     static let pendingLocalAccountDeletionCleanup =
         "pendingLocalAccountDeletionCleanup.v1"
+    /// Scope of an erase that runs at the next launch before storage opens.
+    static let requestedDeviceReset = "requestedDeviceReset.v1"
 }

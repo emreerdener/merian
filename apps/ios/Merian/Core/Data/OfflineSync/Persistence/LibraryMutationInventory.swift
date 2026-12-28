@@ -22,6 +22,13 @@ struct LibraryMutationInventory: Equatable, Sendable {
         return attentionJobs > 0 || localOnlyChanges > 0 ? .needsAttention : .pendingChanges
     }
 
+    /// The reason the live library cannot move to another account yet.
+    @MainActor
+    static func transitionIssue(sourceUserID: UUID?) -> LibraryTransitionIssue? {
+        guard let context = OfflineQueueManager.shared.modelContext else { return .unreadable }
+        do { return try read(from: context.container, sourceUserID: sourceUserID).issue } catch { return .unreadable }
+    }
+
     /// Readiness is not absence: completed input receipts and an empty namespace
     /// still require the existing journal-backed outgoing-library purge.
     @MainActor

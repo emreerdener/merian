@@ -17,7 +17,7 @@ extension QueuedContentDependencies {
                 isPresented() && manager.currentUser?.id == owner && manager.authSessionGeneration == generation
                     && manager.allowsUnownedAccountBoundWork && queue.modelContext?.container === container
                     && !manager.libraryAccountRecoveryRequired && !manager.librarySignOutRecoveryPending
-                    && (manager.libraryTransferResult == .completed || manager.isGuestUser)
+                    && !manager.libraryTransferBlocksLibrary
             }
             let transport = MerianNetworkClient.shared.nativeReceivedStatusTransport()
             return try await readObservation(scanID: scanID, ownerID: owner, container: container,

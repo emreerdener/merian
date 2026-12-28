@@ -359,7 +359,7 @@ final class NativeMediaLifetimeCoordinator {
               offlineQueueManager.modelContext?.container === startup.container,
               !supabaseManager.isAuthTransitionInProgress, !supabaseManager.libraryAccountRecoveryRequired,
               !supabaseManager.librarySignOutRecoveryPending, !AccountDeletionLocalCleanupStore.isPending(),
-              supabaseManager.libraryTransferResult == .completed || supabaseManager.isGuestUser,
+              !supabaseManager.libraryTransferBlocksLibrary,
               let ownerID = supabaseManager.currentUser?.id else { return }
         if let worker = captureHistoryDrain { await worker.drain(); return }
         do {
@@ -381,7 +381,7 @@ final class NativeMediaLifetimeCoordinator {
                     manager.currentUser?.id == ownerID && manager.authSessionGeneration == generation &&
                     !manager.isAuthTransitionInProgress && !manager.libraryAccountRecoveryRequired &&
                     !manager.librarySignOutRecoveryPending && !AccountDeletionLocalCleanupStore.isPending() &&
-                    (manager.libraryTransferResult == .completed || manager.isGuestUser) &&
+                    !manager.libraryTransferBlocksLibrary &&
                     queue.modelContext?.container === startup.container
             }
             guard current(), owner.isReadyForCaptureSettlement else { return }

@@ -87,11 +87,13 @@ import SwiftData
 
     var allowsLocalLibraryMutation: Bool {
         guard !isAuthTransitionInProgress, !librarySignOutRecoveryPending, !libraryAccountRecoveryRequired else { return false }
-        // Until transfer finishes, the unpartitioned local projection can still
-        // contain source records. Admit no local mutations under the destination.
-        guard let handoffs = try? ghostProfileMergeStore.loadPendingHandoffs().handoffs else { return false }
-        guard handoffs.isEmpty else { return false }
+        // Ownership keeps the destination out of rows that still belong to a source.
         return ensureLibraryAccountOwnership()
+    }
+
+    /// A pending transfer hides the library only while its rows are the source's.
+    var libraryTransferBlocksLibrary: Bool {
+        libraryTransferResult != .completed && !isGuestUser && (try? LibraryAccountOwnerStore.load()) != currentUser?.id
     }
 
     /// Account-scoped work that does not own the active Auth transition may
@@ -679,19 +681,11 @@ import SwiftData
            transition.sourceSession != nil,
            transition.sourceSession == transition.expectedSession {
             switch transition.token.kind {
+            // Linking keeps the guest's user ID. `prepareGhostMerge` checks the rest.
+            case .oauth where transition.sourceSession?.isAnonymous == true: break
             case .oauth, .signOut, .authenticationCallback:
-                guard let context = OfflineQueueManager.shared.modelContext else {
-                    libraryTransitionIssue = .unreadable
-                    return false
-                }
-                do {
-                    let inventory = try LibraryMutationInventory.read(from: context.container, sourceUserID: transition.sourceSession?.userID)
-                    libraryTransitionIssue = inventory.issue
-                    guard inventory.isReady else { return false }
-                } catch {
-                    libraryTransitionIssue = .unreadable
-                    return false
-                }
+                libraryTransitionIssue = LibraryMutationInventory.transitionIssue(sourceUserID: transition.sourceSession?.userID)
+                guard libraryTransitionIssue == nil else { return false }
             default: break
             }
         }
@@ -2769,6 +2763,8 @@ import SwiftData
                         throw SupabaseAuthTransitionError
                             .guestMergeSessionChanged
                     }
+                    self.libraryTransitionIssue = LibraryMutationInventory.transitionIssue(sourceUserID: sourceUserID)
+                    guard self.libraryTransitionIssue == nil else { throw SupabaseAuthTransitionError.accountBoundWorkQuiescenceFailed }
                     _ = try await self.ghostProfileMergeCoordinator.prepare(
                         sourceUserID: sourceUserID,
                         provider: provider,

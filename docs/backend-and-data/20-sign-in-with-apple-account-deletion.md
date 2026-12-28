@@ -226,6 +226,12 @@ already ruled out a commit and no cached session remains, the app clears only
 the barrier; library ownership still protects the saved library. Once the commit
 may have been sent, a lost response keeps the barrier and the proof.
 
+If local cleanup keeps failing after the server accepted the deletion, the app
+requests a [device reset](21-guest-library-transitions.md#device-reset) and asks
+the person to reopen it. The next launch erases the device and retires the
+proof. That device then sends no acknowledgement; the server proof expires by
+itself.
+
 A v2 `not_committed` or an unknown v2 proof admitted outside the installed
 mixed-domain compatibility state below retires only the unused local intent
 because commit cannot run without a server preparation. After that definitive

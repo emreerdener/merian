@@ -16,7 +16,7 @@ enum NativeInitialInsightMedia {
             isPresentedCurrent() && manager.currentUser?.id == accountID && manager.authSessionGeneration == generation
                 && di.offlineQueueManager.modelContext?.container === container
                 && !manager.libraryAccountRecoveryRequired && !manager.librarySignOutRecoveryPending
-                && (manager.libraryTransferResult == .completed || manager.isGuestUser)
+                && !manager.libraryTransferBlocksLibrary
         }
         _ = try await read(scanID: scanID, bindingID: bindingID, container: container,
             owner: { try await di.nativeMediaLifecycle.nativeMediaOwnerForFeature() }, isCurrent: current, publish: publish)

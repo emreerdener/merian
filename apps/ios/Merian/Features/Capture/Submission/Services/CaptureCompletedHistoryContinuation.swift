@@ -47,7 +47,7 @@ struct CaptureCompletedHistoryContinuation {
                 && diContainer.offlineQueueManager.modelContext?.container === container
                 && !manager.isAuthTransitionInProgress && !manager.libraryAccountRecoveryRequired
                 && !manager.librarySignOutRecoveryPending
-                && (manager.libraryTransferResult == .completed || manager.isGuestUser)
+                && !manager.libraryTransferBlocksLibrary
         }
         let requireCurrent = { guard current() else { throw SharedMediaStorageFailure.closed } }
         try requireCurrent(); try Task.checkCancellation()

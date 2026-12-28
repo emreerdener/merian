@@ -124,6 +124,24 @@ identity. A later retry may create another server anonymous user. Exact recorded
 local transitions are recoverable; zero additional server guests is not
 promised.
 
+## Device reset
+
+`DeviceReset` is the one way out of a state that recovery cannot finish. A
+request is a stored scope. The erase runs at the next launch, before any store,
+session or file owner opens, so it needs no inventory and no running owner. The
+request is cleared last; an interrupted erase runs again.
+
+| Scope              | Entry point                                                              | Erased                                                                         | Kept                                               |
+| ------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------ | -------------------------------------------------- |
+| `everything`       | Library recovery screen, stuck sign-out, **Pending changes**             | App and app-group files, preferences, Auth session, unfinished account changes | Device identity, purchase installation capability  |
+| `library(owner:)`  | **Continue without waiting** on a pending transfer                       | App and app-group files, account-scoped preferences                            | Session, transfer proof; `owner` becomes the owner |
+| `acceptedDeletion` | Automatic after four failed local cleanups that follow accepted deletion | Same as `everything`, plus the deletion proof                                  | Same as `everything`                               |
+
+Every manual entry asks for confirmation and says that guest scans and unsynced
+changes cannot be recovered. A deletion that the server has not accepted keeps
+its proof, so recovery still asks the server after a reset. An accepted-deletion
+request is dropped when normal cleanup finishes first.
+
 ## Transfer, restoration and session recovery
 
 OAuth completion reports `completed`, `pending`, or `needsAttention`
@@ -140,25 +158,31 @@ does not permit a different provider/source, a destination-bound handoff, or an
 attention-marked proof to start another identity change. Once authenticated as
 the destination, only the recorded transfer recovery may proceed.
 
-The current local library is an unpartitioned projection. After destination
-authentication, unresolved transfer is covered by **Signed in; finishing library
-transfer**, and local library mutations are closed. Merge and public-author
-recovery may use a separate, verified destination lease; ordinary library
-workers cannot read or relabel the source cache. Full destination-library
-activity during a pending transfer still requires a separate local projection
-and is not enabled by this implementation. After authoritative server
-completion, acknowledged local detail receipts rebind to the destination, source
-preference caches retire, and the proof is removed last. A durable library-owner
-marker also prevents a missing or unrelated restored session from reading or
-overwriting that projection. Recovery requires the original identity; anonymous
-bootstrap cannot replace a nonempty local library whose session is missing.
-Ownership is reevaluated after the local store opens. An old Keychain marker can
-be cleared only when that store is proven empty, never when the store is
-unavailable or unreadable. One clean, empty built-in Favorites collection is
-first-launch scaffolding; custom collections and pending deletions remain
-library state. On upgrades, retained merge proofs identify the source of an
-otherwise unmarked library: destination credentials cannot establish ownership
-until the server acknowledges transfer.
+Linking a new provider keeps the guest's user ID, so it needs no empty queue.
+The mutation inventory runs only when the provider already has an account and a
+merge must be prepared, and before sign-out.
+
+The current local library is an unpartitioned projection. The durable owner
+marker decides who may use it. After destination authentication, an unresolved
+transfer is covered by **Signed in; finishing library transfer**, and local
+library mutations are closed, only while the marker still names the source. Once
+the server acknowledges the merge, or the person chooses **Continue without
+waiting**, the destination owns the library and works normally while the
+retained proof keeps retrying. Merge and public-author recovery may use a
+separate, verified destination lease; ordinary library workers cannot read or
+relabel the source cache. After authoritative server completion, acknowledged
+local detail receipts rebind to the destination, source preference caches
+retire, and the proof is removed last. A durable library-owner marker also
+prevents a missing or unrelated restored session from reading or overwriting
+that projection. Recovery requires the original identity; anonymous bootstrap
+cannot replace a nonempty local library whose session is missing. Ownership is
+reevaluated after the local store opens. An old Keychain marker can be cleared
+only when that store is proven empty, never when the store is unavailable or
+unreadable. One clean, empty built-in Favorites collection is first-launch
+scaffolding; custom collections and pending deletions remain library state. On
+upgrades, retained merge proofs identify the source of an otherwise unmarked
+library: destination credentials cannot establish ownership until the server
+acknowledges transfer.
 
 Ordinary account recovery never covers or disables Capture. The physical shutter
 and audio recorder may stage new media locally before Auth or scan availability

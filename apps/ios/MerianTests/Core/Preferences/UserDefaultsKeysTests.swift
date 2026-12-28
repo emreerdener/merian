@@ -22,6 +22,7 @@ struct UserDefaultsKeysTests {
     }
 
     private static let expectedValues: [String: String] = [
+        "requestedDeviceReset": "requestedDeviceReset.v1",
         "lastSeenWhatsNewRelease": "lastSeenWhatsNewRelease.v1",
         "clientUpdateRequirementPrefix": "clientUpdateRequirement.v1.",
         "mapAppearance": "mapAppearance.v1",
