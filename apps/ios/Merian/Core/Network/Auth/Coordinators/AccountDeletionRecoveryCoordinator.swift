@@ -329,12 +329,6 @@ struct AccountDeletionRecoveryCoordinator {
                     manualProviderRevocationRequired: true,
                     protocolVersion: 2
                 )
-            } else if recoveryState.precedesPreparedCommit {
-                guard retireDefinitiveRejectionProof(recoveryCapabilityStore)
-                else { return false }
-                return await restoreDeferredCachedSessionAndResolveBarrier(
-                    ownedBy: transition
-                )
             } else {
                 return false
             }

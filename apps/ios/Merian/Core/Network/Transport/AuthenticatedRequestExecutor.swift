@@ -61,7 +61,7 @@ struct AuthenticatedRequestExecutor {
         let hasAuthenticatedOAuth: Bool
         let isGuestUser: Bool
         let purchaseIdentityHandoffPending: Bool
-        /// True only after Auth confirmed that the stored session is gone.
+        /// True only when the SDK removed its session after an Auth decision.
         let storedSessionIsMissing: Bool
     }
 

@@ -218,31 +218,18 @@ final class AccountDeletionRecoveryCoordinatorTests: XCTestCase {
         )
     }
 
-    func testOfflineRecoveryBeforeCommitRestoresTheAccount() async throws {
-        for state in [AccountDeletionLocalRecoveryState.capabilityPreparationPending, .capabilityPreparedPending] {
+    func testOfflineRecoveryKeepsTheBarrierAndProof() async throws {
+        for state in [AccountDeletionLocalRecoveryState.capabilityPreparedPending, .capabilityIntakePending] {
             let context = try makeV2RecoveryContext(state: state)
             let result = await invokeRecovery(
                 context: context, v2Receipt: acceptedReceipt,
                 v2Error: URLError(.notConnectedToInternet)
             )
-            XCTAssertTrue(result)
-            XCTAssertNil(context.harness.recoveryState)
-            XCTAssertEqual(context.harness.publishedIdentity, context.harness.sourceIdentity)
-            XCTAssertFalse(context.harness.events.contains("sign-out"))
-            XCTAssertFalse(context.harness.events.contains("purge"))
+            XCTAssertFalse(result)
+            XCTAssertEqual(context.harness.recoveryState, state)
+            XCTAssertTrue(context.secureStore.removals.isEmpty)
+            XCTAssertNil(context.harness.publishedIdentity)
         }
-    }
-
-    func testOfflineRecoveryAfterCommitKeepsTheBarrierAndProof() async throws {
-        let context = try makeV2RecoveryContext(state: .capabilityIntakePending)
-        let result = await invokeRecovery(
-            context: context, v2Receipt: acceptedReceipt,
-            v2Error: URLError(.notConnectedToInternet)
-        )
-        XCTAssertFalse(result)
-        XCTAssertEqual(context.harness.recoveryState, .capabilityIntakePending)
-        XCTAssertTrue(context.secureStore.removals.isEmpty)
-        XCTAssertNil(context.harness.publishedIdentity)
     }
 
     func testCancelledDeletionReopensWhenNoSessionRemains() async throws {

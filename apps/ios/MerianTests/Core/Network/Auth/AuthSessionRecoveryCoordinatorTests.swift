@@ -108,6 +108,7 @@ final class AuthSessionRecoveryCoordinatorTests: XCTestCase {
             await harness.makeCoordinator().refreshActiveSessionForRetry()
         }
         await gate.waitUntilWaiterCount(1)
+        XCTAssertEqual(harness.refreshLeaseCount, 1)
         harness.activeTransition = harness.recovery
         await gate.release()
 
@@ -116,6 +117,7 @@ final class AuthSessionRecoveryCoordinatorTests: XCTestCase {
         XCTAssertFalse(refreshed)
         XCTAssertEqual(harness.refreshCount, 1)
         XCTAssertEqual(harness.publishCount, 0)
+        XCTAssertEqual(harness.refreshLeaseCount, 0)
     }
 
     func testCancellationDuringRefreshStopsBeforePublication() async {

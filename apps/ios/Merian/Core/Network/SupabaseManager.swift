@@ -355,7 +355,7 @@ import SwiftData
         }
     }
 
-    /// The SDK deletes its session only after Auth confirms that it is gone.
+    /// The SDK deletes its session after Auth reports it gone, expired or used.
     var isStoredAuthSessionMissing: Bool { client.auth.currentSession == nil }
 
     func syncHistoricalSessionForForeground() async {
@@ -2249,10 +2249,12 @@ import SwiftData
             }
         )
         let authTransition = AuthSessionRecoveryTransitionBoundary(
-            stableSession: { [self] in
-                let stored = transitionSession(from: client.auth.currentSession?.user)
-                return activeAuthTransition == nil && transitionSession(from: currentUser) == stored ? stored : nil
+            beginSessionRefresh: { [self] in
+                guard allowsStableAccountSessionWork, let stored = transitionSession(from: client.auth.currentSession?.user),
+                      transitionSession(from: currentUser) == stored else { return nil }
+                return authRuntimeState.beginAccountWork(session: stored)
             },
+            sessionRefreshIsCurrent: { [self] in activeAuthTransition == nil && isAccountBoundWorkLeaseCurrent($0) }, finishSessionRefresh: finishAccountBoundWork,
             beginRecovery: { [self] in
                 beginAuthTransition(.recovery)
             },

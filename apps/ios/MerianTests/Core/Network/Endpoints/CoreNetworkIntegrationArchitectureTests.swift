@@ -3696,11 +3696,12 @@ struct CoreNetworkIntegrationArchitectureTests {
         )
         try expectOrder(
             [
-                "let expected = dependencies.transition.stableSession()",
+                "let lease = dependencies.transition.beginSessionRefresh()",
+                "defer { dependencies.transition.finishSessionRefresh(lease) }",
                 "let session = try await dependencies.operations.refreshSDKSession()",
                 "guard !Task.isCancelled",
-                "session.identity == expected",
-                "dependencies.transition.stableSession() == expected",
+                "session.identity == lease.session",
+                "dependencies.transition.sessionRefreshIsCurrent(lease)",
                 "session.publish()"
             ],
             in: ordinaryRefresh

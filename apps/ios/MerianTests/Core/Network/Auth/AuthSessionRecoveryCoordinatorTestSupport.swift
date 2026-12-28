@@ -77,6 +77,7 @@ final class AuthSessionRecoveryCoordinatorHarness {
     var localSignOutGate: AuthSessionRecoveryCoordinatorTestGate?
     private(set) var beginCount = 0
     private(set) var finishCount = 0
+    private(set) var refreshLeaseCount = 0
     private(set) var refreshCount = 0
     private(set) var loadCount = 0
     private(set) var publishCount = 0
@@ -105,12 +106,22 @@ final class AuthSessionRecoveryCoordinatorHarness {
                 }
             ),
             transition: .init(
-                stableSession: {
+                beginSessionRefresh: {
                     guard self.activeTransition == nil,
-                          self.publishedSession == self.sdkSession else {
+                          let session = self.sdkSession,
+                          self.publishedSession == session else {
                         return nil
                     }
-                    return self.sdkSession
+                    self.refreshLeaseCount += 1
+                    return AccountBoundWorkLease(id: UUID(), session: session)
+                },
+                sessionRefreshIsCurrent: { lease in
+                    self.activeTransition == nil
+                        && self.publishedSession == lease.session
+                        && self.sdkSession == lease.session
+                },
+                finishSessionRefresh: { _ in
+                    self.refreshLeaseCount -= 1
                 },
                 beginRecovery: {
                     self.events.append("begin-recovery")

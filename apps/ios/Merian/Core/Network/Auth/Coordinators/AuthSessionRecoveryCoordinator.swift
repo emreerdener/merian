@@ -11,22 +11,24 @@ struct AuthSessionRecoveryCoordinator {
         self.dependencies = dependencies
         self.preservePrimaryData = MerianEnvironment.isHistoryQualificationBuild || preservePrimaryData
     }
+
     /// Renews the token of the stable active session after a rejected request.
     /// The account does not change, so this opens no transition and drains no
     /// account work. The waiting request may itself be part of that work.
     func refreshActiveSessionForRetry() async -> Bool {
         guard !Task.isCancelled,
               !dependencies.state.isSigningOut(),
-              let expected = dependencies.transition.stableSession() else {
+              let lease = dependencies.transition.beginSessionRefresh() else {
             return false
         }
+        defer { dependencies.transition.finishSessionRefresh(lease) }
 
         do {
             let session = try await dependencies.operations.refreshSDKSession()
             guard !Task.isCancelled,
                   !dependencies.state.isSigningOut(),
-                  session.identity == expected,
-                  dependencies.transition.stableSession() == expected else {
+                  session.identity == lease.session,
+                  dependencies.transition.sessionRefreshIsCurrent(lease) else {
                 return false
             }
             session.publish()

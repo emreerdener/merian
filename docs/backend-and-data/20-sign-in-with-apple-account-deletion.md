@@ -217,14 +217,14 @@ storage-owner inventory. It acknowledges only after local cleanup succeeds and
 only with the independent acknowledgement proof. A legacy unknown proof leaves
 cleanup blocked because intake may still be committing.
 
-The app records `capability_intake_pending` before it sends a v2 commit. In the
-two earlier phases the server cannot have deleted anything, so a failed or
-offline request cancels the deletion on the device: the app retires the unused
-proof, clears the barrier, and reports the error. After relaunch the same phases
-restore the cached session without a server answer. If no cached session
-remains, the app clears only the barrier; library ownership still protects the
-saved library. Once the commit may have been sent, a lost response keeps the
-barrier and the proof.
+The app records `capability_intake_pending` before it sends a v2 commit. If a
+fresh deletion fails before that point, this device has not asked the server to
+delete anything. The app then retires the unused proof, clears the barrier, and
+reports the error without waiting for a server answer. After relaunch, recovery
+still asks the server, because another device may have committed. If the server
+already ruled out a commit and no cached session remains, the app clears only
+the barrier; library ownership still protects the saved library. Once the commit
+may have been sent, a lost response keeps the barrier and the proof.
 
 A v2 `not_committed` or an unknown v2 proof admitted outside the installed
 mixed-domain compatibility state below retires only the unused local intent

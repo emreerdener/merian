@@ -634,22 +634,24 @@ The Auth-session recovery coordinator opens one recovery transition for an
 anonymous replacement or terminal local clear. An ordinary refresh opens none:
 it requires a stable session with no active transition, renews the token through
 the SDK's single-flight refresh, and publishes only if the published and SDK
-sessions are still the same account and no transition began. Draining there
-could wait on the request that asked for the refresh. A caller that already owns
-a deletion/OAuth transition uses the same coordinator without opening or
-finishing a nested transition; that refresh captures the exact expected session
-before account-work quiescence and refuses a different SDK identity afterward.
-Terminal clear applies the same captured expected/current- session fence after
-quiescence and returns a typed outcome instead of implying that a blocked
-cleanup succeeded. Anonymous recovery additionally requires purchase identity,
-entitlement, captured-generation, and final SDK readback agreement. Local clear
-checks cancellation before mutation and preserves the session while any durable
-purchase handoff is pending; after local SDK sign-out starts, observable,
-Keychain, analytics, and purchase cleanup completes even if the SDK call fails
-or caller cancellation arrives. The explicit `completeMutatedOAuthSession` entry
-policy is restricted to failure recovery for an OAuth or authentication-callback
-transition that already changed the SDK session; ordinary and pre-mutation
-cleanup still rejects a cancelled caller.
+sessions are still the same account and no transition began. The refresh holds
+an account-work lease, so a later transition waits for it before changing the
+SDK session. Draining there could wait on the request that asked for the
+refresh. A caller that already owns a deletion/OAuth transition uses the same
+coordinator without opening or finishing a nested transition; that refresh
+captures the exact expected session before account-work quiescence and refuses a
+different SDK identity afterward. Terminal clear applies the same captured
+expected/current- session fence after quiescence and returns a typed outcome
+instead of implying that a blocked cleanup succeeded. Anonymous recovery
+additionally requires purchase identity, entitlement, captured-generation, and
+final SDK readback agreement. Local clear checks cancellation before mutation
+and preserves the session while any durable purchase handoff is pending; after
+local SDK sign-out starts, observable, Keychain, analytics, and purchase cleanup
+completes even if the SDK call fails or caller cancellation arrives. The
+explicit `completeMutatedOAuthSession` entry policy is restricted to failure
+recovery for an OAuth or authentication-callback transition that already changed
+the SDK session; ordinary and pre-mutation cleanup still rejects a cancelled
+caller.
 
 Both stable and legacy purchase-continuity completion verify cancellation, the
 exact anonymous manager-published user, nonexpired SDK session, captured Auth

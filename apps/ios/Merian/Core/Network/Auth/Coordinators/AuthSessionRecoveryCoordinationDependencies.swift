@@ -38,9 +38,12 @@ struct AuthSessionRecoveryStateBoundary {
 }
 
 struct AuthSessionRecoveryTransitionBoundary {
-    /// The published session, only while it matches the SDK and no transition
-    /// is active.
-    let stableSession: @MainActor () -> AuthTransitionSession?
+    /// Admits a refresh as account work while the published and SDK sessions
+    /// match and no transition is active. A transition that starts later waits
+    /// for it, so the SDK cannot store a late refresh over a changed session.
+    let beginSessionRefresh: @MainActor () -> AccountBoundWorkLease?
+    let sessionRefreshIsCurrent: @MainActor (AccountBoundWorkLease) -> Bool
+    let finishSessionRefresh: @MainActor (AccountBoundWorkLease) -> Void
     let beginRecovery: @MainActor () -> AuthTransitionToken?
     let finish: @MainActor (AuthTransitionToken) -> Void
     let owns: @MainActor (AuthTransitionToken) -> Bool

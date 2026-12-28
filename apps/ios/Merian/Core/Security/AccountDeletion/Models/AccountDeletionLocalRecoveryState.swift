@@ -38,7 +38,8 @@ enum AccountDeletionLocalRecoveryState: String, Equatable {
     case capabilityLookupPending = "capability_lookup_pending"
 
     /// Protocol v2 records `capabilityIntakePending` before it sends the commit,
-    /// so in these phases the server cannot have deleted anything.
+    /// so in these phases this device has not asked the server to delete. After
+    /// relaunch another device may have, so recovery still asks the server.
     var precedesPreparedCommit: Bool {
         self == .capabilityPreparationPending ||
             self == .capabilityPreparedPending
