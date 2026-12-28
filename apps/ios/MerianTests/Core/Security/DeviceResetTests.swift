@@ -84,6 +84,23 @@ struct DeviceResetTests {
         #expect(!harness.isRequested)
     }
 
+    /// Startup reads ownership before Auth restores the session. Losing the new
+    /// owner there would bring the transfer screen back after every reopen.
+    @Test func newOwnerSurvivesStartupBeforeAuthRestoresTheSession() {
+        let owner = UUID()
+        #expect(!LibraryAccountOwnershipPolicy.retiresEmptyLibraryMarker(owner: owner, session: nil))
+        #expect(!LibraryAccountOwnershipPolicy.retiresEmptyLibraryMarker(owner: owner, session: owner))
+        #expect(LibraryAccountOwnershipPolicy.retiresEmptyLibraryMarker(owner: owner, session: UUID()))
+    }
+
+    @Test func purchaseInstallationRestartsOnlyWithAnUnfinishedRotation() {
+        let keys = DeviceReset.identityKeys
+        #expect(DeviceReset.keysToErase(keys, hasPendingPurchaseRotation: false) == keys)
+        let all = DeviceReset.keysToErase(keys, hasPendingPurchaseRotation: true)
+        #expect(all == DeviceReset.purchaseInstallationKeys + keys)
+        #expect(all.last == KeychainKeys.pendingPurchasePrincipalAuthRotation)
+    }
+
     private final class Identity {
         var erasedKeys: [String] = []
         var owner: UUID?

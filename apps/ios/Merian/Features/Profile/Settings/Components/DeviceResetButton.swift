@@ -34,21 +34,16 @@ struct DeviceResetButton: View {
 
     let purpose: Purpose
     @State private var confirms = false
-    @State private var needsReopen = false
 
     var body: some View {
         Button(purpose.title, role: .destructive) { confirms = true }
             .confirmationDialog(purpose.title, isPresented: $confirms, titleVisibility: .visible) {
                 Button(purpose.title, role: .destructive) {
-                    DeviceReset.request(purpose.scope)
-                    needsReopen = true
+                    DeviceResetPresentation.shared.request(purpose.scope)
                 }
                 Button("Cancel", role: .cancel) { }
             } message: {
                 Text(purpose.message)
-            }
-            .fullScreenCover(isPresented: $needsReopen) {
-                DeviceResetPendingView().interactiveDismissDisabled()
             }
     }
 }
@@ -57,7 +52,7 @@ struct DeviceResetPendingView: View {
     var body: some View {
         VStack(spacing: 16) {
             Text("Close and reopen Naturebook").font(.headline)
-            Text("Close Naturebook from the app switcher, then open it again. It finishes clearing this device when it opens.")
+            Text("Close Naturebook from the app switcher, then open it again. It finishes clearing this device when it opens. If this message comes back, delete Naturebook and install it again.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 320)

@@ -57,17 +57,7 @@ private struct ConsentRestorationView: View {
 }
 
 private struct AccountDeletionRecoveryView: View {
-    let needsReopen: Bool
-
     var body: some View {
-        if needsReopen {
-            DeviceResetPendingView()
-        } else {
-            progress
-        }
-    }
-
-    private var progress: some View {
         ZStack {
             Color(.systemBackground).ignoresSafeArea()
             VStack(spacing: 16) {
@@ -99,7 +89,6 @@ struct MerianApp: App {
     @State private var isShowingManualAppleRevocationNotice =
         ManualAppleRevocationNoticeStore.isPending()
     @State private var isAccountDeletionRecoveryPending: Bool
-    @State private var accountDeletionNeedsReopen = false
     @State private var signOutToast: ToastPayload?
     @State private var hasPendingWhatsNew: Bool
     
@@ -222,7 +211,9 @@ struct MerianApp: App {
             let appSettings = diContainer.appSettings
             let consentManager = diContainer.consentManager
             Group {
-                if let container {
+                if DeviceResetPresentation.shared.isPending {
+                    DeviceResetPendingView()
+                } else if let container {
                     Group {
                         switch AppRootPresentationPolicy.presentation(
                             hasCompletedOnboarding: appSettings.hasCompletedOnboarding,
@@ -297,8 +288,8 @@ struct MerianApp: App {
                 }
             }
             .overlay {
-                if isAccountDeletionRecoveryPending {
-                    AccountDeletionRecoveryView(needsReopen: accountDeletionNeedsReopen)
+                if isAccountDeletionRecoveryPending, !DeviceResetPresentation.shared.isPending {
+                    AccountDeletionRecoveryView()
                         .transition(.opacity)
                         .zIndex(1)
                 }
@@ -361,6 +352,7 @@ struct MerianApp: App {
                     .seconds(2), .seconds(5), .seconds(15), .seconds(30)
                 ]
                 var retryIndex = 0
+                var acceptedFailures = 0
                 while AccountDeletionLocalCleanupStore.isPending() {
                     if await resumeAcceptedAccountDeletionCleanupIfNeeded() {
                         lifecycleManager.handleActivePhase()
@@ -378,8 +370,10 @@ struct MerianApp: App {
                     retryIndex += 1
                     // Server deletion is done. Repeated local failures cannot
                     // hold the device; the next launch erases it instead.
-                    if retryIndex == retryDelays.count {
-                        accountDeletionNeedsReopen = DeviceReset.requestAfterAcceptedDeletion()
+                    if DeviceReset.isDeletionAccepted() { acceptedFailures += 1 }
+                    if acceptedFailures == retryDelays.count {
+                        DeviceResetPresentation.shared.requestAfterAcceptedDeletion()
+                        return
                     }
                 }
             }

@@ -138,6 +138,12 @@ enum LibraryAccountOwnershipPolicy {
         owner != session && !libraryIsEmpty
     }
 
+    /// Startup checks ownership before Auth restores its session. That is not
+    /// evidence that another account took over.
+    static func retiresEmptyLibraryMarker(owner: UUID, session: UUID?) -> Bool {
+        session != nil && session != owner
+    }
+
     /// Older installations may have a merge proof but no library marker yet.
     /// Such a proof identifies the source; it never authorizes destination
     /// ownership before the server acknowledges the transfer.

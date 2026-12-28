@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Security
 
 /// Erases this app's own storage at the next launch, before a store, session or
@@ -50,6 +51,19 @@ enum DeviceReset {
         let saveLibraryOwner: (UUID) throws -> Void
     }
 
+    /// The server refuses to rebind an installation with a prepared purchase
+    /// rotation. Without its proof the installation must start again.
+    static let purchaseInstallationKeys = [
+        KeychainKeys.purchasePrincipalInstallationCapability,
+        KeychainKeys.purchasePrincipalBindingIntentGeneration,
+        KeychainKeys.purchasePrincipalStableActivationFingerprint
+    ]
+
+    /// The rotation goes last, so an interrupted erase still sees it.
+    static func keysToErase(_ keys: [String], hasPendingPurchaseRotation: Bool) -> [String] {
+        hasPendingPurchaseRotation ? purchaseInstallationKeys + keys : keys
+    }
+
     /// Device identity, the purchase installation capability and an unsent
     /// analytics withdrawal survive, as they do when the app is reinstalled.
     static let identityKeys = [
@@ -68,7 +82,7 @@ enum DeviceReset {
 
     /// Requests a reset only while the durable marker proves server acceptance.
     static func requestAfterAcceptedDeletion(defaults: UserDefaults = .standard) -> Bool {
-        guard deletionIsAccepted(defaults: defaults) else { return false }
+        guard isDeletionAccepted(defaults: defaults) else { return false }
         request(.acceptedDeletion, defaults: defaults)
         return true
     }
@@ -80,7 +94,7 @@ enum DeviceReset {
         let defaults = dependencies.defaults
         guard let stored = defaults.string(forKey: UserDefaultsKeys.requestedDeviceReset) else { return false }
         guard let scope = Scope(storedValue: stored),
-              scope != .acceptedDeletion || deletionIsAccepted(defaults: defaults) else {
+              scope != .acceptedDeletion || isDeletionAccepted(defaults: defaults) else {
             defaults.removeObject(forKey: UserDefaultsKeys.requestedDeviceReset)
             return false
         }
@@ -109,7 +123,7 @@ enum DeviceReset {
         }
     }
 
-    private static func deletionIsAccepted(defaults: UserDefaults) -> Bool {
+    static func isDeletionAccepted(defaults: UserDefaults = .standard) -> Bool {
         switch AccountDeletionLocalCleanupStore.state(userDefaults: defaults) {
         case .cleanupPending, .capabilityCleanupPending, .capabilityRetirementPending: true
         default: false
@@ -137,6 +151,29 @@ extension DeviceReset {
     }
 }
 
+/// Replaces the whole app while a reset waits for the next launch. Nothing new
+/// can then be captured into storage that is about to be erased.
+@MainActor
+@Observable
+final class DeviceResetPresentation {
+    static let shared = DeviceResetPresentation()
+    /// Still set at launch only when the reset could not finish.
+    private(set) var isPending = !TestExecutionCoordinator.isRunningTests
+        && UserDefaults.standard.string(forKey: UserDefaultsKeys.requestedDeviceReset) != nil
+
+    private init() { }
+
+    func request(_ scope: DeviceReset.Scope) {
+        DeviceReset.request(scope)
+        isPending = true
+    }
+
+    func requestAfterAcceptedDeletion() {
+        guard DeviceReset.requestAfterAcceptedDeletion() else { return }
+        isPending = true
+    }
+}
+
 private extension DeviceReset.Dependencies {
     static var live: Self {
         var directories: [DeviceReset.Directory] = [
@@ -161,7 +198,9 @@ private extension DeviceReset.Dependencies {
             defaultsDomain: Bundle.main.bundleIdentifier ?? "app.merian.Merian",
             directories: directories,
             eraseIdentity: { keys in
-                for key in keys { try KeychainManager.shared.removeObjectVerified(forKey: key) }
+                let hasRotation = try KeychainManager.shared
+                    .dataOrThrow(forKey: KeychainKeys.pendingPurchasePrincipalAuthRotation) != nil
+                for key in DeviceReset.keysToErase(keys, hasPendingPurchaseRotation: hasRotation) { try KeychainManager.shared.removeObjectVerified(forKey: key) }
                 // The Auth SDK keeps every item under its own default service.
                 let status = SecItemDelete([
                     kSecClass as String: kSecClassGenericPassword,

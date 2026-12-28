@@ -55,6 +55,7 @@ import SwiftData
         didSet { refreshLibraryAccountIsolation() }
     }
     private(set) var libraryAccountRecoveryRequired = false
+    private var ownsLocalLibrary = false
     var isAuthenticated: Bool = false
     @ObservationIgnored private var librarySignInPreparationTask: Task<Void, Never>?
     private(set) var libraryTransferResult: LibraryTransferResult = .completed
@@ -93,7 +94,7 @@ import SwiftData
 
     /// A pending transfer hides the library only while its rows are the source's.
     var libraryTransferBlocksLibrary: Bool {
-        libraryTransferResult != .completed && !isGuestUser && (try? LibraryAccountOwnerStore.load()) != currentUser?.id
+        libraryTransferResult != .completed && !isGuestUser && !ownsLocalLibrary
     }
 
     /// Account-scoped work that does not own the active Auth transition may
@@ -433,12 +434,13 @@ import SwiftData
     }
 
     func refreshLibraryAccountIsolation() {
+        defer { ownsLocalLibrary = currentUser != nil && (try? LibraryAccountOwnerStore.load()) == currentUser?.id }
         do {
             if let owner = try LibraryAccountOwnerStore.load() {
                 if LibraryAccountOwnershipPolicy.requiresRecovery(owner: owner, session: currentUser?.id, libraryIsEmpty: localLibraryIsEmpty()) {
                     libraryAccountRecoveryRequired = true
                 } else {
-                    if currentUser?.id != owner { try LibraryAccountOwnerStore.clear() }
+                    if LibraryAccountOwnershipPolicy.retiresEmptyLibraryMarker(owner: owner, session: currentUser?.id) { try LibraryAccountOwnerStore.clear() }
                     libraryAccountRecoveryRequired = false
                 }
             } else {

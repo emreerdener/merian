@@ -129,7 +129,11 @@ promised.
 `DeviceReset` is the one way out of a state that recovery cannot finish. A
 request is a stored scope. The erase runs at the next launch, before any store,
 session or file owner opens, so it needs no inventory and no running owner. The
-request is cleared last; an interrupted erase runs again.
+request is cleared last; an interrupted erase runs again. From the request until
+the erase, `DeviceResetPresentation` replaces the whole app, so nothing new is
+captured into storage that is about to be erased. An unfinished purchase
+rotation also retires the purchase installation capability, because the server
+would refuse to rebind it; purchases then need **Restore purchases**.
 
 | Scope              | Entry point                                                              | Erased                                                                         | Kept                                               |
 | ------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------ | -------------------------------------------------- |
