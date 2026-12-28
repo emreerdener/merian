@@ -34,9 +34,8 @@ final class AuthSessionRecoveryCoordinatorTests: XCTestCase {
         }
     }
 
-    func testOrdinaryRefreshPublishesBeforePurchaseReadiness() async {
+    func testOrdinaryRefreshRenewsWithoutTransitionOrDrain() async {
         let harness = AuthSessionRecoveryCoordinatorHarness()
-        harness.expectedSession = harness.source
         harness.sdkSession = harness.source
         harness.publishedSession = harness.source
         harness.refreshResult = harness.source
@@ -45,22 +44,42 @@ final class AuthSessionRecoveryCoordinatorTests: XCTestCase {
             .refreshActiveSessionForRetry()
 
         XCTAssertTrue(refreshed)
-        XCTAssertEqual(harness.beginCount, 1)
-        XCTAssertEqual(harness.finishCount, 1)
-        assertOrder(
-            [
-                "begin-recovery",
-                "await-quiescence",
-                "refresh-sdk-session",
-                "adopt-session",
-                "publish-session",
-                "schedule-public-author-refresh",
-                "ensure-purchase-identity",
-                "diagnose-ordinaryRefreshSucceeded",
-                "finish-recovery"
-            ],
-            in: harness.events
-        )
+        XCTAssertEqual(harness.events, [
+            "refresh-sdk-session",
+            "publish-session",
+            "diagnose-ordinaryRefreshSucceeded"
+        ])
+    }
+
+    func testOrdinaryRefreshFailureKeepsTheStoredSession() async {
+        let harness = AuthSessionRecoveryCoordinatorHarness()
+        harness.sdkSession = harness.anonymous
+        harness.publishedSession = harness.anonymous
+        harness.refreshError = AuthSessionRecoveryCoordinatorTestError.refresh
+
+        let refreshed = await harness.makeCoordinator()
+            .refreshActiveSessionForRetry()
+
+        XCTAssertFalse(refreshed)
+        XCTAssertEqual(harness.sdkSession, harness.anonymous)
+        XCTAssertEqual(harness.publishedSession, harness.anonymous)
+        XCTAssertEqual(harness.events, [
+            "refresh-sdk-session",
+            "diagnose-ordinaryRefreshFailed"
+        ])
+    }
+
+    func testOrdinaryRefreshDefersToAnActiveTransition() async {
+        let harness = AuthSessionRecoveryCoordinatorHarness()
+        harness.activeTransition = harness.recovery
+        harness.sdkSession = harness.source
+        harness.publishedSession = harness.source
+
+        let refreshed = await harness.makeCoordinator()
+            .refreshActiveSessionForRetry()
+
+        XCTAssertFalse(refreshed)
+        XCTAssertTrue(harness.events.isEmpty)
     }
 
     func testCancelledOrdinaryRefreshStopsBeforeTransition() async {
@@ -77,33 +96,33 @@ final class AuthSessionRecoveryCoordinatorTests: XCTestCase {
         XCTAssertTrue(harness.events.isEmpty)
     }
 
-    func testExpectedSessionDriftDuringQuiescenceStopsBeforeRefresh() async {
+    func testTransitionDuringRefreshStopsBeforePublication() async {
         let harness = AuthSessionRecoveryCoordinatorHarness()
         let gate = AuthSessionRecoveryCoordinatorTestGate()
-        harness.expectedSession = harness.source
         harness.sdkSession = harness.source
+        harness.publishedSession = harness.source
         harness.refreshResult = harness.source
-        harness.quiescenceGate = gate
+        harness.refreshGate = gate
 
         let attempt = Task { @MainActor in
             await harness.makeCoordinator().refreshActiveSessionForRetry()
         }
         await gate.waitUntilWaiterCount(1)
-        harness.expectedSession = harness.replacement
+        harness.activeTransition = harness.recovery
         await gate.release()
 
         let refreshed = await attempt.value
 
         XCTAssertFalse(refreshed)
-        XCTAssertEqual(harness.refreshCount, 0)
-        XCTAssertEqual(harness.finishCount, 1)
+        XCTAssertEqual(harness.refreshCount, 1)
+        XCTAssertEqual(harness.publishCount, 0)
     }
 
     func testCancellationDuringRefreshStopsBeforePublication() async {
         let harness = AuthSessionRecoveryCoordinatorHarness()
         let gate = AuthSessionRecoveryCoordinatorTestGate()
-        harness.expectedSession = harness.source
         harness.sdkSession = harness.source
+        harness.publishedSession = harness.source
         harness.refreshResult = harness.source
         harness.refreshGate = gate
 
@@ -118,7 +137,6 @@ final class AuthSessionRecoveryCoordinatorTests: XCTestCase {
 
         XCTAssertFalse(refreshed)
         XCTAssertEqual(harness.publishCount, 0)
-        XCTAssertEqual(harness.finishCount, 1)
     }
 
     func testTransitionOwnedRefreshSkipsIdentityFollowUp() async {
@@ -137,7 +155,6 @@ final class AuthSessionRecoveryCoordinatorTests: XCTestCase {
         XCTAssertEqual(harness.beginCount, 0)
         XCTAssertEqual(harness.finishCount, 0)
         XCTAssertEqual(harness.publishCount, 1)
-        XCTAssertEqual(harness.scheduleCount, 0)
         XCTAssertEqual(harness.purchaseReadinessCount, 0)
     }
 

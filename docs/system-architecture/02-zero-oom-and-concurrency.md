@@ -3444,9 +3444,11 @@ This ensures:
   `SupabaseManager` composes the task-free bootstrap service and state adapters,
   while `AuthSessionBootstrapLiveService+Live` alone performs the corresponding
   Supabase session reads and anonymous sign-in.
-- `AuthSessionRecoveryCoordinator` serializes request-triggered refresh,
-  anonymous replacement recovery, and terminal local clear through the active
-  Auth transition without acquiring another task. It snapshots the exact
+- `AuthSessionRecoveryCoordinator` serializes anonymous replacement recovery and
+  terminal local clear through the active Auth transition without acquiring
+  another task. Request-triggered refresh keeps the same account and uses the
+  SDK's single-flight refresh without a transition or drain, because the waiting
+  request can be part of the account work. The coordinator snapshots the exact
   expected session before account-work quiescence and checks cancellation,
   transition ownership, Auth generation, SDK identity, and purchase/entitlement
   readiness after suspended phases. Terminal clear repeats the expected/current-
@@ -3552,18 +3554,17 @@ This ensures:
   replay suspended in an injected effect cannot retain the facade or outlive
   teardown cancellation.
 - Provider-neutral Auth recovery now lives in `AuthSessionRecoveryCoordinator`.
-  Ordinary refresh owns one recovery transition; deletion/OAuth callers can
-  reuse their existing owner without a nested transition or
-  purchase/public-author relink. Refresh and anonymous-replacement cancellation
-  fences run before mutation and after suspension, and a final SDK readback
-  protects anonymous request replay. Terminal clear fences cancellation before
-  mutation, repeats its expected/current-session check after account-work
-  quiescence, and reports whether cleanup completed, context changed, or
-  purchase continuity blocked it. It then invokes the remaining local and
-  purchase-identity cleanup even if cancellation arrives after SDK sign-out
-  begins. A dedicated entry policy lets a cancelled OAuth owner enter that
-  completion-owned cleanup only when its SDK session was already mutated;
-  ordinary cleanup still requires an active caller.
+  Ordinary refresh opens no transition; deletion/OAuth callers can reuse their
+  existing owner without a nested transition or purchase/public-author relink.
+  Refresh and anonymous-replacement cancellation fences run before mutation and
+  after suspension, and a final SDK readback protects anonymous request replay.
+  Terminal clear fences cancellation before mutation, repeats its
+  expected/current-session check after account-work quiescence, and reports
+  whether cleanup completed, context changed, or purchase continuity blocked it.
+  It then invokes the remaining local and purchase-identity cleanup even if
+  cancellation arrives after SDK sign-out begins. A dedicated entry policy lets
+  a cancelled OAuth owner enter that completion-owned cleanup only when its SDK
+  session was already mutated; ordinary cleanup still requires an active caller.
 - Recovery SDK adaptation now lives in the task-free
   `SupabaseAuthSessionService`: the service projects refreshed/loaded identities
   and shares one request-scoped live adapter with OAuth and local sign-out. Its

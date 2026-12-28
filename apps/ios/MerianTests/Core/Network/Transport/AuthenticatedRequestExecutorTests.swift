@@ -268,7 +268,6 @@ struct AuthenticatedRequestExecutorTests {
         #expect(probe.refreshTargets.isEmpty)
         #expect(probe.attempts.count == 1)
         #expect(probe.resetGhostSessionCount == 0)
-        #expect(probe.clearLocalSessionCount == 0)
     }
 
     @Test func unavailableRouteUsesBoundedOneTwoFourSecondSchedule()
@@ -357,39 +356,40 @@ struct AuthenticatedRequestExecutorTests {
         #expect(probe.sleeps.isEmpty)
     }
 
-    @Test func missingGuestSessionRegeneratesAndRetriesWithBoundAccount()
+    @Test(arguments: [true, false])
+    func onlyAConfirmedMissingGuestSessionRequestsReplacement(isMissing: Bool)
         async throws {
-        let initiatingUserID = UUID()
-        let replacementUserID = UUID()
         let probe = AuthenticatedRequestExecutorProbe(
-            authUserIDs: [initiatingUserID, replacementUserID],
+            authUserIDs: [UUID()],
             outcomes: [
                 .response(
                     statusCode: 401,
                     data: Data(#"{"code":"auth_session_missing"}"#.utf8)
-                ),
-                .response(statusCode: 200, data: Data("{}".utf8))
+                )
             ],
             unauthorizedRecoveryState: .init(
                 hasAuthenticatedOAuth: false,
                 isGuestUser: true,
-                purchaseIdentityHandoffPending: false
-            ),
-            resetGhostSessionResult: true
+                purchaseIdentityHandoffPending: false,
+                storedSessionIsMissing: isMissing
+            )
         )
 
-        _ = try await makeExecutor(probe: probe).execute(try makeRequest(
-            function: "get-explore-feed"
-        ))
+        do {
+            _ = try await makeExecutor(probe: probe).execute(try makeRequest(
+                function: "get-explore-feed"
+            ))
+            Issue.record("Expected the request bound to the old guest to fail")
+        } catch MerianError.invalidResponse {
+            // The replacement is another account, so this request cannot replay.
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
 
         #expect(probe.refreshTargets == [.ordinary])
-        #expect(probe.resetGhostSessionCount == 1)
-        #expect(probe.clearLocalSessionCount == 0)
-        #expect(probe.sleeps == [1_500_000_000])
-        #expect(probe.attempts.count == 2)
-        #expect(probe.attempts.allSatisfy {
-            $0.expectedAuthUserID == initiatingUserID
-        })
+        #expect(probe.resetGhostSessionCount == (isMissing ? 1 : 0))
+        #expect(probe.attempts.count == 1)
+        #expect(probe.sleeps.isEmpty)
     }
 
     @Test func cancellationDuringUnauthorizedRefreshStopsBeforeAuthMutation()
@@ -407,9 +407,9 @@ struct AuthenticatedRequestExecutorTests {
             unauthorizedRecoveryState: .init(
                 hasAuthenticatedOAuth: false,
                 isGuestUser: true,
-                purchaseIdentityHandoffPending: false
-            ),
-            resetGhostSessionResult: true
+                purchaseIdentityHandoffPending: false,
+                storedSessionIsMissing: true
+            )
         )
 
         let executor = makeExecutor(probe: probe)
@@ -429,7 +429,6 @@ struct AuthenticatedRequestExecutorTests {
 
         #expect(probe.refreshTargets == [.ordinary])
         #expect(probe.resetGhostSessionCount == 0)
-        #expect(probe.clearLocalSessionCount == 0)
         #expect(probe.attempts.count == 1)
     }
 
@@ -532,14 +531,8 @@ struct AuthenticatedRequestExecutorTests {
             unauthorizedRecoveryState: {
                 probe.unauthorizedRecoveryState
             },
-            resetGhostSession: {
-                probe.resetGhostSession()
-            },
-            hasPendingPurchaseIdentityHandoff: {
-                probe.purchaseIdentityHandoffPending
-            },
-            clearLocalSessionAfterAuthFailure: {
-                probe.recordLocalSessionClear()
+            requestGhostSessionReset: {
+                probe.recordGhostSessionReset()
             },
             handlePaymentRequired: {
                 probe.recordPaymentRequired()
@@ -582,16 +575,13 @@ private final class AuthenticatedRequestExecutorProbe: @unchecked Sendable {
     private var capturedAuthUserIDRequestCount = 0
     private var capturedRequestBodySentCount = 0
     private var capturedResetGhostSessionCount = 0
-    private var capturedClearLocalSessionCount = 0
     private var capturedPaymentRequiredCount = 0
     private var capturedAIConsentRequiredCount = 0
     private let refreshResult: Bool
     private let cancelDuringRefresh: Bool
-    private let resetGhostSessionResult: Bool
 
     let unauthorizedRecoveryState:
         AuthenticatedRequestExecutor.UnauthorizedRecoveryState
-    let purchaseIdentityHandoffPending: Bool
 
     init(
         authUserIDs: [UUID],
@@ -602,19 +592,15 @@ private final class AuthenticatedRequestExecutorProbe: @unchecked Sendable {
             AuthenticatedRequestExecutor.UnauthorizedRecoveryState = .init(
                 hasAuthenticatedOAuth: true,
                 isGuestUser: false,
-                purchaseIdentityHandoffPending: false
-            ),
-        resetGhostSessionResult: Bool = false,
-        purchaseIdentityHandoffPending: Bool = false
+                purchaseIdentityHandoffPending: false,
+                storedSessionIsMissing: false
+            )
     ) {
         remainingAuthUserIDs = authUserIDs
         remainingOutcomes = outcomes
         self.refreshResult = refreshResult
         self.cancelDuringRefresh = cancelDuringRefresh
         self.unauthorizedRecoveryState = unauthorizedRecoveryState
-        self.resetGhostSessionResult = resetGhostSessionResult
-        self.purchaseIdentityHandoffPending =
-            purchaseIdentityHandoffPending
     }
 
     var attempts: [Attempt] {
@@ -641,10 +627,6 @@ private final class AuthenticatedRequestExecutorProbe: @unchecked Sendable {
 
     var resetGhostSessionCount: Int {
         locked { capturedResetGhostSessionCount }
-    }
-
-    var clearLocalSessionCount: Int {
-        locked { capturedClearLocalSessionCount }
     }
 
     var paymentRequiredCount: Int {
@@ -724,15 +706,8 @@ private final class AuthenticatedRequestExecutorProbe: @unchecked Sendable {
         locked { capturedRequestBodySentCount += 1 }
     }
 
-    func resetGhostSession() -> Bool {
-        locked {
-            capturedResetGhostSessionCount += 1
-            return resetGhostSessionResult
-        }
-    }
-
-    func recordLocalSessionClear() {
-        locked { capturedClearLocalSessionCount += 1 }
+    func recordGhostSessionReset() {
+        locked { capturedResetGhostSessionCount += 1 }
     }
 
     func recordPaymentRequired() {

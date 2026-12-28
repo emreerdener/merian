@@ -36,11 +36,12 @@ struct LibrarySignOutRecoveryCoordinator {
                           dependencies.currentSession() == nil else { return false }
                     journal.phase = .libraryCleared
                 case .libraryCleared:
-                    // An existing anonymous session has no durable link to this
-                    // operation. A lost destination write remains pending rather
-                    // than adopting an unrelated replacement account.
-                    guard dependencies.currentSession() == nil,
-                          let destination = await dependencies.createDestination(), destination.isAnonymous,
+                    // The source and its library are gone, and ordinary bootstrap
+                    // is refused while this journal exists. A guest found here was
+                    // created by this step before its record was saved.
+                    var candidate = dependencies.currentSession()
+                    if candidate == nil { candidate = await dependencies.createDestination() }
+                    guard let destination = candidate, destination.isAnonymous,
                           destination.userID != journal.sourceUserID,
                           dependencies.currentSession() == destination else { return false }
                     journal.destinationUserID = destination.userID
@@ -52,9 +53,13 @@ struct LibrarySignOutRecoveryCoordinator {
                 try store.save(journal)
             }
             guard try store.load() == journal, let destinationID = journal.destinationUserID,
-                  dependencies.currentSession() == AuthTransitionSession(userID: destinationID, isAnonymous: true),
-                  await dependencies.completePurchases(destinationID),
-                  try store.load() == journal,
+                  dependencies.currentSession() == AuthTransitionSession(userID: destinationID, isAnonymous: true) else {
+                return false
+            }
+            // Purchase continuity has its own durable journal and retry owner.
+            // Its network result must not keep the finished sign-out pending.
+            _ = await dependencies.completePurchases(destinationID)
+            guard try store.load() == journal,
                   dependencies.currentSession() == AuthTransitionSession(userID: destinationID, isAnonymous: true) else {
                 return false
             }

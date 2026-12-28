@@ -2737,7 +2737,8 @@ owns supported user recovery steps.
   purchase wait.
 - **Auth-session recovery coordination**: `AuthSessionRecoveryCoordinator` owns
   ordinary and transition-owned refresh, anonymous replacement recovery, and
-  terminal local clear without creating a task or acquiring a live SDK. It
+  terminal local clear without creating a task or acquiring a live SDK. Ordinary
+  refresh opens no transition and drains no account work. Every other path
   captures the exact expected session before account-work quiescence and repeats
   the expected/current-session check afterward before it can mutate the SDK. It
   revalidates cancellation, ownership, SDK identity, purchase readiness,

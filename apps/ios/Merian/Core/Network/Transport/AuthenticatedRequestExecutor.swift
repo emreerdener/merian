@@ -61,6 +61,8 @@ struct AuthenticatedRequestExecutor {
         let hasAuthenticatedOAuth: Bool
         let isGuestUser: Bool
         let purchaseIdentityHandoffPending: Bool
+        /// True only after Auth confirmed that the stored session is gone.
+        let storedSessionIsMissing: Bool
     }
 
     struct Dependencies {
@@ -72,9 +74,9 @@ struct AuthenticatedRequestExecutor {
             AuthenticatedRequestRetryPolicy.UnauthorizedRefreshTarget
         ) async -> Bool
         let unauthorizedRecoveryState: () async -> UnauthorizedRecoveryState
-        let resetGhostSession: () async -> Bool
-        let hasPendingPurchaseIdentityHandoff: () async -> Bool
-        let clearLocalSessionAfterAuthFailure: () async -> Void
+        /// Starts replacement without waiting: the replacement drains account
+        /// work, which can include the request that asked for it.
+        let requestGhostSessionReset: () -> Void
         let handlePaymentRequired: () async -> Void
         let handleAIConsentRequired: () async -> Void
         let sleep: (UInt64) async throws -> Void
@@ -107,22 +109,17 @@ struct AuthenticatedRequestExecutor {
                     let isGuest = await SupabaseManager.shared.isGuestUser
                     let handoffPending = await SupabaseManager.shared
                         .hasPendingPurchaseIdentityHandoffFailClosed()
+                    let sessionIsMissing = await SupabaseManager.shared
+                        .isStoredAuthSessionMissing
                     return UnauthorizedRecoveryState(
                         hasAuthenticatedOAuth: hasAuthenticatedOAuth,
                         isGuestUser: isGuest,
-                        purchaseIdentityHandoffPending: handoffPending
+                        purchaseIdentityHandoffPending: handoffPending,
+                        storedSessionIsMissing: sessionIsMissing
                     )
                 },
-                resetGhostSession: {
-                    await SupabaseManager.shared.resetGhostSessionForRetry()
-                },
-                hasPendingPurchaseIdentityHandoff: {
-                    await SupabaseManager.shared
-                        .hasPendingPurchaseIdentityHandoffFailClosed()
-                },
-                clearLocalSessionAfterAuthFailure: {
-                    await SupabaseManager.shared
-                        .clearLocalSessionAfterAuthFailure()
+                requestGhostSessionReset: {
+                    Task { await SupabaseManager.shared.resetGhostSessionForRetry() }
                 },
                 handlePaymentRequired: {
                     await MainActor.run {
@@ -467,9 +464,11 @@ struct AuthenticatedRequestExecutor {
 
         let recoveryState = await dependencies.unauthorizedRecoveryState()
         try Task.checkCancellation()
-        if AuthenticatedRequestRetryPolicy
+        if request.authTransitionOwner == nil,
+           AuthenticatedRequestRetryPolicy
             .shouldRegenerateSessionAfterUnauthorized(
-                responseProvesMissingSession: true,
+                authConfirmsMissingSession:
+                    recoveryState.storedSessionIsMissing,
                 hasAuthenticatedOAuth:
                     recoveryState.hasAuthenticatedOAuth,
                 isGuestUser: recoveryState.isGuestUser,
@@ -477,35 +476,12 @@ struct AuthenticatedRequestExecutor {
                     recoveryState.purchaseIdentityHandoffPending
             ) {
             MerianLog.network.debug(
-                "Missing anonymous auth session detected — regenerating anonymous session."
+                "Auth confirmed a missing guest session; requesting a replacement."
             )
-            let didResetSession = await dependencies.resetGhostSession()
-            try Task.checkCancellation()
-            if didResetSession {
-                try await dependencies.sleep(1_500_000_000)
-                return try await execute(
-                    request,
-                    state: AttemptState(
-                        isRetry: true,
-                        functionRouteRetryAttempt:
-                            state.functionRouteRetryAttempt,
-                        expectedAuthUserID: retryChainAuthUserID
-                    )
-                )
-            }
-
-            // A handoff may become durable between policy evaluation and the
-            // attempted reset. Never clear that exact session.
-            let handoffIsPending = await dependencies
-                .hasPendingPurchaseIdentityHandoff()
-            try Task.checkCancellation()
-            if !handoffIsPending {
-                await dependencies.clearLocalSessionAfterAuthFailure()
-                try Task.checkCancellation()
-            }
+            dependencies.requestGhostSessionReset()
         } else {
             MerianLog.network.debug(
-                "Auth session recovery failed for authenticated user; preserving local session."
+                "Session refresh failed; preserving the stored session."
             )
         }
 

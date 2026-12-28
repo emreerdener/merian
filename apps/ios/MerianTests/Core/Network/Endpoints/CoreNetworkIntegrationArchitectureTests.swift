@@ -2781,9 +2781,11 @@ struct CoreNetworkIntegrationArchitectureTests {
             #expect(bootstrapLiveServiceTests.contains("func \(name)("))
         }
         for name in [
-            "testOrdinaryRefreshPublishesBeforePurchaseReadiness",
+            "testOrdinaryRefreshRenewsWithoutTransitionOrDrain",
+            "testOrdinaryRefreshFailureKeepsTheStoredSession",
+            "testOrdinaryRefreshDefersToAnActiveTransition",
             "testCancelledOrdinaryRefreshStopsBeforeTransition",
-            "testExpectedSessionDriftDuringQuiescenceStopsBeforeRefresh",
+            "testTransitionDuringRefreshStopsBeforePublication",
             "testCancellationDuringRefreshStopsBeforePublication",
             "testTransitionOwnedRefreshSkipsIdentityFollowUp",
             "testTransitionOwnedRefreshRejectsDifferentIdentity",
@@ -3609,8 +3611,8 @@ struct CoreNetworkIntegrationArchitectureTests {
             in: manager
         )
         let ordinaryRefresh = try sourceSection(
-            beginningWith: "    private func refreshActiveSession(",
-            endingBefore: "\n}",
+            beginningWith: "    func refreshActiveSessionForRetry() async -> Bool {",
+            endingBefore: "\n    /// Refreshes a request whose existing caller already owns",
             in: recoveryCoordinator
         )
         let anonymousReset = try sourceSection(
@@ -3694,15 +3696,17 @@ struct CoreNetworkIntegrationArchitectureTests {
         )
         try expectOrder(
             [
-                "let expected = dependencies.transition.expectedSession(",
-                "await dependencies.transition.awaitAccountWorkQuiescence()",
+                "let expected = dependencies.transition.stableSession()",
                 "let session = try await dependencies.operations.refreshSDKSession()",
+                "guard !Task.isCancelled",
                 "session.identity == expected",
-                "session.adopt(transition)",
-                "dependencies.transition.currentSessionMatches("
+                "dependencies.transition.stableSession() == expected",
+                "session.publish()"
             ],
             in: ordinaryRefresh
         )
+        #expect(!ordinaryRefresh.contains("beginRecovery("))
+        #expect(!ordinaryRefresh.contains("awaitAccountWorkQuiescence("))
         try expectOrder(
             [
                 "guard !Task.isCancelled",
@@ -4527,7 +4531,7 @@ struct CoreNetworkIntegrationArchitectureTests {
             "unavailableRouteUsesBoundedOneTwoFourSecondSchedule",
             "paymentRequiredRunsEntitlementRecoveryBeforeReturningHTTPError",
             "serverConsentRejectionClosesConsentGateWithoutRetry",
-            "missingGuestSessionRegeneratesAndRetriesWithBoundAccount",
+            "onlyAConfirmedMissingGuestSessionRequestsReplacement",
             "transientRetryNotifiesBodyReleaseForEachCompletedAttempt",
             "cancelledOwnerStopsBeforeIdentityOrTransportDispatch"
         ] {

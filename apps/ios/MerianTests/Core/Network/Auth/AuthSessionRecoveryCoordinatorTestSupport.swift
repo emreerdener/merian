@@ -80,7 +80,6 @@ final class AuthSessionRecoveryCoordinatorHarness {
     private(set) var refreshCount = 0
     private(set) var loadCount = 0
     private(set) var publishCount = 0
-    private(set) var scheduleCount = 0
     private(set) var purchaseReadinessCount = 0
     private(set) var entitlementCount = 0
     private(set) var localStateClearCount = 0
@@ -106,6 +105,13 @@ final class AuthSessionRecoveryCoordinatorHarness {
                 }
             ),
             transition: .init(
+                stableSession: {
+                    guard self.activeTransition == nil,
+                          self.publishedSession == self.sdkSession else {
+                        return nil
+                    }
+                    return self.sdkSession
+                },
                 beginRecovery: {
                     self.events.append("begin-recovery")
                     guard self.mayBeginTransition,
@@ -236,10 +242,6 @@ final class AuthSessionRecoveryCoordinatorHarness {
                 self.events.append("publish-session")
                 self.publishCount += 1
                 self.publishedSession = identity
-            },
-            schedulePublicAuthorIdentityRefresh: {
-                self.events.append("schedule-public-author-refresh")
-                self.scheduleCount += 1
             },
             ensurePurchaseIdentityReady: { _ in
                 self.events.append("ensure-purchase-identity")

@@ -355,6 +355,9 @@ import SwiftData
         }
     }
 
+    /// The SDK deletes its session only after Auth confirms that it is gone.
+    var isStoredAuthSessionMissing: Bool { client.auth.currentSession == nil }
+
     func syncHistoricalSessionForForeground() async {
         guard let user = currentUser,
               let session = transitionSession(from: user) else { return }
@@ -2154,9 +2157,7 @@ import SwiftData
         return session.accessToken
     }
 
-    /// Attempts to refresh the locally stored Supabase session after an Edge
-    /// function reports that the backing Auth session is missing.
-    @discardableResult
+    /// Renews the stored session after an Edge function rejects its token.
     func refreshActiveSessionForRetry() async -> Bool {
         await AuthSessionRecoveryCoordinator(
             dependencies: authSessionRecoveryDependencies()
@@ -2248,6 +2249,10 @@ import SwiftData
             }
         )
         let authTransition = AuthSessionRecoveryTransitionBoundary(
+            stableSession: { [self] in
+                let stored = transitionSession(from: client.auth.currentSession?.user)
+                return activeAuthTransition == nil && transitionSession(from: currentUser) == stored ? stored : nil
+            },
             beginRecovery: { [self] in
                 beginAuthTransition(.recovery)
             },
@@ -2329,9 +2334,6 @@ import SwiftData
             publish: { [self] in
                 currentUser = user
                 isAuthenticated = true
-            },
-            schedulePublicAuthorIdentityRefresh: { [self] in
-                schedulePublicAuthorIdentityRefreshIfNeeded(for: user)
             },
             ensurePurchaseIdentityReady: { [self] transition in
                 _ = await ensurePurchaseIdentityReady(

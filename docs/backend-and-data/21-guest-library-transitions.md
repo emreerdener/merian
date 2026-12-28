@@ -103,14 +103,14 @@ component described in the
 live SDK composition and later startup/account-lifetime renewal remain
 unfinished. The prepared-history installation guard remains disabled.
 
-| Journal state        | Recovery behavior                                                                                                                                              |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No commitment        | Cancellation or failed inventory preserves source session and library. Prepared purchase reservations use their existing recovery path.                        |
-| `committed`          | Repeat verified SDK local sign-out, including when the in-memory session is already nil. Require successful SDK acknowledgment and nil published/SDK sessions. |
-| `sourceCleared`      | Keep private presentation covered; purge local models, preferences, derived projections and media-recovery mappings. Retry any failed cleanup.                 |
-| `libraryCleared`     | Reuse an already persisted distinct anonymous SDK session, or create the replacement guest. No outgoing library is visible.                                    |
-| `destinationCreated` | Require the exact recorded anonymous destination before and after purchase continuity completion. Never create another guest to repair purchase failure.       |
-| Journal removed      | Show the new guest's empty private library and reopen ordinary work.                                                                                           |
+| Journal state        | Recovery behavior                                                                                                                                                                                                                                                                      |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No commitment        | Cancellation or failed inventory preserves source session and library. Prepared purchase reservations use their existing recovery path.                                                                                                                                                |
+| `committed`          | Repeat verified SDK local sign-out, including when the in-memory session is already nil. Require successful SDK acknowledgment and nil published/SDK sessions.                                                                                                                         |
+| `sourceCleared`      | Keep private presentation covered; purge local models, preferences, derived projections and media-recovery mappings. Retry any failed cleanup.                                                                                                                                         |
+| `libraryCleared`     | Reuse an already persisted distinct anonymous SDK session, or create the replacement guest. No outgoing library is visible.                                                                                                                                                            |
+| `destinationCreated` | Require the exact recorded anonymous destination, attempt purchase continuity once, recheck the destination, then remove the journal. Unfinished purchase continuity keeps its own durable journal, purchase fence, and retry. It does not hold sign-out open or create another guest. |
+| Journal removed      | Show the new guest's empty private library and reopen ordinary work.                                                                                                                                                                                                                   |
 
 **Finishing sign out** covers private content and capture throughout committed
 recovery. Retry resumes the journal. Before commitment, **Cancel** cancels only

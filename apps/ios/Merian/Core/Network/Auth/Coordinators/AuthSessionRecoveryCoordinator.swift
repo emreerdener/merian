@@ -11,16 +11,35 @@ struct AuthSessionRecoveryCoordinator {
         self.dependencies = dependencies
         self.preservePrimaryData = MerianEnvironment.isHistoryQualificationBuild || preservePrimaryData
     }
-    /// Refreshes the stable active session after a rejected authenticated
-    /// request. This path owns and finishes its recovery transition.
+    /// Renews the token of the stable active session after a rejected request.
+    /// The account does not change, so this opens no transition and drains no
+    /// account work. The waiting request may itself be part of that work.
     func refreshActiveSessionForRetry() async -> Bool {
         guard !Task.isCancelled,
-              let transition = dependencies.transition.beginRecovery() else {
+              !dependencies.state.isSigningOut(),
+              let expected = dependencies.transition.stableSession() else {
             return false
         }
-        defer { dependencies.transition.finish(transition) }
-        return await refreshActiveSession(ownedBy: transition)
+
+        do {
+            let session = try await dependencies.operations.refreshSDKSession()
+            guard !Task.isCancelled,
+                  !dependencies.state.isSigningOut(),
+                  session.identity == expected,
+                  dependencies.transition.stableSession() == expected else {
+                return false
+            }
+            session.publish()
+            dependencies.diagnose(.ordinaryRefreshSucceeded, nil)
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            dependencies.diagnose(.ordinaryRefreshFailed, error)
+            return false
+        }
     }
+
     /// Refreshes a request whose existing caller already owns the active Auth
     /// transition, without relinking purchase or author state.
     func refreshExpectedSessionForAuthenticatedRequest(
@@ -184,56 +203,5 @@ struct AuthSessionRecoveryCoordinator {
         await dependencies.operations.finishPurchaseIdentitySignOut()
         dependencies.diagnose(.localSessionCleared, nil)
         return .cleared
-    }
-
-    private func refreshActiveSession(
-        ownedBy transition: AuthTransitionToken
-    ) async -> Bool {
-        guard !Task.isCancelled,
-              dependencies.transition.owns(transition),
-              !dependencies.state.isSigningOut(),
-              let expected = dependencies.transition.expectedSession(
-                transition
-              ) else {
-            return false
-        }
-        guard await dependencies.transition.awaitAccountWorkQuiescence(),
-              !Task.isCancelled,
-              dependencies.transition.owns(transition),
-              !dependencies.state.isSigningOut(),
-              dependencies.transition.expectedSession(transition)
-                == expected else {
-            return false
-        }
-
-        do {
-            let session = try await dependencies.operations.refreshSDKSession()
-            guard !Task.isCancelled,
-                  dependencies.transition.owns(transition),
-                  !dependencies.state.isSigningOut(),
-                  session.identity == expected,
-                  session.adopt(transition),
-                  dependencies.transition.currentSessionMatches(
-                    transition
-                  ) else {
-                return false
-            }
-            session.publish()
-            session.schedulePublicAuthorIdentityRefresh()
-            await session.ensurePurchaseIdentityReady(transition)
-            guard !Task.isCancelled,
-                  dependencies.transition.currentSessionMatches(
-                    transition
-                  ) else {
-                return false
-            }
-            dependencies.diagnose(.ordinaryRefreshSucceeded, nil)
-            return true
-        } catch is CancellationError {
-            return false
-        } catch {
-            dependencies.diagnose(.ordinaryRefreshFailed, error)
-            return false
-        }
     }
 }

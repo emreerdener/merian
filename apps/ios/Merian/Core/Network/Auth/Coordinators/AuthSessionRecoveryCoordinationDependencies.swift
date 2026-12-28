@@ -21,7 +21,6 @@ struct AuthSessionRecoverySession {
     let identity: AuthTransitionSession
     let adopt: @MainActor (AuthTransitionToken) -> Bool
     let publish: @MainActor () -> Void
-    let schedulePublicAuthorIdentityRefresh: @MainActor () -> Void
     let ensurePurchaseIdentityReady: @MainActor (
         AuthTransitionToken
     ) async -> Void
@@ -39,6 +38,9 @@ struct AuthSessionRecoveryStateBoundary {
 }
 
 struct AuthSessionRecoveryTransitionBoundary {
+    /// The published session, only while it matches the SDK and no transition
+    /// is active.
+    let stableSession: @MainActor () -> AuthTransitionSession?
     let beginRecovery: @MainActor () -> AuthTransitionToken?
     let finish: @MainActor (AuthTransitionToken) -> Void
     let owns: @MainActor (AuthTransitionToken) -> Bool

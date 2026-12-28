@@ -62,7 +62,7 @@ final class LibrarySignOutRecoveryTests: XCTestCase {
         XCTAssertEqual(try harness.store.load()?.phase, .sourceCleared)
     }
 
-    func testLostLocalGuestJournalWritePreservesUnprovenDestinationForRecovery() async throws {
+    func testLostLocalGuestJournalWriteAdoptsTheSameGuestOnRetry() async throws {
         let harness = Harness()
         try harness.commit()
         harness.rejectDestinationWrite = true
@@ -73,19 +73,19 @@ final class LibrarySignOutRecoveryTests: XCTestCase {
         XCTAssertEqual(try harness.store.load()?.phase, .libraryCleared)
         harness.rejectDestinationWrite = false
         let retried = await harness.coordinator.resume()
-        XCTAssertFalse(retried)
+        XCTAssertTrue(retried)
         XCTAssertEqual(harness.createCount, 1)
-        XCTAssertEqual(harness.purchaseCount, 0)
-        XCTAssertEqual(try harness.store.load()?.phase, .libraryCleared)
+        XCTAssertEqual(harness.purchaseCount, 1)
+        XCTAssertNil(try harness.store.load())
         XCTAssertEqual(harness.session?.userID, harness.destination)
     }
 
-    func testUnrelatedAnonymousSessionCannotCompleteLibraryClearedJournal() async throws {
+    func testSignedInSessionCannotCompleteLibraryClearedJournal() async throws {
         let harness = Harness()
         var journal = LibrarySignOutJournal(sourceUserID: harness.source)
         journal.phase = .libraryCleared
         try harness.store.save(journal)
-        let replacement = AuthTransitionSession(userID: UUID(), isAnonymous: true)
+        let replacement = AuthTransitionSession(userID: UUID(), isAnonymous: false)
         harness.session = replacement
         let completed = await harness.coordinator.resume()
         XCTAssertFalse(completed)
@@ -96,16 +96,15 @@ final class LibrarySignOutRecoveryTests: XCTestCase {
         XCTAssertEqual(harness.signOutCount, 0)
     }
 
-    func testPurchaseFailureReusesExactDestination() async throws {
+    func testPendingPurchaseContinuityDoesNotKeepSignOutPending() async throws {
         let harness = Harness()
         try harness.commit()
         harness.purchasesSucceed = false
         let completed = await harness.coordinator.resume()
-        XCTAssertFalse(completed)
-        XCTAssertEqual(try harness.store.load()?.destinationUserID, harness.destination)
-        harness.purchasesSucceed = true
-        let retried = await harness.coordinator.resume()
-        XCTAssertTrue(retried)
+        XCTAssertTrue(completed)
+        XCTAssertNil(try harness.store.load())
+        XCTAssertEqual(harness.session?.userID, harness.destination)
+        XCTAssertEqual(harness.purchaseCount, 1)
         XCTAssertEqual(harness.createCount, 1)
         XCTAssertEqual(harness.cleanupCount, 1)
     }

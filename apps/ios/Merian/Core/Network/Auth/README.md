@@ -282,13 +282,15 @@ journey.
   acquires no live dependency and exposes no provider SDK value.
 - `Coordinators/AuthSessionRecoveryCoordinator.swift` owns ordinary and
   transition-owned exact-session refresh, anonymous replacement recovery, and
-  terminal local cleanup. It drains admitted account work before SDK mutation,
-  snapshots and repeats the exact expected/current session after quiescence,
-  rejects cancellation and transition/session drift around suspended phases,
-  returns an explicit clear outcome, keeps purchase-handoff evidence
-  fail-closed, permits a cancelled OAuth owner to enter cleanup only after that
-  owner has already mutated the SDK session, and deliberately completes local
-  cleanup once SDK sign-out has begun. It creates no task.
+  terminal local cleanup. Ordinary refresh keeps the same account, so it opens
+  no transition and drains no account work. Every other path drains admitted
+  account work before SDK mutation, snapshots and repeats the exact
+  expected/current session after quiescence, rejects cancellation and
+  transition/session drift around suspended phases, returns an explicit clear
+  outcome, keeps purchase-handoff evidence fail-closed, permits a cancelled
+  OAuth owner to enter cleanup only after that owner has already mutated the SDK
+  session, and deliberately completes local cleanup once SDK sign-out has begun.
+  It creates no task.
 - Local deletion cleanup validates the exact stage marker and transition/session
   before sign-out and after awaited sign-out, purge and acknowledgement. It also
   rechecks the exact durable proof, and intake/recovered responses preserve
@@ -524,14 +526,14 @@ written only after a successful exact-session refresh.
 `SupabasePublicAuthorIdentityRefreshLiveEffects.swift` remains outside the
 provider-neutral package and is the sole owner of its application-event and
 privacy-safe logging effects. The recovery coordinator rejects cancellation
-before opening a recovery transition and rechecks cancellation, ownership, and
-exact session identity after quiescence, SDK refresh/load, purchase readiness,
-entitlement, and final SDK readback, so a cancelled or stale `401` owner cannot
-regenerate or publish Auth state. `SupabaseAuthSessionService+Live.swift` alone
-performs the recovery refresh and read operations. The recovery coordinator owns
-terminal local-clear sequencing. The separate
-`AuthLocalSignOutCoordinator.swift` owns ordinary and account-cleanup retained
-task lifetime and exact sequencing. Both paths share
+before refreshing or opening a recovery transition and rechecks cancellation,
+ownership, and exact session identity after quiescence, SDK refresh/load,
+purchase readiness, entitlement, and final SDK readback, so a cancelled or stale
+`401` owner cannot regenerate or publish Auth state.
+`SupabaseAuthSessionService+Live.swift` alone performs the recovery refresh and
+read operations. The recovery coordinator owns terminal local-clear sequencing.
+The separate `AuthLocalSignOutCoordinator.swift` owns ordinary and
+account-cleanup retained task lifetime and exact sequencing. Both paths share
 `SupabaseAuthSessionService+Live.swift`, which alone performs local SDK
 invalidation; its focused diagnostics owner preserves the live log copy. Durable
 ghost-merge and purchase-handoff models, validation, and verified Keychain
@@ -629,21 +631,25 @@ purchase-readiness, public-author-refresh, and final-session closures and
 preserves the public `User?` result.
 
 The Auth-session recovery coordinator opens one recovery transition for an
-ordinary refresh, anonymous replacement, or terminal local clear. A caller that
-already owns a deletion/OAuth transition uses the same coordinator without
-opening or finishing a nested transition. Every refresh captures the exact
-expected session before account-work quiescence and refuses a different SDK
-identity afterward. Terminal clear applies the same captured expected/current-
-session fence after quiescence and returns a typed outcome instead of implying
-that a blocked cleanup succeeded. Anonymous recovery additionally requires
-purchase identity, entitlement, captured-generation, and final SDK readback
-agreement. Local clear checks cancellation before mutation and preserves the
-session while any durable purchase handoff is pending; after local SDK sign-out
-starts, observable, Keychain, analytics, and purchase cleanup completes even if
-the SDK call fails or caller cancellation arrives. The explicit
-`completeMutatedOAuthSession` entry policy is restricted to failure recovery for
-an OAuth or authentication-callback transition that already changed the SDK
-session; ordinary and pre-mutation cleanup still rejects a cancelled caller.
+anonymous replacement or terminal local clear. An ordinary refresh opens none:
+it requires a stable session with no active transition, renews the token through
+the SDK's single-flight refresh, and publishes only if the published and SDK
+sessions are still the same account and no transition began. Draining there
+could wait on the request that asked for the refresh. A caller that already owns
+a deletion/OAuth transition uses the same coordinator without opening or
+finishing a nested transition; that refresh captures the exact expected session
+before account-work quiescence and refuses a different SDK identity afterward.
+Terminal clear applies the same captured expected/current- session fence after
+quiescence and returns a typed outcome instead of implying that a blocked
+cleanup succeeded. Anonymous recovery additionally requires purchase identity,
+entitlement, captured-generation, and final SDK readback agreement. Local clear
+checks cancellation before mutation and preserves the session while any durable
+purchase handoff is pending; after local SDK sign-out starts, observable,
+Keychain, analytics, and purchase cleanup completes even if the SDK call fails
+or caller cancellation arrives. The explicit `completeMutatedOAuthSession` entry
+policy is restricted to failure recovery for an OAuth or authentication-callback
+transition that already changed the SDK session; ordinary and pre-mutation
+cleanup still rejects a cancelled caller.
 
 Both stable and legacy purchase-continuity completion verify cancellation, the
 exact anonymous manager-published user, nonexpired SDK session, captured Auth
@@ -718,8 +724,8 @@ gating. The aggregate manager suite no longer owns bootstrap task serialization.
 cached/loaded identity and expiry projection, newly anonymous fresh-session
 projection, exact SDK and compatibility missing-session classification,
 unrelated-error rejection, and SDK failure forwarding.
-`AuthSessionRecoveryCoordinatorTests.swift` owns eighteen deterministic cases
-for ordinary and transition-owned refresh, preflight and in-flight cancellation,
+`AuthSessionRecoveryCoordinatorTests.swift` owns twenty deterministic cases for
+ordinary and transition-owned refresh, preflight and in-flight cancellation,
 expected-session drift, anonymous purchase/entitlement readiness, final SDK
 replacement, pending-handoff preservation, local SDK sign-out failure,
 cancellation after SDK sign-out begins, caller-owned transition lifetime,

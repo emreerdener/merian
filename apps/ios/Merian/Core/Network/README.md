@@ -1687,7 +1687,7 @@ effects, and rejection of a newly admitted transition. Ownerless bootstrap
 request-admission coverage belongs to `AuthSessionBootstrapCoordinatorTests`;
 see the [Auth contract](Auth/README.md) and
 [first-launch verification matrix](../../../../../docs/development-guides/08-testing-strategy.md#first-launch-account-readiness-verification).
-`AuthSessionRecoveryCoordinatorTests` owns eighteen deterministic cases covering
+`AuthSessionRecoveryCoordinatorTests` owns twenty deterministic cases covering
 ordinary and transition-owned exact-session refresh, cancellation and session
 drift around suspension, anonymous purchase/entitlement/final-readback
 admission, pending-handoff preservation, local SDK sign-out failure,
@@ -3052,11 +3052,12 @@ mutation or deployment is authorized by this refactor.
   as refresh-first transitions. The pinned Supabase SDK refreshes the current
   session through its single-flight session manager, then the client rebuilds
   and retries the request once with the new access token. Anonymous identity
-  replacement is considered only after that refresh fails, so an ordinary
-  expired JWT cannot detach a first scan, consent ledger, or entitlement
-  reservation from its existing account UUID. Every unclassified `401` preserves
-  both Ghost and OAuth identities because route policy failure is not
-  Auth-deletion evidence.
+  replacement is requested only when Auth confirms that the guest session is
+  gone; a failed or offline refresh keeps the session. The rejected request is
+  never replayed as the replacement guest, so an ordinary expired JWT cannot
+  detach a first scan, consent ledger, or entitlement reservation from its
+  existing account UUID. Every unclassified `401` preserves both Ghost and OAuth
+  identities because route policy failure is not Auth-deletion evidence.
 - Adds `X-Merian-Constrained-Network` for aggregate diagnostics without exposing
   the active interface or user identity.
 - For identification responses, `IdentificationBenchmarkRecord` projects bounded

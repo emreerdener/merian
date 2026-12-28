@@ -31,42 +31,42 @@ struct AuthenticatedRequestRetryPolicyTests {
     @Test func testUnauthorizedRecoveryOnlyRegeneratesAuthoritativelyMissingGuestSessions() {
         #expect(AuthenticatedRequestRetryPolicy
             .shouldRegenerateSessionAfterUnauthorized(
-                responseProvesMissingSession: true,
+                authConfirmsMissingSession: true,
                 hasAuthenticatedOAuth: false,
                 isGuestUser: true,
                 purchaseIdentityHandoffPending: false
             ))
         #expect(!AuthenticatedRequestRetryPolicy
             .shouldRegenerateSessionAfterUnauthorized(
-                responseProvesMissingSession: false,
+                authConfirmsMissingSession: false,
                 hasAuthenticatedOAuth: false,
                 isGuestUser: true,
                 purchaseIdentityHandoffPending: false
             ))
         #expect(!AuthenticatedRequestRetryPolicy
             .shouldRegenerateSessionAfterUnauthorized(
-                responseProvesMissingSession: true,
+                authConfirmsMissingSession: true,
                 hasAuthenticatedOAuth: true,
                 isGuestUser: true,
                 purchaseIdentityHandoffPending: false
             ))
         #expect(!AuthenticatedRequestRetryPolicy
             .shouldRegenerateSessionAfterUnauthorized(
-                responseProvesMissingSession: true,
+                authConfirmsMissingSession: true,
                 hasAuthenticatedOAuth: false,
                 isGuestUser: false,
                 purchaseIdentityHandoffPending: false
             ))
         #expect(!AuthenticatedRequestRetryPolicy
             .shouldRegenerateSessionAfterUnauthorized(
-                responseProvesMissingSession: false,
+                authConfirmsMissingSession: false,
                 hasAuthenticatedOAuth: true,
                 isGuestUser: false,
                 purchaseIdentityHandoffPending: false
             ))
         #expect(!AuthenticatedRequestRetryPolicy
             .shouldRegenerateSessionAfterUnauthorized(
-                responseProvesMissingSession: true,
+                authConfirmsMissingSession: true,
                 hasAuthenticatedOAuth: false,
                 isGuestUser: true,
                 purchaseIdentityHandoffPending: true

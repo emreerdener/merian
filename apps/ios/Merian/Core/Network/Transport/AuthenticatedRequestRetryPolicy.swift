@@ -69,12 +69,12 @@ enum AuthenticatedRequestRetryPolicy {
     }
 
     static func shouldRegenerateSessionAfterUnauthorized(
-        responseProvesMissingSession: Bool,
+        authConfirmsMissingSession: Bool,
         hasAuthenticatedOAuth: Bool,
         isGuestUser: Bool,
         purchaseIdentityHandoffPending: Bool
     ) -> Bool {
-        responseProvesMissingSession
+        authConfirmsMissingSession
             && !hasAuthenticatedOAuth
             && isGuestUser
             && !purchaseIdentityHandoffPending
