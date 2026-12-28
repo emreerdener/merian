@@ -2839,7 +2839,7 @@ struct CoreNetworkIntegrationArchitectureTests {
         #expect(
             recoveryCoordinatorTests.components(
                 separatedBy: "    func test"
-            ).count == 20
+            ).count == 22
         )
         #expect(
             publicAuthorRefreshSupport.contains(
