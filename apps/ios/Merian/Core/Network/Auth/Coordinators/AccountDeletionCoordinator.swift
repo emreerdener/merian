@@ -138,9 +138,19 @@ struct AccountDeletionCoordinator {
         } catch {
             let failedState = dependencies.localState.state()
             let failedMarker = dependencies.localState.cleanupMarker()
-            if preparedCapability.protocolVersion == 2, failedMarker?.operationID == operationID,
+            // The commit was never sent. Cancel locally, without a server answer,
+            // so a lost connection cannot lock an account that still exists.
+            if preparedCapability.protocolVersion == 2, let failedState, failedState.precedesPreparedCommit, markerMatches(failedState),
+               dependencies.validateLibrary(nil), dependencies.session.currentSessionMatchesTransition(transition), recoveryCapabilityStore.matchesExisting(preparedCapability) {
+                _ = AccountDeletionWorkflow
+                    .performDefinitiveIntakeRejectionRetirement(
+                        recordRejectionRetirementPending: dependencies.localState.recordCapabilityRejectionRetirementPending,
+                        retireRecoveryCapability: recoveryCapabilityStore.retireVerified,
+                        resolveCleanup: dependencies.localState.resolve
+                    )
+            } else if preparedCapability.protocolVersion == 2, failedMarker?.operationID == operationID,
                dependencies.validateLibrary(nil) && dependencies.session.currentSessionMatchesTransition(transition), recoveryCapabilityStore.matchesExisting(preparedCapability),
-               failedState == .capabilityPreparationPending || failedState == .capabilityIntakePending,
+               failedState == .capabilityIntakePending,
                AccountDeletionTransitionPolicy
                 .isDefinitiveIntakeRejection(error),
                let cancellation = try? await recoverDeletionV2(

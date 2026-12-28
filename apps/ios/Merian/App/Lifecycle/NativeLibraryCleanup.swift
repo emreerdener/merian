@@ -88,7 +88,10 @@ final class NativeLibraryCleanup {
         // Shipping legacy composition has no native startup admission. Its
         // existing purge still refuses every native liability before mutation.
         let admitted: Runtime?
-        do { admitted = try captureRuntime(modelContext, authorization) } catch { return false }
+        do { admitted = try captureRuntime(modelContext, authorization) } catch {
+            Self.reportFailure("runtime", error)
+            return false
+        }
         guard let startup = admitted else {
             return await purgeGenericLibrary(modelContext: modelContext, resetDerivedState: resetDerivedState,
                 validateAuthorization: validateAuthorization)
@@ -111,7 +114,14 @@ final class NativeLibraryCleanup {
             guard valid(), await purgeGenericLibrary(modelContext: modelContext,
                 resetDerivedState: resetDerivedState, validateAuthorization: valid), valid() else { return false }
             return true
-        } catch { return false }
+        } catch {
+            Self.reportFailure("erasure", error)
+            return false
+        }
+    }
+
+    private static func reportFailure(_ step: String, _ error: Error) {
+        MerianLog.data.error("Library cleanup stopped at \(step, privacy: .public): \(String(describing: error), privacy: .private)")
     }
 
     private func eraseNativeLibrary(container: ModelContainer, admission: NativeReleaseStartupAdmission,

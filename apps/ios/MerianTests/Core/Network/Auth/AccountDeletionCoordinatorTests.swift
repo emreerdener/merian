@@ -47,6 +47,55 @@ final class AccountDeletionCoordinatorTests: XCTestCase {
         }
     }
 
+    func testLostConnectionBeforeCommitCancelsWithoutLockingTheAccount() async throws {
+        let harness = AccountDeletionCoordinatorHarness()
+        let secure = AccountDeletionSecureStoreStub()
+        let store = secure.makeCapabilityStore()
+        do {
+            _ = try await deleteFailing(harness: harness, store: store, duringCommit: false)
+            XCTFail("The lost connection must be reported")
+        } catch { XCTAssertEqual((error as? URLError)?.code, .notConnectedToInternet) }
+        XCTAssertNil(harness.recoveryState)
+        XCTAssertNil(try store.loadExistingIfPresent())
+        XCTAssertFalse(harness.events.contains("sign-out"))
+        XCTAssertEqual(harness.currentCachedIdentity, harness.sourceIdentity)
+    }
+
+    func testLostConnectionDuringCommitKeepsTheRecoveryBarrier() async throws {
+        let harness = AccountDeletionCoordinatorHarness()
+        let secure = AccountDeletionSecureStoreStub()
+        let store = secure.makeCapabilityStore()
+        do {
+            _ = try await deleteFailing(harness: harness, store: store, duringCommit: true)
+            XCTFail("The lost connection must be reported")
+        } catch { XCTAssertEqual((error as? URLError)?.code, .notConnectedToInternet) }
+        XCTAssertEqual(harness.recoveryState, .capabilityIntakePending)
+        XCTAssertNotNil(try store.loadExistingIfPresent())
+        XCTAssertTrue(secure.removals.isEmpty)
+        XCTAssertFalse(harness.events.contains("sign-out"))
+    }
+
+    private func deleteFailing(harness: AccountDeletionCoordinatorHarness,
+                               store: AccountDeletionRecoveryCapabilityStore,
+                               duringCommit: Bool) async throws -> AccountDeletionReceipt {
+        try await AccountDeletionCoordinator(dependencies: harness.makeDependencies()).deleteCurrentAccount(
+            prepareDeletionV2: { _, _, _ in
+                guard duringCommit else { throw URLError(.notConnectedToInternet) }
+                return self.preparationReceipt
+            },
+            commitDeletionV2: { _, _ in
+                XCTAssertTrue(duringCommit)
+                throw URLError(.notConnectedToInternet)
+            },
+            recoverDeletionV2: { _ in XCTFail("Unexpected recovery"); return self.acceptedReceipt(protocolVersion: 2) },
+            requestDeletion: { _, _ in XCTFail("Unexpected v1"); return self.acceptedReceipt(protocolVersion: 1) },
+            acknowledgeDeletion: { _ in XCTFail("Unexpected acknowledgement"); return self.acknowledgedReceipt(protocolVersion: 1) },
+            acknowledgeDeletionV2: { _ in XCTFail("Unexpected acknowledgement"); return self.acknowledgedReceipt(protocolVersion: 2) },
+            recoveryCapabilityStore: store, recordManualProviderRevocation: {},
+            purgeLocalData: { _ in XCTFail("Nothing may be purged"); return true }
+        )
+    }
+
     func testFreshAcceptedDeletionDoesNotPurgeAfterSignOutLosesCleanupContext() async throws {
         for changeMarker in [true, false] {
             let harness = AccountDeletionCoordinatorHarness()

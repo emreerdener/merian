@@ -47,6 +47,12 @@ struct AccountDeletionRecoveryCoordinator {
                     retireRecoveryCapability: recoveryCapabilityStore.retireVerified
                 )
             guard didRetireProof else { return false }
+            // Nothing was deleted and there is no session to restore. Reopen;
+            // ordinary library ownership still protects the saved library.
+            if dependencies.session.currentCachedSession() == nil,
+               dependencies.localState.state() == recoveryState {
+                return dependencies.localState.resolve()
+            }
             return await restoreDeferredCachedSessionAndResolveBarrier(
                 ownedBy: transition
             )
@@ -322,6 +328,12 @@ struct AccountDeletionRecoveryCoordinator {
                     status: .pending,
                     manualProviderRevocationRequired: true,
                     protocolVersion: 2
+                )
+            } else if recoveryState.precedesPreparedCommit {
+                guard retireDefinitiveRejectionProof(recoveryCapabilityStore)
+                else { return false }
+                return await restoreDeferredCachedSessionAndResolveBarrier(
+                    ownedBy: transition
                 )
             } else {
                 return false

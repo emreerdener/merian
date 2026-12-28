@@ -37,6 +37,13 @@ enum AccountDeletionLocalRecoveryState: String, Equatable {
     /// capability-only and must never submit a deletion for the current session.
     case capabilityLookupPending = "capability_lookup_pending"
 
+    /// Protocol v2 records `capabilityIntakePending` before it sends the commit,
+    /// so in these phases the server cannot have deleted anything.
+    var precedesPreparedCommit: Bool {
+        self == .capabilityPreparationPending ||
+            self == .capabilityPreparedPending
+    }
+
     var isIntakePending: Bool {
         self == .intakePending ||
             self == .capabilityPreparationPending ||

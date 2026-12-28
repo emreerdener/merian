@@ -215,15 +215,25 @@ state. That synchronous cleanup does not claim whole-store-file replacement or
 unreferenced app-container traversal; broader file erasure requires an explicit
 storage-owner inventory. It acknowledges only after local cleanup succeeds and
 only with the independent acknowledgement proof. A legacy unknown proof leaves
-cleanup blocked because intake may still be committing. A v2 `not_committed` or
-an unknown v2 proof admitted outside the installed mixed-domain compatibility
-state below retires only the unused local intent because commit cannot run
-without a server preparation. After that definitive cancellation, the transition
-owner retires the unused proof, adopts only the same unexpired cached Supabase
-session while the durable barrier remains, then clears the barrier before
-republishing that exact UUID and anonymous/account kind or reopening ordinary
-account work. An expired preparation retired during a different device's commit
-returns the distinct non-authorizing
+cleanup blocked because intake may still be committing.
+
+The app records `capability_intake_pending` before it sends a v2 commit. In the
+two earlier phases the server cannot have deleted anything, so a failed or
+offline request cancels the deletion on the device: the app retires the unused
+proof, clears the barrier, and reports the error. After relaunch the same phases
+restore the cached session without a server answer. If no cached session
+remains, the app clears only the barrier; library ownership still protects the
+saved library. Once the commit may have been sent, a lost response keeps the
+barrier and the proof.
+
+A v2 `not_committed` or an unknown v2 proof admitted outside the installed
+mixed-domain compatibility state below retires only the unused local intent
+because commit cannot run without a server preparation. After that definitive
+cancellation, the transition owner retires the unused proof, adopts only the
+same unexpired cached Supabase session while the durable barrier remains, then
+clears the barrier before republishing that exact UUID and anonymous/account
+kind or reopening ordinary account work. An expired preparation retired during a
+different device's commit returns the distinct non-authorizing
 `account_deletion_recovery_preparation_expired` response and keeps cleanup
 blocked. Only a retained committed capability matched after its 180-day window
 returns `account_deletion_recovery_expired` and authorizes conservative local
