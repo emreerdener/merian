@@ -114,6 +114,21 @@ struct CaptureInitialDraftPresentation {
         return photo(id: itemID, input: input, recipe: prepared.recipe, preview: prepared.preview, mode: .editing)
     }
 
+    /// The person's own stills, shown until the finished scan has media. A
+    /// camera still is staged without encoded pixels to keep the shutter fast,
+    /// so its framed preview is encoded only here; an empty still draws black.
+    static func acceptedStills(_ capture: StagedCapture) async -> [Data] {
+        var stills: [Data] = []
+        for still in capture.images + capture.videos.compactMap(\.sampledImages.first) {
+            guard still.displayData.isEmpty, let pixels = still.original.image.cgImage else {
+                stills.append(still.displayData); continue
+            }
+            stills.append(await CaptureInitialPhotoPresentation().encodeStill(.init(image: pixels),
+                center: still.original.initialCameraVerticalCenter ?? 0.5) ?? Data())
+        }
+        return stills
+    }
+
     private static func photo(id: UUID, input: SharedMediaCaptureDraftSourceInput,
                               recipe: SharedMediaNativePreparationRecipe,
                               preview: CaptureInitialPhotoPresentation.Preview, mode: Mode) -> StagedImage {
@@ -158,6 +173,11 @@ actor CaptureInitialPhotoPresentation {
         try Task.checkCancellation()
         let preview = Preview(original: .init(image: original), thumbnail: .init(image: thumbnail), output: nil)
         return .init(sourceSHA256: SharedMediaAcquisitionEncoding.digest(bytes), recipe: recipe, preview: preview)
+    }
+
+    func encodeStill(_ original: SendableCGImage, center: CGFloat) -> Data? {
+        ImageCropProcessor.squareCrop(original.image, verticalCenterFraction: center)
+            .flatMap { ImageCropProcessor.encode($0, encoding: .jpeg) }
     }
 
     func make(_ bytes: Data, recipe: SharedMediaNativePreparationRecipe) async throws -> Preview {

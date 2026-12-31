@@ -2,6 +2,7 @@ import Foundation
 @testable import Merian
 import SwiftData
 import Testing
+import UIKit
 
 @Suite("Initial Capture cold draft recovery", .serialized)
 @MainActor
@@ -110,6 +111,14 @@ struct CaptureInitialDraftRecoveryTests {
             #expect(image.original.allowsReframing)
             #expect(image.compressedData.isEmpty && image.displayData.isEmpty)
             #expect(image.uiImage.size.width > 0)
+            // The analyzing screen decodes this still; an empty one draws black.
+            var staged = StagedCapture(); staged.images = [image]
+            let shown = await CaptureInitialDraftPresentation.acceptedStills(staged)
+            let shownStill = try #require(shown.first.flatMap(UIImage.init(data:))?.cgImage)
+            let source = try #require(image.original.image.cgImage)
+            #expect(shown.count == 1 && shownStill.width == shownStill.height && shownStill.width == min(source.width, source.height))
+            staged.images = [image.replacing(displayData: Data([1, 2, 3]))]
+            #expect(await CaptureInitialDraftPresentation.acceptedStills(staged) == [Data([1, 2, 3])])
             originals.append(input)
         }
         let receipt = try #require(session.journal)

@@ -237,12 +237,11 @@ extension CaptureWorkspaceViewModel {
             try requireInitialDraft(session, generation: generation)
             try await releaseInitialProducerResources()
         }
+        let stills = await CaptureInitialDraftPresentation.acceptedStills(stagedCapture)
         // Acceptance, not presentation dismissal, authorizes clearing this
         // editor. The completed-History worker owns originals from here.
         try requireInitialDraft(session, generation: generation)
         let scanID = session.identity.scanID.uuidString.lowercased()
-        // The person's own still stands in until the finished scan has media.
-        let stills = (stagedCapture.images + stagedCapture.videos.compactMap(\.sampledImages.first)).map(\.displayData)
         retireMediaReview()
         stagedCapture.clearAll(); draftOwnedFiles.removeAll()
         clearFieldNotesAfterFinalMediaRemoval()

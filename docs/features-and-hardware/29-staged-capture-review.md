@@ -171,7 +171,9 @@ bounded Review pixels during the save, then adds only the new tile when its
 digest and recipe match the ready source. It reuses the earlier tiles. Camera
 Roll export runs after staging. Submission derives its inference and display
 encodings from the retained originals, and root qualification runs when the next
-consumer needs it.
+consumer needs it. When the request is accepted, the app encodes the tray's
+framed preview for the analyzing screen, which shows it until the finished scan
+has its own media.
 
 Ready replays still audit the entire root once. The saved-observations list
 audits the root before paging through journals in the same locked operation.
