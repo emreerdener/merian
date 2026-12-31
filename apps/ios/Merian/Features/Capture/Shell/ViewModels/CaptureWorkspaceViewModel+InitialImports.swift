@@ -39,7 +39,7 @@ extension CaptureWorkspaceViewModel {
                           (session.journal?.value.items.filter { !$0.sourceIDs.isEmpty }.count ?? 0) + selected.count <= stagedCaptureLimit else {
                         throw SharedMediaStorageFailure.capacity
                     }
-                    var stills: [(UUID, SharedMediaCaptureDraftSourceInput, CaptureInitialPhotoPresentation.PreparedStill)] = []
+                    var stills: [(UUID, CaptureInitialPhotoPresentation.PreparedStill)] = []
                     for (itemID, item) in selected {
                         let addedAt = Date()
                         let historical = await historicalContextSnapshot(for: item.itemIdentifier)
@@ -61,12 +61,11 @@ extension CaptureWorkspaceViewModel {
                         async let preview = SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoImportPresentation) {
                             try await CaptureInitialPhotoPresentation().prepareImport(bytes, recipe: recipe)
                         }
-                        let saved = try await SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoImportRetention) {
+                        _ = try await SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoImportRetention) {
                             try await session.retainSources([input.retention], coalesceNewStill: true)
                         }
-                        guard let original = saved.first else { throw SharedMediaStorageFailure.conflict }
                         initialDraftPendingSources.removeAll { $0.itemID == itemID && $0.role == .sourceImage }
-                        stills.append((itemID, original, try await preview))
+                        stills.append((itemID, try await preview))
                     }
                     try await persistInitialDraftNotes(session)
                     return (session, stills)
@@ -76,8 +75,12 @@ extension CaptureWorkspaceViewModel {
                 } else {
                     try requireInitialDraft(session, generation: generation)
                     guard let receipt = session.journal else { throw SharedMediaStorageFailure.conflict }
-                    stagedCapture.images += try stills.map { itemID, input, prepared in
-                        try CaptureInitialDraftPresentation.newStill(itemID: itemID, input: input, prepared: prepared, receipt: receipt)
+                    stagedCapture.images += try stills.map { itemID, prepared in
+                        guard let input = session.sources.first(where: { $0.itemID == itemID })?.input else {
+                            throw SharedMediaStorageFailure.conflict
+                        }
+                        return try CaptureInitialDraftPresentation.newStill(itemID: itemID, input: input,
+                            prepared: prepared, receipt: receipt)
                     }
                     stagedCapture.retainedItemOrder = receipt.value.items.map(\.id)
                 }
