@@ -95,7 +95,10 @@ struct CaptureForegroundPriorityTests {
             ])
             let saved = try #require(fresh.journal)
             #expect(saved.value.phase == .editing && saved.value.sources.count == 3 && saved.value.sources.allSatisfy { $0.state == .ready })
-            let preview = try await fresh.editingPresentation()
+            // This checks ordering, not how fast a busy simulator encodes video.
+            let preview = try await CaptureScanVideoMediaPreparer.$preparingFixtureVideo.withValue(true) {
+                try await fresh.editingPresentation()
+            }
             #expect(preview.capture.videos.first?.coverImage != nil && preview.capture.audios.count == 1)
             #expect(await preview.discard())
             gate.reply()
