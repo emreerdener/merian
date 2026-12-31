@@ -100,12 +100,14 @@ capture. Retained originals appear as queued tiles in the scan library, where
 the user chooses the draft to reopen. Capture has no separate list of saved
 drafts. A draft that was never submitted uses the needs-attention tile; a saved
 Identify request uses the waiting tile. Selecting either returns to Capture and
-reopens it, unless Capture already holds other work. **Delete capture** discards
-it through the native owner. Durable journals survive a cold reopen. Within the
-same process, retry bytes and temporary video files stay attached to their
-original draft until resumed. An account change retires temporary files that
-still belong to the previous account. The existing storage limits and account
-checks apply to new saves and recovery.
+reopens it, unless Capture already holds other work. A capture that cannot be
+shown, such as one whose deletion stopped part-way, returns to its tile with an
+error toast; it never stays current without visible media. **Delete capture**
+discards it through the native owner. Durable journals survive a cold reopen.
+Within the same process, retry bytes and temporary video files stay attached to
+their original draft until resumed. An account change retires temporary files
+that still belong to the previous account. The existing storage limits and
+account checks apply to new saves and recovery.
 
 ## Media preparation and failure feedback — December 1, 2026
 
@@ -181,9 +183,10 @@ retained initial media can be recovered, its Retry action prepares the existing
 sources for review without submitting or recapturing. The action is bound to the
 current toast, session, generation and account and becomes unavailable during
 work. An actionable recovery toast stays visible until Retry starts or the
-retained original opens in review. Failure feedback is emitted by failed
-operations, never inferred from retained-source presence. Originals and
-companion membership stay intact.
+retained original opens in review. A capture that fails to reopen from the scan
+library has no Retry action; its tile is the retry. Failure feedback is emitted
+by failed operations, never inferred from retained-source presence. Originals
+and companion membership stay intact.
 
 Video staging, presentation and explicit recovery failures emit fixed local
 `media-opening` stage/category diagnostics without media paths or account data.

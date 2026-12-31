@@ -173,10 +173,25 @@ extension CaptureWorkspaceViewModel {
                 guard !Task.isCancelled else { return }
                 SharedMediaOpeningDiagnostics.failure(error, at: .retainedDraftRestore)
                 guard isDraftAccountCurrent, draftSession.generation == generation else { return }
-                offlineToastMessage = initialMediaFailureToast("Your retained observation couldn’t be restored yet. Its media is kept.")
+                returnUnopenedDraftToLibrary()
+                offlineToastMessage = .error("Your retained observation couldn’t be restored yet. Its media is kept.")
             }
         }
         return true
+    }
+
+    /// Left open, a saved capture that cannot be shown would hide its own tile
+    /// and refuse new media with nothing on screen to discard.
+    private func returnUnopenedDraftToLibrary() {
+        guard initialDraftSession != nil else { return }
+        invalidateInitialDraftForAccountChange()
+        // Cleanup joins the failed restore, so only a separate task may wait
+        // for it before retrying an inbox delivery the restore held back.
+        let cleanup = initialDraftLifecycleTask
+        Task { @MainActor [weak self] in
+            await cleanup?.value
+            self?.importPendingExternalImageIfPossible()
+        }
     }
 
     /// The old runtime is terminal after suspension. Preserve same-account

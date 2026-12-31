@@ -67,6 +67,85 @@ struct CaptureInitialDraftPresentationTests {
         #expect(await owner.invalidateAndAwaitForAccountTransition())
     }
 
+    /// Opening a capture whose delete stopped part-way used to leave it current
+    /// but invisible, which refused every other capture and every new photo.
+    @Test func captureThatCannotBeShownReturnsToTheLibraryAndCanBeDeleted() async throws {
+        let store = try await SharedMediaCaptureArtifactWriterTests.Store(), owner = try await store.open()
+        let accountID = store.base.ownerID
+        func session() -> CaptureInitialDraftSession {
+            .init(identity: .init(ownerID: accountID, scanID: UUID(), generation: UUID()),
+                requireCurrent: {}, resolveOwner: { owner })
+        }
+        let draft = session()
+        _ = try await draft.retain(itemID: UUID(), bytes: PhotoPreparationTestHarness.image(), role: .sourceImage,
+            contentType: "image/png", context: .init(origin: .imported, cameraVerticalCenter: nil),
+            review: .photo(.init(format: .stillImage, isPro: false, cropDisplaySize: 1,
+                quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0)))
+        let saved = try #require(draft.journal)
+        var sources = saved.value.sources
+        for index in sources.indices { sources[index].state = .discarding }
+        _ = try await owner.saveAppCaptureDraftJournal(scanID: draft.identity.scanID,
+            generation: draft.identity.generation, replacing: saved, sources: sources, items: saved.value.items)
+        let access = CaptureInitialDraftAccess(ownerID: accountID, requireCurrent: {}) { _ in owner }
+        let entry = try #require(try await access.savedEntries().first)
+        let halfDeleted = try await access.resume(entry)
+        await #expect(throws: SharedMediaStorageFailure.closed) {
+            _ = try await halfDeleted.reviewPresentation(resources: CaptureDraftPresentationResources())
+        }
+
+        let model = workspace(accountID: { accountID })
+        try await failToOpen(entry, as: halfDeleted, from: session(), in: model)
+
+        #expect(model.offlineToastMessage?.severity == .error && model.offlineToastMessage?.action == nil)
+        #expect(!model.isDraftMutationLocked && model.parkedInitialDrafts.isEmpty)
+        #expect(model.libraryDraftActions.read(store.container).drafts == [entry])
+        // The next photo starts its own capture instead of joining this one.
+        model.initialDraftSession = session()
+        #expect(model.canOpenSavedDraft && !model.hasInitialDraftLiability)
+
+        let deleting = try await access.resume(entry)
+        for itemID in Set(deleting.sources.map(\.itemID)) { try await deleting.discard(itemID: itemID) }
+        #expect(model.libraryDraftActions.read(store.container).drafts.isEmpty)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
+    @Test func unsavedOriginalThatCannotBeShownKeepsItsBytesInTheLibrary() async throws {
+        let accountID = UUID(), model = workspace(accountID: { accountID })
+        func session() -> CaptureInitialDraftSession {
+            .init(identity: .init(ownerID: accountID, scanID: UUID(), generation: UUID()),
+                requireCurrent: {}, resolveOwner: { throw SharedMediaStorageFailure.unavailable })
+        }
+        let unsaved = session()
+        let entry = CaptureInitialDraftAccess.Entry(identity: unsaved.identity, date: nil)
+        let original = CaptureInitialSourceAttempt(itemID: UUID(), bytes: PhotoPreparationTestHarness.image(), role: .sourceImage,
+            contentType: "image/png", context: .init(origin: .camera, cameraVerticalCenter: 0.5), review: nil)
+
+        try await failToOpen(entry, as: unsaved, from: session(), in: model, pending: [original])
+
+        let parked = try #require(model.parkedInitialDrafts[entry.id])
+        #expect(parked.identity == unsaved.identity && parked.sources.map(\.bytes) == [original.bytes])
+        #expect(model.initialDraftPendingSources.isEmpty && !model.isDraftMutationLocked)
+    }
+
+    /// The preview composition has no signed-in native owner, so the restore
+    /// itself fails. `opened` stands in for the session it had already adopted.
+    private func failToOpen(_ entry: CaptureInitialDraftAccess.Entry, as opened: CaptureInitialDraftSession,
+                            from idle: CaptureInitialDraftSession, in model: CaptureWorkspaceViewModel,
+                            pending: [CaptureInitialSourceAttempt] = []) async throws {
+        try #require(model.bindDraftToCurrentAccount())
+        model.initialDraftSession = idle
+        model.activeSheet = .scans
+        try #require(model.resumeSavedInitialDraft(entry))
+        let restore = try #require(model.initialDraftLifecycleTask)
+        model.initialDraftSession = opened
+        model.initialDraftPendingSources = pending
+        await restore.value
+        await model.initialDraftLifecycleTask?.value
+        #expect(model.initialDraftSession == nil && !model.hasInitialDraftLiability)
+        #expect(model.initialDraftLifecycleTask == nil && !model.isRestoringInitialDraft)
+        #expect(model.stagedCapture.isEmpty && model.descriptionDraft.isEmpty)
+    }
+
     private func workspace(accountID: @escaping @MainActor @Sendable () -> UUID?) -> CaptureWorkspaceViewModel {
         let base = CaptureWorkspaceDependencies.live(diContainer: .preview)
         let submission = CaptureSubmissionDependencies(context: base.submission.context,
