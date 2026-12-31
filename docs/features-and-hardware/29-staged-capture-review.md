@@ -67,10 +67,18 @@ emit both the specific checkpoint and its enclosing opening stage.
 Capture reopening can read a ready original when its file timestamps have
 changed. The device, inode and length must match its saved receipt, and a read
 through the locked capture directory must prove the original SHA-256 and a
-stable current file identity. The proof lasts for that audit or read. Release,
-discard and erasure still require the saved exact file identity, and the saved
-receipt and original bytes stay intact. The local `captureReadyFile` diagnostic
-records only the outcome category.
+stable current file identity. The proof lasts for that audit or read, and the
+saved receipt and original bytes stay intact. The local `captureReadyFile`
+diagnostic records only the outcome category.
+
+Release, discard, preparation abort and erasure follow the same rule. Each one
+first runs an audit that proves the bytes. A changed timestamp then cannot block
+the removal, because an original that could be read but never deleted would keep
+its pending-capture slot forever. A saved removal intent keeps the identity from
+the original receipt, and its unlink accepts only the same device, inode and
+length. A replaced file or a changed length still stops the removal. An erasure
+manifest records the current identity, so an interrupted erasure still needs
+unchanged files to resume.
 
 Still-photo failures also report their checkpoint between draft admission,
 shutter, original retention, and review. Capture-root admission reports when an

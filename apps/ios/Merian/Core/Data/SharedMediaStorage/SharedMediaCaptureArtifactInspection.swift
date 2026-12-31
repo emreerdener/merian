@@ -67,8 +67,7 @@ final class SharedMediaCaptureArtifactInspection {
         let opening = initialErasure ? nil : try await files.open(context: context, profile: profile, checkpoint: checkpoint)
         let inventory: SharedMediaCaptureArtifactFiles.Inventory
         if let opening { inventory = opening.inventory } else {
-            inventory = try await files.verify(context: context, profile: profile,
-                requireExactReadyIdentity: true, checkpoint: checkpoint)
+            inventory = try await files.verify(context: context, profile: profile, checkpoint: checkpoint)
         }
         if inventory.ambiguousEmptyPartials != 0, !initialErasure {
             guard inventory.ambiguousEmptyPartials == 1, let cleanupTarget else { throw SharedMediaStorageFailure.closed }
@@ -91,8 +90,7 @@ final class SharedMediaCaptureArtifactInspection {
         if let opening {
             try await files.close(opening, context: fresh, profile: profile, checkpoint: checkpoint)
         } else {
-            guard try await files.verify(context: fresh, profile: profile,
-                requireExactReadyIdentity: true, checkpoint: checkpoint) == inventory else {
+            guard try await files.verify(context: fresh, profile: profile, checkpoint: checkpoint) == inventory else {
                 throw SharedMediaStorageFailure.stale
             }
         }

@@ -108,24 +108,46 @@ struct SharedMediaCaptureAcceptedReleaseTests {
         #expect(await cold.invalidateAndAwaitForAccountTransition())
     }
 
-    @Test func timestampChangeRetainsAcceptedOriginalsBeforeAnyReleaseIntent() async throws {
+    @Test(arguments: ["timestamp", "replacement"], [false, true])
+    func releaseAcceptsOnlyATimestampChangeOnItsOwnOriginal(_ change: String, interrupted: Bool) async throws {
         let fixture = try await fixture(), plan = fixture.plan
         try await fixture.enroll()
-        let accepted = try fixture.snapshot()
-        let first = try #require(accepted.artifacts.first)
+        let first = try #require(try fixture.snapshot().artifacts.first)
         let url = fixture.store.directory.appendingPathComponent(first.request.finalName)
         let original = try Data(contentsOf: url)
-        #expect(await fixture.owner.invalidateAndAwaitForAccountTransition())
-        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)],
-            ofItemAtPath: url.path)
-        let cold = try await fixture.store.open()
-        try await cold.resumeAppCaptureRoot()
-        #expect(cold.isReadyForCaptureDraft)
-        await #expect(throws: SharedMediaStorageFailure.conflict) {
-            _ = try await cold.releaseAppCaptureSubmission(scanID: plan.scanID, generation: plan.generation)
+        if interrupted {
+            try fixture.owner.configureCaptureAcceptedReleaseForTesting { point in
+                if point == .beforeUnlink { throw SharedMediaStorageFailure.unavailable }
+            }
+            await #expect(throws: (any Error).self) {
+                _ = try await fixture.owner.releaseAppCaptureSubmission(scanID: plan.scanID, generation: plan.generation)
+            }
         }
-        #expect(try fixture.snapshot() == accepted)
-        #expect(try Data(contentsOf: url) == original)
+        let held = try fixture.snapshot()
+        #expect((held.release != nil) == interrupted)
+        #expect(await fixture.owner.invalidateAndAwaitForAccountTransition())
+        let moved = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: moved) }
+        if change == "timestamp" {
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)],
+                ofItemAtPath: url.path)
+        } else {
+            try FileManager.default.moveItem(at: url, to: moved)
+            try original.write(to: url)
+        }
+        let cold = try await fixture.store.open()
+        if change == "timestamp" {
+            let released = try await cold.releaseAppCaptureSubmission(scanID: plan.scanID, generation: plan.generation)
+            #expect(released.releasedRevision != nil)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.store.directory.path).isEmpty)
+            #expect(try fixture.snapshot().artifacts.allSatisfy { $0.acceptedRelease?.releasedRevision != nil })
+        } else {
+            await #expect(throws: SharedMediaStorageFailure.conflict) {
+                _ = try await cold.releaseAppCaptureSubmission(scanID: plan.scanID, generation: plan.generation)
+            }
+            #expect(try fixture.snapshot() == held)
+            #expect(try Data(contentsOf: url) == original)
+        }
         #expect(await cold.invalidateAndAwaitForAccountTransition())
     }
 

@@ -169,6 +169,42 @@ struct CaptureInitialPreparedRecoveryTests {
         #expect(await cold.invalidateAndAwaitForAccountTransition())
     }
 
+    @Test func changedTimestampsDoNotBlockAnAbandonedPreparation() async throws {
+        let store = try await SharedMediaCaptureArtifactWriterTests.Store(), owner = try await store.open()
+        let session = CaptureInitialDraftSession(identity: .init(ownerID: store.base.ownerID,
+            scanID: store.input.scanID, generation: store.input.submissionGeneration), requireCurrent: {}, resolveOwner: { owner })
+        let bytes = try image()
+        let recipe = SharedMediaNativePreparationRecipe(format: .selectedStillImage, isPro: false,
+            cropDisplaySize: 100, quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0,
+            sourceSelection: .init(x: 0.2, y: 0.2, width: 0.6, height: 0.6, source: .userSelection))
+        let source = try await session.retain(itemID: UUID(), bytes: bytes, role: .sourceImage,
+            contentType: "image/jpeg", context: .init(origin: .imported, cameraVerticalCenter: nil), review: .photo(recipe))
+        let plan = try await session.prepare(items: [.photo(source, recipe)])
+        try owner.configureCaptureArtifactWritingForTesting { point in
+            if point == .afterReadySave { throw SharedMediaStorageFailure.unavailable }
+        }
+        await #expect(throws: (any Error).self) {
+            _ = try await session.accept(context: SharedMediaCaptureSubmissionContextTests.context(plan))
+        }
+        let read = ModelContext(store.container); read.autosaveEnabled = false
+        let saved = try #require(try SharedMediaCaptureDraftJournalReceipt.matching(scanID: plan.scanID,
+            generation: plan.generation, context: read))
+        #expect(try store.rows().filter { $0.roleRaw == "prepared_image" }.map(\.phaseRaw) == ["ready"])
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+        for name in try FileManager.default.contentsOfDirectory(atPath: store.directory.path) {
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)],
+                ofItemAtPath: store.directory.appendingPathComponent(name).path)
+        }
+        let cold = try await store.open()
+        try await cold.resumeAppCaptureRoot()
+        let reopened = try await CaptureInitialDraftSession.reopen(saved, requireCurrent: {}, resolveOwner: { cold })
+        try await reopened.abortPreparation()
+        #expect(reopened.journal?.value.phase == .editing)
+        #expect(try store.rows().filter { $0.roleRaw == "prepared_image" }.map(\.phaseRaw) == ["released"])
+        #expect(try await reopened.read(source) == bytes)
+        #expect(await cold.invalidateAndAwaitForAccountTransition())
+    }
+
     private func image() throws -> Data {
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
         return try #require(UIGraphicsImageRenderer(size: .init(width: 80, height: 80), format: format).image { context in

@@ -56,6 +56,48 @@ struct CaptureSourceDiscardTests {
         #expect(await cold.invalidateAndAwaitForAccountTransition())
     }
 
+    /// The system can change a saved file's timestamps without changing the
+    /// file. Another file under the same name must still survive.
+    @Test(arguments: ["timestamp", "replacement", "length"], [false, true])
+    func discardAcceptsOnlyATimestampChangeOnItsOwnFile(_ change: String, interrupted: Bool) async throws {
+        let store = try await Store(), owner = try await store.open()
+        let source = CaptureDraftSourceBindingTests().source(store)
+        _ = try await owner.materializeAppCaptureSource(source, bytes: store.bytes)
+        let receipt = try SharedMediaCaptureArtifactLedger.auditReceipt(#require(try store.rows().first))
+        let file = store.directory.appendingPathComponent(receipt.request.finalName)
+        if interrupted {
+            try owner.configureCaptureSourceDiscardForTesting { point in
+                if point == .beforeUnlink { throw SharedMediaStorageFailure.unavailable }
+            }
+            await #expect(throws: SharedMediaStorageFailure.unavailable) { try await owner.discardAppCaptureSource(source) }
+        }
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+        let moved = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: moved) }
+        switch change {
+        case "timestamp":
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)],
+                ofItemAtPath: file.path)
+        case "replacement":
+            try FileManager.default.moveItem(at: file, to: moved)
+            try store.bytes.write(to: file)
+        default:
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.seekToEnd(); try handle.write(contentsOf: Data([1])); try handle.close()
+        }
+        let cold = try await store.open()
+        if change == "timestamp" {
+            try await cold.discardAppCaptureSource(source)
+            #expect(!FileManager.default.fileExists(atPath: file.path))
+            #expect(try store.rows().first?.phaseRaw == "released")
+        } else {
+            await #expect(throws: SharedMediaStorageFailure.conflict) { try await cold.discardAppCaptureSource(source) }
+            #expect(FileManager.default.fileExists(atPath: file.path))
+            #expect(try store.rows().first?.phaseRaw != "released")
+        }
+        #expect(await cold.invalidateAndAwaitForAccountTransition())
+    }
+
     @Test func discardAndFinalBindingHavePermanentMutuallyExclusiveOutcomes() async throws {
         let store = try await Store(), owner = try await store.open(), fixture = CaptureDraftSourceBindingTests()
         let removed = fixture.source(store), retained = fixture.source(store, ordinal: 1)

@@ -210,11 +210,9 @@ final class SharedMediaCaptureArtifactFiles {
     /// Both forward and reverse joins are mandatory. Only ready files with a
     /// changed timestamp need an additional invocation-local identity receipt.
     func verify(context: ModelContext, profile: SharedMediaNativeAppProfile,
-                requireExactReadyIdentity: Bool = false,
                 checkpoint: () throws -> Void = {}) async throws -> Inventory {
         try finishRemovals(context.container)
-        return try await verify(context: context, profile: profile, erasure: nil,
-            requireExactReadyIdentity: requireExactReadyIdentity, checkpoint: checkpoint)
+        return try await verify(context: context, profile: profile, erasure: nil, checkpoint: checkpoint)
     }
 
     /// Opens a bracket: every row is audited once and every live file is hashed
@@ -225,7 +223,7 @@ final class SharedMediaCaptureArtifactFiles {
         // Read ahead of hashing, so an equal stamp at the end covers it too.
         let stamp = physicalStamp()
         let inventory = try await verify(context: context, profile: profile, erasure: nil,
-            requireExactReadyIdentity: false, closesBracket: stamp == nil, checkpoint: checkpoint)
+            closesBracket: stamp == nil, checkpoint: checkpoint)
         return .init(inventory: inventory, stamp: stamp)
     }
 
@@ -246,7 +244,7 @@ final class SharedMediaCaptureArtifactFiles {
         var readyFiles: [UUID: SharedMediaInboxFileIdentity] = [:]
         let ledger = try SharedMediaCaptureArtifactStoreAudit.verify(context: context, profile: profile,
             rootBindingSHA256: rootBindingSHA256, checkpoint: current) { value in
-                let observed = try self.observe(value, allowTimestampDrift: true)
+                let observed = try self.observe(value)
                 readyFiles[value.request.id] = observed.timestampDrift
                 physical = try SharedMediaStoragePolicy.add(physical, observed.bytes)
                 if observed.ambiguous { ambiguous = try SharedMediaStoragePolicy.add(ambiguous, 1) }
@@ -261,13 +259,12 @@ final class SharedMediaCaptureArtifactFiles {
     func verifyForErasure(context: ModelContext, erasure: SharedMediaNativeErasureAuditScope,
                           checkpoint: () throws -> Void) async throws -> Inventory {
         try finishRemovals(context.container)
-        return try await verify(context: context, profile: erasure.profile, erasure: erasure,
-            requireExactReadyIdentity: true, checkpoint: checkpoint)
+        return try await verify(context: context, profile: erasure.profile, erasure: erasure, checkpoint: checkpoint)
     }
 
     private func verify(context: ModelContext, profile: SharedMediaNativeAppProfile,
-                        erasure: SharedMediaNativeErasureAuditScope?, requireExactReadyIdentity: Bool,
-                        closesBracket: Bool = true, checkpoint: () throws -> Void) async throws -> Inventory {
+                        erasure: SharedMediaNativeErasureAuditScope?, closesBracket: Bool = true,
+                        checkpoint: () throws -> Void) async throws -> Inventory {
         var physical: Int64 = 0, ambiguous: Int64 = 0
         var readyFiles: [UUID: SharedMediaInboxFileIdentity] = [:]
         func current() throws { try checkpoint(); try checkAuditRead(); try erasure?.requireCurrent(context) }
@@ -290,7 +287,7 @@ final class SharedMediaCaptureArtifactFiles {
         try check(); try current()
         let namespaceStamp = try directoryStamp()
         let ledger = try audit { value in
-            let observed = try self.observe(value, allowTimestampDrift: !requireExactReadyIdentity)
+            let observed = try self.observe(value)
             readyFiles[value.request.id] = observed.timestampDrift
             physical = try SharedMediaStoragePolicy.add(physical, observed.bytes)
             if observed.ambiguous { ambiguous = try SharedMediaStoragePolicy.add(ambiguous, 1) }
@@ -327,7 +324,7 @@ final class SharedMediaCaptureArtifactFiles {
         // only reuse, and it re-proves the controls, header and files first.
         var finalPhysical: Int64 = 0, finalAmbiguous: Int64 = 0
         let finalLedger = try audit { value in
-            let observed = try self.observe(value, allowTimestampDrift: !requireExactReadyIdentity)
+            let observed = try self.observe(value)
             guard observed.timestampDrift == readyFiles[value.request.id] else { throw SharedMediaStorageFailure.stale }
             finalPhysical = try SharedMediaStoragePolicy.add(finalPhysical, observed.bytes)
             if observed.ambiguous { finalAmbiguous = try SharedMediaStoragePolicy.add(finalAmbiguous, 1) }
@@ -344,23 +341,24 @@ final class SharedMediaCaptureArtifactFiles {
 
     /// An empty partial without a saved inode stays ambiguous. Reporting it
     /// never upgrades the reservation to writing or grants cleanup authority.
-    func inspect(_ value: SharedMediaCaptureArtifactLedger.Snapshot,
-                 byteVerifiedReadyFile: SharedMediaInboxFileIdentity? = nil) throws -> (bytes: Int64, ambiguous: Bool) {
+    /// Every removal inspects here after an audit has hashed the ready file, so
+    /// a changed timestamp on the same file cannot block that removal.
+    func inspect(_ value: SharedMediaCaptureArtifactLedger.Snapshot) throws -> (bytes: Int64, ambiguous: Bool) {
         try check()
-        let observed = try inspectAuditRead(value, byteVerifiedReadyFile: byteVerifiedReadyFile)
+        let observed = try observe(value)
         try check()
-        return observed
+        return (observed.bytes, observed.ambiguous)
     }
 
     /// The same inspection for one row of an audit that `verify` brackets.
     func inspectAuditRead(_ value: SharedMediaCaptureArtifactLedger.Snapshot,
                           byteVerifiedReadyFile: SharedMediaInboxFileIdentity? = nil) throws -> (bytes: Int64, ambiguous: Bool) {
-        let observed = try observe(value, allowTimestampDrift: byteVerifiedReadyFile != nil)
+        let observed = try observe(value)
         guard observed.timestampDrift == byteVerifiedReadyFile else { throw SharedMediaStorageFailure.stale }
         return (observed.bytes, observed.ambiguous)
     }
 
-    private func observe(_ value: SharedMediaCaptureArtifactLedger.Snapshot, allowTimestampDrift: Bool) throws -> Observation {
+    private func observe(_ value: SharedMediaCaptureArtifactLedger.Snapshot) throws -> Observation {
         try checkAuditRead()
         let request = value.request
         try request.validate()
@@ -370,10 +368,8 @@ final class SharedMediaCaptureArtifactFiles {
         if let release = value.acceptedRelease {
             guard let stage = value.stage, let remote = value.remoteStage else { throw SharedMediaStorageFailure.conflict }
             try release.validate(request: request, stage: stage, remote: remote)
-            guard partial == nil,
-                  release.releasedRevision == nil ? (final == nil || final?.exact == release.member.finalIdentity) : final == nil else {
-                throw SharedMediaStorageFailure.conflict
-            }
+            guard partial == nil, release.releasedRevision == nil || final == nil else { throw SharedMediaStorageFailure.conflict }
+            try requireRemovalTarget(final, saved: release.member.finalIdentity)
             try checkAuditRead()
             return .init(bytes: final?.bytes ?? 0)
         }
@@ -382,8 +378,8 @@ final class SharedMediaCaptureArtifactFiles {
             if retirement.releasedRevision != nil {
                 guard partial == nil, final == nil else { throw SharedMediaStorageFailure.conflict }
             } else {
-                guard partial == nil || partial?.exact == retirement.partialIdentity,
-                      final == nil || final?.exact == retirement.finalIdentity else { throw SharedMediaStorageFailure.conflict }
+                try requireRemovalTarget(partial, saved: retirement.partialIdentity)
+                try requireRemovalTarget(final, saved: retirement.finalIdentity)
             }
             try checkAuditRead()
             return .init(bytes: (partial ?? final)?.bytes ?? 0)
@@ -402,7 +398,7 @@ final class SharedMediaCaptureArtifactFiles {
             guard present.bytes <= request.byteCount else { throw SharedMediaStorageFailure.conflict }
             if final != nil, present.bytes != request.byteCount { throw SharedMediaStorageFailure.conflict }
         case .ready:
-            let ready = try requireReadyFile(value, partial: partial, final: final, allowTimestampDrift: allowTimestampDrift)
+            let ready = try requireReadyFile(value, partial: partial, final: final)
             try checkAuditRead()
             return .init(bytes: ready.bytes, timestampDrift: ready.exact == value.stage?.finalIdentity ? nil : ready)
         }
@@ -411,8 +407,8 @@ final class SharedMediaCaptureArtifactFiles {
     }
 
     private func requireReadyFile(_ value: SharedMediaCaptureArtifactLedger.Snapshot,
-                                  partial: SharedMediaInboxFileIdentity?, final: SharedMediaInboxFileIdentity?,
-                                  allowTimestampDrift: Bool) throws -> SharedMediaInboxFileIdentity {
+                                  partial: SharedMediaInboxFileIdentity?,
+                                  final: SharedMediaInboxFileIdentity?) throws -> SharedMediaInboxFileIdentity {
         guard let stage = value.stage, stage.phase == .complete, let saved = stage.finalIdentity else {
             throw SharedMediaStorageFailure.conflict
         }
@@ -426,13 +422,12 @@ final class SharedMediaCaptureArtifactFiles {
             throw SharedMediaStorageFailure.conflict
         }
         if final.exact != saved {
-            guard allowTimestampDrift else { throw SharedMediaStorageFailure.conflict }
             do { try requireInode(final, saved: saved) } catch {
                 SharedMediaOpeningDiagnostics.captureReadyFile(.identityChanged)
                 throw error
             }
-            // Only an audited read may hold this result. It still has to prove
-            // the saved bytes and the exact current stamp on one descriptor.
+            // An audit or read still has to prove the saved bytes and the exact
+            // current stamp on one descriptor before it returns this file.
         }
         return final
     }
@@ -443,8 +438,15 @@ final class SharedMediaCaptureArtifactFiles {
         guard !value.isRetiring, value.request.format == .draftSourceV1, value.remoteStage == nil else {
             throw SharedMediaStorageFailure.closed
         }
+        return try removalIdentities(value)
+    }
+
+    /// A ready file keeps the identity saved with its receipt, even when the
+    /// system has changed its timestamps since. Other files use the current one.
+    private func removalIdentities(_ value: SharedMediaCaptureArtifactLedger.Snapshot) throws -> (partial: String?, final: String?) {
         _ = try inspect(value)
-        return (try identity(value.request.partialName)?.exact, try identity(value.request.finalName)?.exact)
+        let final = try value.phase == .ready ? value.stage?.finalIdentity : identity(value.request.finalName)?.exact
+        return (try identity(value.request.partialName)?.exact, final)
     }
 
     /// Descriptive leaves for a separately audited, frozen erasure graph.
@@ -462,8 +464,7 @@ final class SharedMediaCaptureArtifactFiles {
                                    preparationSHA256: String, context: ModelContext) throws -> (partial: String?, final: String?) {
         guard !value.isRetiring, value.remoteStage == nil else { throw SharedMediaStorageFailure.closed }
         try SharedMediaCapturePreparedAttempt.requireAbortMember(value.request, digest: preparationSHA256, context: context)
-        _ = try inspect(value)
-        return (try identity(value.request.partialName)?.exact, try identity(value.request.finalName)?.exact)
+        return try removalIdentities(value)
     }
 
     func unlinkDiscardedSource(_ value: SharedMediaCaptureArtifactLedger.Snapshot) throws {
@@ -473,7 +474,7 @@ final class SharedMediaCaptureArtifactFiles {
         for (name, expected) in paths {
             try check()
             if let present = try identity(name) {
-                guard present.exact == expected else { throw SharedMediaStorageFailure.conflict }
+                try requireRemovalTarget(present, saved: expected)
                 guard unlinkat(child, name, 0) == 0 else { throw SharedMediaStorageFailure.unavailable }
             }
         }
@@ -493,7 +494,7 @@ final class SharedMediaCaptureArtifactFiles {
         _ = try inspect(value)
         try check()
         if let present = try identity(value.request.finalName) {
-            guard present.exact == release.member.finalIdentity else { throw SharedMediaStorageFailure.conflict }
+            try requireRemovalTarget(present, saved: release.member.finalIdentity)
             guard unlinkat(child, value.request.finalName, 0) == 0 else { throw SharedMediaStorageFailure.unavailable }
         }
         guard fsync(child) == 0 else { throw SharedMediaStorageFailure.unavailable }
@@ -512,7 +513,7 @@ final class SharedMediaCaptureArtifactFiles {
               !artifact.isRetiring, artifact.phase == .ready else { throw SharedMediaStorageFailure.conflict }
         try check()
         let expected = try requireReadyFile(artifact, partial: identity(request.partialName),
-            final: identity(request.finalName), allowTimestampDrift: true)
+            final: identity(request.finalName))
         let context = ModelContext(container); context.autosaveEnabled = false
         guard try SharedMediaCaptureArtifactLedger.read(id: request.id, profile: authority.profile,
             rootBindingSHA256: rootBindingSHA256, context: context) == artifact else { throw SharedMediaStorageFailure.stale }
@@ -525,6 +526,15 @@ final class SharedMediaCaptureArtifactFiles {
             throw SharedMediaStorageFailure.stale
         }
         return bytes
+    }
+
+    /// A saved removal may only unlink the same device, inode and length. The
+    /// system can change timestamps without changing the file.
+    private func requireRemovalTarget(_ observed: SharedMediaInboxFileIdentity?, saved: String?) throws {
+        guard let observed else { return }
+        guard let saved else { throw SharedMediaStorageFailure.conflict }
+        try requireInode(observed, saved: saved)
+        guard String(observed.bytes) == saved.split(separator: ":")[2] else { throw SharedMediaStorageFailure.conflict }
     }
 
     private func requireInode(_ observed: SharedMediaInboxFileIdentity, saved: String) throws {

@@ -144,7 +144,7 @@ struct SharedMediaCaptureArtifactFilesTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: store.namespace.path) == names)
     }
 
-    @Test func timestampChangeRequiresByteProofAndGrantsNoDiscardAuthority() async throws {
+    @Test func timestampChangeRequiresByteProofAndKeepsTheSavedReceipt() async throws {
         let store = try Store()
         _ = try store.finish()
         let receipt = try SharedMediaCaptureArtifactLedger.receipt(store.ledger.row)
@@ -155,10 +155,8 @@ struct SharedMediaCaptureArtifactFilesTests {
         let verified = try await store.audit()
         #expect(verified.byteVerifiedReadyFiles[store.request.id]?.exact == currentIdentity)
         #expect(try SharedMediaCaptureArtifactLedger.receipt(store.ledger.row) == receipt)
-        #expect(throws: SharedMediaStorageFailure.conflict) { _ = try store.files.inspect(receipt) }
-        await #expect(throws: SharedMediaStorageFailure.conflict) {
-            _ = try await store.files.verify(context: store.ledger.context, profile: store.request.profile, requireExactReadyIdentity: true)
-        }
+        #expect(try store.files.inspect(receipt).bytes == 48)
+        #expect(try store.files.erasureEntries(receipt).last?.identity == currentIdentity)
         defer { store.files.afterByteAudit = nil }
         store.files.afterByteAudit = {
             try FileManager.default.setAttributes([.modificationDate: date.addingTimeInterval(1)], ofItemAtPath: store.final.path)

@@ -186,6 +186,53 @@ struct CaptureInitialDraftRecoveryTests {
         #expect(await owner.invalidateAndAwaitForAccountTransition())
     }
 
+    /// Four captures that cannot be deleted fill every slot and block all new
+    /// photos. `marked` and `interrupted` are deletes that stopped part-way.
+    @Test(arguments: ["saved", "marked", "interrupted"])
+    func deletingCapturesWithChangedTimestampsFreesEverySlot(_ stage: String) async throws {
+        let store = try await Store(), owner = try await store.open()
+        for _ in 0..<PhotoPreparationPolicy.maximumPackages {
+            let draft = makeSession(store, owner: owner)
+            _ = try await draft.retainSources([cameraStill().request], coalesceNewStill: true)
+            guard stage != "saved" else { continue }
+            let saved = try #require(draft.journal)
+            var sources = saved.value.sources
+            for index in sources.indices { sources[index].state = .discarding }
+            _ = try await owner.saveAppCaptureDraftJournal(scanID: draft.identity.scanID,
+                generation: draft.identity.generation, replacing: saved, sources: sources, items: saved.value.items)
+            guard stage == "interrupted" else { continue }
+            try owner.configureCaptureSourceDiscardForTesting { point in
+                if point == .beforeUnlink { throw SharedMediaStorageFailure.unavailable }
+            }
+            await #expect(throws: SharedMediaStorageFailure.unavailable) {
+                try await owner.discardAppCaptureSource(sources[0].input)
+            }
+            try owner.configureCaptureSourceDiscardForTesting(nil)
+        }
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+        for name in try FileManager.default.contentsOfDirectory(atPath: store.directory.path) {
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)],
+                ofItemAtPath: store.directory.appendingPathComponent(name).path)
+        }
+        let cold = try await store.open()
+        await #expect(throws: SharedMediaStorageFailure.capacity) {
+            _ = try await makeSession(store, owner: cold).retainSources([cameraStill().request], coalesceNewStill: true)
+        }
+        let access = CaptureInitialDraftAccess(ownerID: store.base.ownerID, requireCurrent: {}) { _ in cold }
+        for entry in try await access.savedEntries() {
+            let session = try await access.resume(entry)
+            for itemID in Set(session.sources.map(\.itemID)) { try await session.discard(itemID: itemID) }
+        }
+        let library = CaptureLibraryDraftStore().projection(container: store.container, ownerID: store.base.ownerID,
+            openGeneration: nil, parked: [])
+        #expect(library.drafts.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: store.directory.path).isEmpty)
+        let next = cameraStill(), session = makeSession(store, owner: cold)
+        let input = try #require(try await session.retainSources([next.request], coalesceNewStill: true).first)
+        #expect(try await session.read(input) == next.request.bytes)
+        #expect(await cold.invalidateAndAwaitForAccountTransition())
+    }
+
     private func makeSession(_ store: Store, owner: SharedMediaNativeOriginalOwner) -> CaptureInitialDraftSession {
         .init(identity: .init(ownerID: store.base.ownerID, scanID: UUID(), generation: UUID()),
             requireCurrent: {}, resolveOwner: { owner })

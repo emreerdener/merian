@@ -155,6 +155,35 @@ struct NativeErasureParentTests {
         }
     }
 
+    @Test(arguments: ["timestamp", "replacement"])
+    func erasureAcceptsOnlyATimestampChangeOnACaptureOriginal(change: String) async throws {
+        let fixture = try Fixture(); _ = try await fixture.prepareSources(capture: .afterMarker)
+        let paths = try await fixture.captureOriginals()
+        if change == "timestamp" {
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)],
+                ofItemAtPath: paths.final.path)
+        } else {
+            let bytes = try Data(contentsOf: paths.final)
+            try FileManager.default.moveItem(at: paths.final,
+                to: fixture.parent.deletingLastPathComponent().appendingPathComponent("preserved-final"))
+            try bytes.write(to: paths.final)
+        }
+        let parent = try fixture.open()
+        if change == "timestamp" {
+            let completion = try await SharedMediaNativeLibraryErasure.erase(container: fixture.container,
+                parent: parent, operationID: fixture.operationID)
+            try completion.validate(in: fixture.container)
+            #expect(!FileManager.default.fileExists(atPath: paths.final.path))
+        } else {
+            await #expect(throws: (any Error).self) {
+                _ = try await SharedMediaNativeLibraryErasure.erase(container: fixture.container,
+                    parent: parent, operationID: fixture.operationID)
+            }
+            #expect(FileManager.default.fileExists(atPath: paths.final.path))
+            #expect(try ModelContext(fixture.container).fetchCount(FetchDescriptor<SharedMediaNativeErasurePageRecord>()) == 0)
+        }
+    }
+
     @Test(arguments: ["parent", "row", "scope", "runtime"])
     func absentParentProbeRetainsFenceAndRejectsNewLiability(change: String) throws {
         let fixture = try Fixture(createParent: false)
