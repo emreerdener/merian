@@ -87,6 +87,38 @@ struct CaptureInitialDraftRecoveryTests {
         let remaining = library.projection(container: store.container, ownerID: ownerID,
             openGeneration: open.identity.generation, parked: [])
         #expect(remaining.drafts.map(\.identity) == [audio.identity])
+        #expect(library.previews.isEmpty)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
+    @Test func acceptedPhotoKeepsItsLibraryPictureWhileStorageCannotBeRead() async throws {
+        let store = try await Store(), owner = try await store.open(), ownerID = store.base.ownerID
+        let session = makeSession(store, owner: owner), still = cameraStill()
+        async let pixels = CaptureInitialPhotoPresentation().prepareStill(still.request.bytes, recipe: still.recipe)
+        let input = try #require(try await session.retainSources([still.request], coalesceNewStill: true).first)
+        let image = try await CaptureInitialDraftPresentation.cameraStill(itemID: still.request.itemID, input: input,
+            prepared: pixels, receipt: #require(session.journal))
+        var staged = StagedCapture(); staged.images = [image]
+        let plan = try await session.prepare(items: [.photo(input, still.recipe)])
+        _ = try await session.accept(context: SharedMediaCaptureSubmissionContextTests.context(plan))
+
+        let library = CaptureLibraryDraftStore()
+        library.remember(staged, journal: try #require(session.journal).value, ownerID: ownerID)
+        func read() -> CaptureLibraryDraftStore.Projection {
+            library.projection(container: store.container, ownerID: ownerID, openGeneration: nil, parked: [])
+        }
+        let listed = read()
+        #expect(listed.drafts.isEmpty)
+        #expect(listed.previewSources == [session.identity.scanID.uuidString.lowercased(): input])
+        #expect(library.previews[input.id] === image.uiImage)
+        // An upload or identification refuses this read for as long as it runs.
+        await library.loadPreviews([input]) {
+            Issue.record("Read a stored original for a picture already in memory")
+            throw SharedMediaStorageFailure.busy
+        }
+        #expect(library.previews[input.id] === image.uiImage)
+        _ = library.projection(container: store.container, ownerID: UUID(), openGeneration: nil, parked: [])
+        #expect(library.previews.isEmpty)
         #expect(await owner.invalidateAndAwaitForAccountTransition())
     }
 

@@ -99,15 +99,18 @@ uses a fresh draft identity without opening the native media store before
 capture. Retained originals appear as queued tiles in the scan library, where
 the user chooses the draft to reopen. Capture has no separate list of saved
 drafts. A draft that was never submitted uses the needs-attention tile; a saved
-Identify request uses the waiting tile. Selecting either returns to Capture and
-reopens it, unless Capture already holds other work. A capture that cannot be
-shown, such as one whose deletion stopped part-way, returns to its tile with an
-error toast; it never stays current without visible media. **Delete capture**
-discards it through the native owner. Durable journals survive a cold reopen.
-Within the same process, retry bytes and temporary video files stay attached to
-their original draft until resumed. An account change retires temporary files
-that still belong to the previous account. The existing storage limits and
-account checks apply to new saves and recovery.
+Identify request uses the waiting tile. When a photo request is accepted,
+Capture hands its in-memory thumbnail to that tile, because the stored original
+cannot be read back while the scan uploads or is being identified. Selecting
+either returns to Capture and reopens it, unless Capture already holds other
+work. A capture that cannot be shown, such as one whose deletion stopped
+part-way, returns to its tile with an error toast; it never stays current
+without visible media. **Delete capture** discards it through the native owner.
+Durable journals survive a cold reopen. Within the same process, retry bytes and
+temporary video files stay attached to their original draft until resumed. An
+account change retires temporary files that still belong to the previous
+account. The existing storage limits and account checks apply to new saves and
+recovery.
 
 ## Media preparation and failure feedback — December 1, 2026
 
@@ -122,8 +125,9 @@ disabled until the original and thumbnail are staged or an error is reported.
 Initial photo staging records local elapsed timings for draft load, shutter,
 thumbnail preparation, the original-save steps, draft notes, and the optional
 Camera Roll export. It also records the total time until staging finishes and
-whether the tray has room for another shot. Timing records omit media and
-account details.
+whether the tray has room for another shot. A photo import records the picker
+entry check, admission check, draft load, picker transfer, original save and
+Review preparation separately. Timing records omit media and account details.
 
 Opening or recovering the native Capture root synchronizes its control files.
 While that root stays locked, ledger verification checks the published control

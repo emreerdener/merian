@@ -19,6 +19,8 @@ enum SharedMediaOpeningDiagnostics {
         case initialPhotoDraftLoad, initialPhotoShutter, initialPhotoPreview
         case initialPhotoRetention, initialPhotoCameraRoll, initialPhotoNotes
         case initialPhotoBudget, initialPhotoValidate, initialPhotoPendingJournal, initialPhotoOriginalWrite, initialPhotoReadyJournal
+        case initialPhotoImportEntry, initialPhotoImportAdmission, initialPhotoImportDraftLoad
+        case initialPhotoImportTransfer, initialPhotoImportRetention, initialPhotoImportPresentation
         case sourceRecovery, evidencePreparation, acceptance, presentationRelease
         case fundingDrain, executionDrain, historyDrain, executionPage, executionClaim, executionDispatch, executionRecovery
     }

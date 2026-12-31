@@ -41,9 +41,9 @@ extension CaptureWorkspaceViewModel {
         defer { isCheckingScanAdmission = false }
 
         let flashFallbackEligible = isProspectiveFreeMediaEligible(images: prospectiveImageCount)
-        let route = await requestScanAdmission(
-            flashFallbackEligible: flashFallbackEligible
-        )
+        let route = await SharedMediaOpeningDiagnostics.captureOperation(.initialPhotoImportEntry) {
+            await requestScanAdmission(flashFallbackEligible: flashFallbackEligible)
+        }
         guard route != nil,
               !Task.isCancelled,
               !isFieldNotesOccupied,

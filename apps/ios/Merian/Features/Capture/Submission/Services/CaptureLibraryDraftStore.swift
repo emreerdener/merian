@@ -67,14 +67,27 @@ final class CaptureLibraryDraftStore {
             durable.insert(row.id)
             let value = receipt.value
             guard value.phase != .released else { continue }
-            if let source = Self.previewSource(value) { result.previewSources[value.scanID.uuidString.lowercased()] = source }
+            if let photo = Self.previewPhoto(value) { result.previewSources[value.scanID.uuidString.lowercased()] = photo.source }
             guard value.phase != .accepted, value.generation != openGeneration,
                   value.sources.contains(where: { !$0.state.isTerminal }) else { continue }
             result.drafts.append(.init(receipt: receipt))
         }
         cache = current
+        let listed = Set(result.previewSources.values.map(\.id))
+        if previews.keys.contains(where: { !listed.contains($0) }) { previews = previews.filter { listed.contains($0.key) } }
         result.drafts += parked.filter { !durable.contains($0.id) && $0.id != openGeneration }
         return result
+    }
+
+    /// The picture is already in memory when a request is accepted. Stored
+    /// originals cannot be read back during the upload and identification that
+    /// this tile waits for.
+    func remember(_ capture: StagedCapture, journal: SharedMediaCaptureDraftJournal, ownerID: UUID) {
+        guard let photo = Self.previewPhoto(journal),
+              let image = capture.images.first(where: { $0.original.id == photo.itemID })?.uiImage else { return }
+        if cachedOwner != ownerID { reset(ownerID) }
+        previews[photo.source.id] = image
+        attempted.insert(photo.source.id)
     }
 
     /// One bounded audit covers a batch. Contention retries a few times; an
@@ -112,9 +125,9 @@ final class CaptureLibraryDraftStore {
         cache = [:]; previews = [:]; attempted = []
     }
 
-    private static func previewSource(_ value: SharedMediaCaptureDraftJournal) -> Source? {
-        for case let .photo(_, sourceID, _) in value.items {
-            if let source = value.sources.first(where: { $0.input.id == sourceID && $0.state == .ready }) { return source.input }
+    private static func previewPhoto(_ value: SharedMediaCaptureDraftJournal) -> (itemID: UUID, source: Source)? {
+        for case let .photo(itemID, sourceID, _) in value.items {
+            if let source = value.sources.first(where: { $0.input.id == sourceID && $0.state == .ready }) { return (itemID, source.input) }
         }
         return nil
     }

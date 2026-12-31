@@ -242,6 +242,9 @@ extension CaptureWorkspaceViewModel {
         // editor. The completed-History worker owns originals from here.
         try requireInitialDraft(session, generation: generation)
         let scanID = session.identity.scanID.uuidString.lowercased()
+        if let journal = session.journal {
+            libraryDrafts.remember(stagedCapture, journal: journal.value, ownerID: session.identity.ownerID)
+        }
         retireMediaReview()
         stagedCapture.clearAll(); draftOwnedFiles.removeAll()
         clearFieldNotesAfterFinalMediaRemoval()
