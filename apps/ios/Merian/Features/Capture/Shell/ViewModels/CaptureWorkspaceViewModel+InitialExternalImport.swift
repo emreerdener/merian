@@ -36,7 +36,7 @@ extension CaptureWorkspaceViewModel {
                             review: .photo(.init(format: .stillImage, isPro: dependencies.scan.canStartProScan(),
                                 cropDisplaySize: 1, quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0)))
                         initialDraftPendingSources.append(input)
-                        try await input.retain(in: session)
+                        _ = try await session.retainSources([input.retention], coalesceNewStill: true)
                         initialDraftPendingSources.removeAll { $0.itemID == item.id }
                     }
                     try await persistInitialDraftNotes(session)

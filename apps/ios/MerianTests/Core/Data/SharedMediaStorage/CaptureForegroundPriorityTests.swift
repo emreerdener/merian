@@ -245,7 +245,7 @@ struct CaptureForegroundPriorityTests {
             let sources = try await fresh.retainSources([.init(itemID: item, bytes: bytes, role: .sourceImage,
                 contentType: "image/png", context: .init(origin: .camera, cameraVerticalCenter: 0.5), review: .photo(recipe))], coalesceNewStill: true)
             let saved = try #require(fresh.journal), source = try #require(sources.first)
-            let tile = try await CaptureInitialDraftPresentation.cameraStill(itemID: item, input: source, prepared: prepared, receipt: saved)
+            let tile = try await CaptureInitialDraftPresentation.newStill(itemID: item, input: source, prepared: prepared, receipt: saved)
             #expect(tile.original.id == item && tile.uiImage.size.width > 0)
             if invalidateBeforeSettlement {
                 try await owner.whileRetainingCapture(scanID: fresh.identity.scanID) {

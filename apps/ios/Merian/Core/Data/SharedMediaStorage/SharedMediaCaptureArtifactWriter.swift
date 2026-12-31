@@ -39,7 +39,7 @@ enum SharedMediaCaptureArtifactWriter {
                              journalBoundary: JournalBoundary, artifactBoundary: Boundary,
                              didSavePending: (SharedMediaCaptureDraftJournalReceipt.Snapshot) -> Void) async throws
         -> SharedMediaCaptureDraftJournalReceipt.Snapshot {
-        guard input.role == .sourceImage, input.context.origin == .camera,
+        guard input.role == .sourceImage,
               pending.scanID == input.scanID, pending.generation == input.submissionGeneration,
               let member = pending.sources.last, member.input == input, member.state == .pending,
               Array(pending.sources.dropLast()) == (expected?.value.sources ?? []),

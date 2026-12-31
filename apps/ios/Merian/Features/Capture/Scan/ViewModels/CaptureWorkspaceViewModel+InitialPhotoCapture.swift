@@ -84,7 +84,7 @@ extension CaptureWorkspaceViewModel {
                 try requireCurrentStillCapture(generation)
                 try requireInitialDraft(session, generation: draftGeneration)
                 guard let receipt = session.journal else { throw SharedMediaStorageFailure.conflict }
-                let staged = try CaptureInitialDraftPresentation.cameraStill(itemID: itemID, input: saved,
+                let staged = try CaptureInitialDraftPresentation.newStill(itemID: itemID, input: saved,
                     prepared: prepared, receipt: receipt)
                 stagedCapture.images.append(staged)
                 stagedCapture.retainedItemOrder = receipt.value.items.map(\.id)

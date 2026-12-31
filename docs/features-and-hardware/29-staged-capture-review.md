@@ -166,18 +166,20 @@ The database rows, joins and files are still read. The memory is bounded and
 cleared when the account's native owner closes or a capture is removed.
 
 A new original runs the full admission graph and capacity calculation within one
-verified storage scope. A new camera still saves the pending journal, original,
-and ready journal under one native storage lock. Read-only audit pages check the
-held store identity and exact header. Full readiness checks bracket the audit
-and gate the writes. The save carries the original and metadata charges through
-the exact ledger and journal revisions. The app prepares the thumbnail and
-bounded Review pixels during the save, then adds only the new tile when its
-digest and recipe match the ready source. It reuses the earlier tiles. Camera
-Roll export runs after staging. Submission derives its inference and display
-encodings from the retained originals, and root qualification runs when the next
-consumer needs it. When the request is accepted, the app encodes the tray's
-framed preview for the analyzing screen, which shows it until the finished scan
-has its own media.
+verified storage scope. A new photo, taken or imported, saves the pending
+journal, original, and ready journal under one native storage lock. Read-only
+audit pages check the held store identity and exact header. Full readiness
+checks bracket the audit and gate the writes. The save carries the original and
+metadata charges through the exact ledger and journal revisions. The app
+prepares the thumbnail and bounded Review pixels during the save, then adds only
+the new tile when its digest and recipe match the ready source. It reuses the
+earlier tiles. An imported photo is rendered from the bytes in memory during its
+save; Review reloads from storage only when an earlier failure left media out of
+the tray. Camera Roll export runs after staging. Submission derives its
+inference and display encodings from the retained originals, and root
+qualification runs when the next consumer needs it. When the request is
+accepted, the app encodes the tray's framed preview for the analyzing screen,
+which shows it until the finished scan has its own media.
 
 Ready replays still audit the entire root once. The saved-observations list
 audits the root before paging through journals in the same locked operation.

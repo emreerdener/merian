@@ -100,12 +100,12 @@ struct CaptureInitialDraftPresentation {
 
     /// Only the exact ready journal can promote these disposable pixels into
     /// the tray. Adding one still leaves all earlier previews and leases intact.
-    static func cameraStill(itemID: UUID, input: SharedMediaCaptureDraftSourceInput,
-                            prepared: CaptureInitialPhotoPresentation.PreparedStill,
-                            receipt: SharedMediaCaptureDraftJournalReceipt.Snapshot) throws -> StagedImage {
+    static func newStill(itemID: UUID, input: SharedMediaCaptureDraftSourceInput,
+                         prepared: CaptureInitialPhotoPresentation.PreparedStill,
+                         receipt: SharedMediaCaptureDraftJournalReceipt.Snapshot) throws -> StagedImage {
         let journal = receipt.value
         guard journal.phase == .editing, journal.frozenObservation == nil,
-              input.context.origin == .camera, prepared.recipe.format == .cameraStill,
+              (input.context.origin == .camera) == (prepared.recipe.format == .cameraStill),
               prepared.sourceSHA256 == input.sha256,
               journal.sources.contains(.init(itemID: itemID, input: input, state: .ready)),
               journal.items.contains(.photo(id: itemID, source: input.id, recipe: prepared.recipe)) else {
@@ -173,6 +173,14 @@ actor CaptureInitialPhotoPresentation {
         try Task.checkCancellation()
         let preview = Preview(original: .init(image: original), thumbnail: .init(image: thumbnail), output: nil)
         return .init(sourceSHA256: SharedMediaAcquisitionEncoding.digest(bytes), recipe: recipe, preview: preview)
+    }
+
+    /// Review opens on an imported photo's encoded crop, so it is rendered from
+    /// the bytes already in memory while the original is being saved.
+    func prepareImport(_ bytes: Data, recipe: SharedMediaNativePreparationRecipe) async throws -> PreparedStill {
+        guard recipe.format != .cameraStill else { throw SharedMediaStorageFailure.invalid }
+        return .init(sourceSHA256: SharedMediaAcquisitionEncoding.digest(bytes), recipe: recipe,
+            preview: try await make(bytes, recipe: recipe))
     }
 
     func encodeStill(_ original: SendableCGImage, center: CGFloat) -> Data? {

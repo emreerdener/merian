@@ -200,7 +200,7 @@ final class CaptureInitialDraftSession {
             throw error
         }
         let savesNewStill = coalesceNewStill && requests.count == 1 && sources.count == previousSources.count + 1
-            && requests.first?.role == .sourceImage && requests.first?.context.origin == .camera
+            && requests.first?.role == .sourceImage
             && previousJournalSources == (journal?.value.sources ?? []) && previousItems == (journal?.value.items ?? [])
         let owner = try await SharedMediaOpeningDiagnostics.observeAsync(.captureDraftOwnerAdmission) {
             try await admittedOwner(allowCaptureRecovery: savesNewStill)

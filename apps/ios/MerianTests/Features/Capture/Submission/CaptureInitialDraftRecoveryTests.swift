@@ -96,7 +96,7 @@ struct CaptureInitialDraftRecoveryTests {
         let session = makeSession(store, owner: owner), still = cameraStill()
         async let pixels = CaptureInitialPhotoPresentation().prepareStill(still.request.bytes, recipe: still.recipe)
         let input = try #require(try await session.retainSources([still.request], coalesceNewStill: true).first)
-        let image = try await CaptureInitialDraftPresentation.cameraStill(itemID: still.request.itemID, input: input,
+        let image = try await CaptureInitialDraftPresentation.newStill(itemID: still.request.itemID, input: input,
             prepared: pixels, receipt: #require(session.journal))
         var staged = StagedCapture(); staged.images = [image]
         let plan = try await session.prepare(items: [.photo(input, still.recipe)])
@@ -134,7 +134,7 @@ struct CaptureInitialDraftRecoveryTests {
             let saved = try await session.retainSources([still.request], coalesceNewStill: true)
             let input = try #require(saved.first)
             let receipt = try #require(session.journal)
-            let image = try await CaptureInitialDraftPresentation.cameraStill(itemID: still.request.itemID, input: input,
+            let image = try await CaptureInitialDraftPresentation.newStill(itemID: still.request.itemID, input: input,
                 prepared: pixels, receipt: receipt)
             print("Synthetic ready original and tray projection: \(start.duration(to: clock.now))")
             #expect(receipt.value.sources.count == originals.count + 1)
@@ -160,7 +160,7 @@ struct CaptureInitialDraftRecoveryTests {
         // PNG decoders ignore a suffix, but those bytes are a different original.
         let different = try await CaptureInitialPhotoPresentation().prepareStill(still.request.bytes + Data([0]), recipe: still.recipe)
         #expect(throws: SharedMediaStorageFailure.conflict) {
-            _ = try CaptureInitialDraftPresentation.cameraStill(itemID: still.request.itemID, input: originals[0],
+            _ = try CaptureInitialDraftPresentation.newStill(itemID: still.request.itemID, input: originals[0],
                 prepared: different, receipt: receipt)
         }
         try await owner.resumeAppCaptureRoot(waitForDraftSlot: true)
@@ -176,6 +176,48 @@ struct CaptureInitialDraftRecoveryTests {
         }
         #expect(try store.rows().count == photos.count)
         #expect(await cold.invalidateAndAwaitForAccountTransition())
+    }
+
+    /// An import saves like a camera photo and opens Review from memory. The
+    /// tile must still match one read back from storage.
+    @Test func importedPhotosStageFromMemoryAndMatchTheirStoredOriginals() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let session = makeSession(store, owner: owner)
+        let recipe = SharedMediaNativePreparationRecipe(format: .stillImage, isPro: false, cropDisplaySize: 1,
+            quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0)
+        let bytes = PhotoPreparationTestHarness.image()
+        var staged: [StagedImage] = [], inputs: [SharedMediaCaptureDraftSourceInput] = []
+        for _ in 0..<2 {
+            let request = CaptureInitialDraftSession.Retention(itemID: UUID(), bytes: bytes, role: .sourceImage,
+                contentType: "image/png", context: .init(origin: .imported, cameraVerticalCenter: nil), review: .photo(recipe))
+            async let pixels = CaptureInitialPhotoPresentation().prepareImport(bytes, recipe: recipe)
+            let input = try #require(try await session.retainSources([request], coalesceNewStill: true).first)
+            // The one-lock save leaves the full root check to the next consumer.
+            #expect(owner.requiresCaptureRecovery && !owner.isReadyForCaptureDispatch)
+            staged.append(try await CaptureInitialDraftPresentation.newStill(itemID: request.itemID, input: input,
+                prepared: pixels, receipt: #require(session.journal)))
+            inputs.append(input)
+        }
+        let receipt = try #require(session.journal)
+        #expect(receipt.value.items.map(\.id) == staged.map(\.original.id))
+        #expect(receipt.value.sources.allSatisfy { $0.state == .ready })
+        let camera = try await CaptureInitialPhotoPresentation().prepareStill(bytes, recipe: cameraStill().recipe)
+        #expect(throws: SharedMediaStorageFailure.conflict) {
+            _ = try CaptureInitialDraftPresentation.newStill(itemID: staged[0].original.id, input: inputs[0],
+                prepared: camera, receipt: receipt)
+        }
+
+        try await owner.resumeAppCaptureRoot(waitForDraftSlot: true)
+        let stored = try await session.editingPresentation()
+        #expect(stored.capture.images.count == staged.count)
+        for (tile, reloaded) in zip(staged, stored.capture.images) {
+            #expect(tile.original.id == reloaded.original.id && tile.original.isFromGallery)
+            #expect(!tile.displayData.isEmpty && tile.displayData == reloaded.displayData)
+            #expect(tile.compressedData == reloaded.compressedData)
+        }
+        await stored.discard()
+        #expect(try await session.read(inputs[1]) == bytes)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
     }
 
     @Test func cameraStillRecoversSameOriginalAfterReadyLedgerAcknowledgementIsLost() async throws {
