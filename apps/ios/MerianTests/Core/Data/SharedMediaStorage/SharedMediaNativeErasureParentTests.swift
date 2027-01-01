@@ -150,16 +150,24 @@ struct NativeErasureParentTests {
         let suite = "merian.tests.sign-out-finished." + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
         let finished = try await SharedMediaCaptureAcceptedReleaseTests().fixture(), plan = finished.plan
-        func held() throws -> Int {
+        func signOut() throws -> LibraryMutationInventory {
             try LibraryMutationInventory.read(from: finished.store.container, sourceUserID: plan.ownerID,
-                userDefaults: defaults, erasesSharedMedia: true).localOnlyChanges
+                userDefaults: defaults, erasesSharedMedia: true)
         }
-        #expect(try held() == 1)
+        let fresh = try signOut()
+        #expect(fresh.localOnlyChanges == 1 && fresh.queuedScans == 1)
         try await finished.enroll()
-        #expect(try held() == 1)
+        let enrolled = try signOut()
+        #expect(enrolled.localOnlyChanges == 1 && enrolled.queuedScans == 1)
         let release = try await finished.owner.releaseAppCaptureSubmission(scanID: plan.scanID, generation: plan.generation)
         #expect(release.releasedRevision != nil)
-        #expect(try held() == 0)
+        let ready = try signOut()
+        #expect(ready.isReady && ready.issue == nil, "\(ready)")
+        // The finished scan keeps its queue row. A scan still to send holds sign-out.
+        let context = ModelContext(finished.store.container)
+        #expect(try context.fetchCount(FetchDescriptor<OfflineQueuedScan>()) == 1)
+        context.insert(OfflineQueuedScan()); try context.save()
+        #expect(try signOut().issue == .pendingChanges)
         #expect(await finished.owner.invalidateAndAwaitForAccountTransition())
     }
 

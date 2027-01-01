@@ -10,6 +10,7 @@ import SwiftData
 @MainActor
 enum SharedMediaCaptureRemoval {
     static let filesKey = "capture_removed_files_v1"
+    static let libraryKey = "capture_removed_library_v1"
     static let pendingCode = "capture_files_removing"
     private static let maximumFiles = 512
 
@@ -80,16 +81,19 @@ enum SharedMediaCaptureRemoval {
         let funding = try SharedMediaCaptureFundingResolution.funding(job.metadataJSON ?? "", submission: submission)
         var fields = OfflineScanJobMetadataContract.object(from: OfflineScanJobMetadataContract.settingFunding(funding, in: nil))
         fields[filesKey] = names
+        let libraryPaths = record?.capturedMediaSnapshot.localFilePaths ?? []
+        let copies = libraryPaths.filter { SharedMediaCaptureLibraryMedia.isCopy($0, scanID: key) }
+        guard copies.count <= maximumFiles else { throw SharedMediaStorageFailure.capacity }
+        if !copies.isEmpty { fields[libraryKey] = copies }
         guard let metadata = OfflineScanJobMetadataContract.json(from: fields) else { throw SharedMediaStorageFailure.conflict }
 
         job.metadataJSON = metadata; job.status = .cancelled; job.nextRunAt = nil; job.updatedAt = now
-        job.lastErrorCode = names.isEmpty ? nil : pendingCode; job.lastErrorMessage = nil
+        job.lastErrorCode = names.isEmpty && copies.isEmpty ? nil : pendingCode; job.lastErrorMessage = nil
         context.insert(OfflineQueueEvent(jobId: job.id, scanId: key, kind: .cancelled,
             message: finished ? "Scan was deleted locally." : "Queued scan was removed locally."))
         try context.deletePreferredGoalHint(scanId: key)
-        var result = Saved(submission: submission)
+        var result = Saved(submission: submission, libraryPaths: libraryPaths)
         if let record {
-            result.libraryPaths = record.capturedMediaSnapshot.localFilePaths
             result.childIDs = try LocalScanErasure.stage(record, origin: .explicitUserDeletion,
                 requestingAccountID: authority.profile.ownerID, context: context).childIDs
         }
@@ -121,16 +125,28 @@ enum SharedMediaCaptureRemoval {
         return (saved, job)
     }
 
+    private static func unfinishedRemovals(_ context: ModelContext) throws -> [OfflineJobRecord] {
+        let code = pendingCode, cancelled = OfflineJobStatus.cancelled.rawValue
+        return try context.fetch(FetchDescriptor<OfflineJobRecord>(predicate: #Predicate {
+            $0.lastErrorCode == code && $0.statusRaw == cancelled
+        }))
+    }
+
+    /// Library copies named by an unfinished removal of a finished scan.
+    static func removePendingCopies(in container: ModelContainer) throws {
+        for job in try unfinishedRemovals(ModelContext(container)) {
+            guard let scanID = job.subjectId,
+                  let names = OfflineScanJobMetadataContract.object(from: job.metadataJSON)[libraryKey] as? [String] else { continue }
+            SharedMediaCaptureLibraryMedia.remove(names.filter { SharedMediaCaptureLibraryMedia.isCopy($0, scanID: scanID) })
+        }
+    }
+
     /// Files named by an unfinished removal. A name is returned only while no
     /// ledger row owns it, so this can never select live media.
     static func pendingFiles(in container: ModelContainer) throws -> [String] {
         let context = ModelContext(container); context.autosaveEnabled = false
-        let code = pendingCode, cancelled = OfflineJobStatus.cancelled.rawValue
-        let jobs = try context.fetch(FetchDescriptor<OfflineJobRecord>(predicate: #Predicate {
-            $0.lastErrorCode == code && $0.statusRaw == cancelled
-        }))
         var result: [String] = []
-        for job in jobs {
+        for job in try unfinishedRemovals(context) {
             guard let names = OfflineScanJobMetadataContract.object(from: job.metadataJSON)[filesKey] as? [String],
                   names.count <= maximumFiles else { throw SharedMediaStorageFailure.conflict }
             let ids: [UUID] = try names.map { name in
@@ -150,7 +166,7 @@ enum SharedMediaCaptureRemoval {
         let context = ModelContext(container); context.autosaveEnabled = false
         guard let job = try context.fetchOfflineJob(id: jobID), job.lastErrorCode == pendingCode else { return }
         var fields = OfflineScanJobMetadataContract.object(from: job.metadataJSON)
-        fields.removeValue(forKey: filesKey)
+        fields.removeValue(forKey: filesKey); fields.removeValue(forKey: libraryKey)
         job.metadataJSON = OfflineScanJobMetadataContract.json(from: fields); job.lastErrorCode = nil
         try context.save()
     }
@@ -170,6 +186,7 @@ extension SharedMediaCaptureArtifactFiles {
     func finishRemovals(_ container: ModelContainer) throws {
         let names = try SharedMediaCaptureRemoval.pendingFiles(in: container)
         guard !names.isEmpty else { return }
+        try SharedMediaCaptureRemoval.removePendingCopies(in: container)
         try check()
         var changed = false
         for name in names where try identity(name) != nil {

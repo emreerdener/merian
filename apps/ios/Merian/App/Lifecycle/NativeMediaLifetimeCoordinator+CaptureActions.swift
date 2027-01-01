@@ -34,7 +34,9 @@ extension NativeMediaLifetimeCoordinator {
         let key = scanID.uuidString.lowercased()
         var childIDs: [String] = []
         do {
-            childIDs = try await admittedNativeMediaOwner().removeAppCapture(scanID: scanID, finished: finished)
+            if finished { childIDs = try await removeFinishedCapture(scanID) } else {
+                try await admittedNativeMediaOwner().removeAppCapture(scanID: scanID)
+            }
         } catch {
             // The removal may be saved even when its later cleanup was not. The
             // queue row decides; remaining files are unlinked by the next audit.
@@ -48,7 +50,20 @@ extension NativeMediaLifetimeCoordinator {
         }
         offlineQueueManager.updateUnsyncedItemCount()
         AppDIContainer.shared.appEventPublisher.send(.scanLibraryChanged)
-        if finished { await offlineQueueManager.syncPendingDeletions() }
         return true
+    }
+
+    /// A scan that finished moments ago may still be settling its allowance,
+    /// which the next drain delivers. Ask for that drain and wait briefly.
+    private func removeFinishedCapture(_ scanID: UUID) async throws -> [String] {
+        for delay in [1, 3, 6] {
+            do {
+                return try await admittedNativeMediaOwner().removeAppCapture(scanID: scanID, finished: true)
+            } catch SharedMediaStorageFailure.busy {
+                requestCaptureExecution()
+                try await Task.sleep(for: .seconds(delay))
+            }
+        }
+        return try await admittedNativeMediaOwner().removeAppCapture(scanID: scanID, finished: true)
     }
 }

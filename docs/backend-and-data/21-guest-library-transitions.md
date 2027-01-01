@@ -21,7 +21,9 @@ is not evidence of unsent work. Sign-out erases that storage before guest B can
 open it, so it asks `SharedMediaStorageLookup.hasUnfinishedWork`, which ignores
 only those bookkeeping, accepted, released and closed rows. Drafts, scans
 without a saved result, originals History has not released yet, and any state
-this build does not know still block. Every other transition, including a guest
+this build does not know still block. A finished capture also keeps its queue
+row as proof of its result; sign-out leaves that row out of its count only when
+the capture's originals are released. Every other transition, including a guest
 signing in to an existing account, keeps the storage and therefore still stops
 on any row. Cleanup itself also still requires its typed native completion while
 any row exists.

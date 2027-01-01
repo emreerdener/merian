@@ -123,6 +123,16 @@ enum SharedMediaStorageLookup {
             || context.fetchCount(FetchDescriptor<SharedMediaDerivativeWorkRecord>()) > 0
     }
 
+    /// Queue rows finished captures keep as proof of their result. Each belongs
+    /// to a submission whose originals were released; any other row is unsent.
+    static func finishedCaptureQueueRows(in context: ModelContext) throws -> Int {
+        let capture = SharedMediaCaptureAcceptance.mediaAuthority, accepted = "acceptedReleased"
+        let released = Set(try context.fetch(FetchDescriptor<SharedMediaOrdinarySubmissionRecord>(predicate: #Predicate {
+            $0.phaseRaw == accepted })).map { $0.recipientScanID.uuidString.lowercased() })
+        return try context.fetch(FetchDescriptor<OfflineQueuedScan>(predicate: #Predicate {
+            $0.mediaAuthorityRaw == capture })).filter { released.contains($0.id) }.count
+    }
+
     /// Storage support alone cannot grant transfer interpretation or deletion.
     /// Includes foreign/unanchored rows: absence of a known inventory is not
     /// evidence that a destination copy or its source hold is unowned.

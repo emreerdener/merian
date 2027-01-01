@@ -78,8 +78,9 @@ one-way.
   files named by an unfinished removal, so a crash after the save is finished on
   the next open. A finished scan needs `finished: true`: its library record,
   history and saved media leave in the same save, which also queues the person's
-  explicit cloud deletion. Until the scan's allowance is settled it reports
-  busy.
+  explicit cloud deletion. The note also names the library copies, so a crash
+  cannot leave them behind. Until the scan's allowance is settled it reports
+  busy; the app asks for that settlement and retries for a few seconds.
 - **Library media.** Private originals are released once History holds them.
   Before a result is saved, `SharedMediaCaptureLibraryMedia` writes ordinary
   copies of the prepared photo, recordings and playback video to Documents, and

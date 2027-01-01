@@ -64,7 +64,8 @@ struct ScanLifecycleNetworkArchitectureTests {
         #expect(bulk.contains("requiredVideoCount > 0") && !bulk.contains("recovery_scan"))
         let deletion = try method("deleteScan", in: endpoint)
         try expectOrder([
-            "try await performAuthenticatedJSONDataPost(", #"payload: ["scanId": scanId]"#,
+            #"var payload: [String: Any] = ["scanId": scanId]"#, #"if includesHistory { payload["includesHistory"] = true }"#,
+            "try await performAuthenticatedJSONDataPost(", "payload: payload",
             "expectedAuthUserID: expectedOwnerID",
             "allowsUnauthorizedSessionRecovery: expectedOwnerID == nil",
             "try ScanLifecycleResponseDecoder.confirmDeletion(from: data)", "MerianLog.network.debug"

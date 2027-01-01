@@ -74,10 +74,17 @@ enum SharedMediaCaptureLibraryMedia {
 
     /// Copies left by an attempt whose result was never saved.
     static func discard(_ submission: SharedMediaCaptureSubmission) {
-        for upload in (try? submission.plan().uploads) ?? [] {
-            guard let name = try? fileName(upload.artifact, scanID: submission.scanID) else { continue }
-            try? FileManager.default.removeItem(at: URL.documentsDirectory.appendingPathComponent(name))
-        }
+        remove(((try? submission.plan().uploads) ?? []).compactMap { try? fileName($0.artifact, scanID: submission.scanID) })
+    }
+
+    static func remove(_ names: [String]) {
+        for name in names { try? FileManager.default.removeItem(at: URL.documentsDirectory.appendingPathComponent(name)) }
+    }
+
+    /// A flat app-made name that starts with its scan. Nothing else may be
+    /// removed on the word of a saved note.
+    static func isCopy(_ name: String, scanID: String) -> Bool {
+        name.hasPrefix(scanID + "_") && !name.contains("/") && FileIOActor.isSavedMediaName(name)
     }
 
     static func fileName(_ artifact: Artifact, scanID: UUID) throws -> String {

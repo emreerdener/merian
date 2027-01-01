@@ -69,8 +69,15 @@ struct NonBiologicalDependencies {
                     payloads: payloads, requestingAccountID: lease?.session.userID
                 )
                 await container.offlineQueueManager.finishReanalysisErasure(result.childIDs, in: modelContainer)
+                var kept = 0
                 for capture in result.captureIDs {
-                    _ = await container.offlineQueueManager.finishedCaptureRemoval?(capture)
+                    let removed = await container.offlineQueueManager.finishedCaptureRemoval?(capture) ?? false
+                    if !removed { kept += 1 }
+                }
+                guard kept == 0 else {
+                    // The other scans are gone. Finish their files, then say that not all were.
+                    await FileIOActor.shared.deleteFiles(at: result.localMediaPaths)
+                    throw SharedMediaStorageFailure.busy
                 }
                 return result.localMediaPaths
             },

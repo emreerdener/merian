@@ -122,8 +122,9 @@ struct LibraryMutationInventory: Equatable, Sendable {
             guard pendingJobCount > 0 else { throw ObservationHistoryError.resultConflict }
             pendingJobCount -= 1
         }
+        let finishedCaptures = try erasesSharedMedia ? SharedMediaStorageLookup.finishedCaptureQueueRows(in: context) : 0
         return try Self(
-            queuedScans: context.fetchCount(FetchDescriptor<OfflineQueuedScan>()),
+            queuedScans: context.fetchCount(FetchDescriptor<OfflineQueuedScan>()) - finishedCaptures,
             pendingJobs: pendingJobCount,
             attentionJobs: context.fetchCount(FetchDescriptor<OfflineJobRecord>(
                 predicate: #Predicate { $0.statusRaw == attention }

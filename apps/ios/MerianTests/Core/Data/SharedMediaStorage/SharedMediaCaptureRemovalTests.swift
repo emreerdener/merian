@@ -84,9 +84,11 @@ struct SharedMediaCaptureRemovalTests {
         #expect(await owner.invalidateAndAwaitForAccountTransition())
     }
 
+    /// The ordinary copies the finished scan shows, in the app's Documents.
     private func libraryFiles(_ store: Store) throws -> [String] {
         let context = ModelContext(store.container); context.autosaveEnabled = false
-        let paths = try #require(try context.fetch(FetchDescriptor<LocalScanRecord>()).first).capturedMediaSnapshot.localFilePaths
+        let record = try #require(try context.fetch(FetchDescriptor<LocalScanRecord>()).first)
+        let paths = record.capturedMediaSnapshot.localFilePaths.map { URL.documentsDirectory.appendingPathComponent($0).path }
         #expect(!paths.isEmpty && paths.allSatisfy(FileManager.default.fileExists))
         return paths
     }
@@ -143,6 +145,7 @@ struct SharedMediaCaptureRemovalTests {
         #expect(try context.fetchCount(FetchDescriptor<PendingCloudDeletionTask>()) == (kept ? 0 : 1))
         let cold = try await store.open(); try await cold.resumeAppCaptureRoot()
         if kept { try await cold.removeAppCapture(scanID: plan.scanID, finished: true) }
+        #expect(!files.contains(where: FileManager.default.fileExists), "The copies leave with the record")
         #expect(try names(store).isEmpty)
         try expectRemoved(store, plan: plan)
         #expect(await cold.invalidateAndAwaitForAccountTransition())

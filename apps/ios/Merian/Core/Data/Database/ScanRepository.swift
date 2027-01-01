@@ -506,7 +506,7 @@ final class ScanRepository {
         if origin == .explicitUserDeletion, SharedMediaConsumerAuthority.isFinishedCapture(raw: record.mediaAuthorityRaw, consumerID: record.sharedMediaConsumerID) {
             // Its native owner removes the record together with the capture's own rows and files.
             guard let capture = UUID(uuidString: record.id), let remove = offlineQueue.finishedCaptureRemoval else { return nil }
-            return Task { _ = await remove(capture) }
+            return Task { if await remove(capture) { await offlineQueue.syncPendingDeletions() } }
         }
         guard SharedMediaConsumerAuthority.permitsLegacyScanRemoval(raw: record.mediaAuthorityRaw, consumerID: record.sharedMediaConsumerID),
               (try? SharedMediaConsumerLookup.hasScanOwner(record.id, in: modelContext)) == false else { return nil }
