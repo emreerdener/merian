@@ -97,7 +97,7 @@ extension CaptureWorkspaceViewModelRefinementTests {
         model.presentCrop(for: 0)
         let review = try XCTUnwrap(model.mediaReviewSession)
         let hardware = HardwareOrchestrator(appSettings: AppSettings(), observeSystemChanges: false)
-        let host = UIHostingController(rootView: CaptureMediaReviewView(workspace: model, session: review, onSubmit: {})
+        let host = UIHostingController(rootView: ReviewTransitionTestHost(model: model)
             .environment(hardware).preferredColorScheme(.dark))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
@@ -214,6 +214,53 @@ extension CaptureWorkspaceViewModelRefinementTests {
         XCTAssertFalse(model.shouldPresentCaptureToolbarHost)
         XCTAssertEqual(toolbarMounts, 1)
         XCTAssertEqual(toolbarUnmounts, 1, "Only completed empty-draft dismissal may retire the host")
+    }
+
+    func testReviewCrossfadesUnderOneMountedToolbarAndReleasesOccupancy() async throws {
+        let model = makePhotoReviewModel(count: 1)
+        let initial = try XCTUnwrap(model.mediaReviewSession)
+        let nodeID = initial.selectedNodeID
+        model.dismissMediaReview(sessionID: initial.id)
+        XCTAssertTrue(model.finishMediaReviewDismissal(sessionID: initial.id))
+        model.isFeaturePresentationAwaitingDismissal = false // matching outer orchestration callback
+        var mounts = 0, unmounts = 0
+        var toolbarBounds = CGRect.zero
+        let hardware = HardwareOrchestrator(appSettings: AppSettings(), observeSystemChanges: false)
+        let host = UIHostingController(rootView: ReviewTransitionTestHost(model: model,
+            onMount: { mounts += 1 }, onUnmount: { unmounts += 1 },
+            onToolbarBounds: { toolbarBounds = $0 }).environment(hardware))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        window.overrideUserInterfaceStyle = .light
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true; window.rootViewController = nil }
+        try await Task.sleep(for: .milliseconds(300))
+        let captureBounds = toolbarBounds
+        XCTAssertGreaterThan(captureBounds.height, 0)
+        for _ in 0..<2 {
+            XCTAssertTrue(model.presentMediaReview(nodeID: nodeID))
+            let review = try XCTUnwrap(model.mediaReviewSession)
+            for _ in 0..<40 where window.overrideUserInterfaceStyle != .dark {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertEqual(window.overrideUserInterfaceStyle, .dark)
+            XCTAssertNil(host.presentedViewController, "Review must not cover the toolbar with a presentation")
+            XCTAssertEqual(toolbarBounds, captureBounds)
+            review.request(.addMore)
+            for _ in 0..<40 where model.mediaReviewPresentationID != nil {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertNil(model.mediaReviewSession)
+            XCTAssertNil(model.mediaReviewPresentationID)
+            XCTAssertEqual(window.overrideUserInterfaceStyle, .light, "Review must restore the app theme")
+            XCTAssertEqual(toolbarBounds, captureBounds)
+            model.isFeaturePresentationAwaitingDismissal = false
+        }
+        XCTAssertEqual(mounts, 1)
+        XCTAssertEqual(unmounts, 0)
     }
 
     private func captureNotesGeometry(_ window: UIWindow, name: String) -> UIImage {
@@ -518,6 +565,27 @@ extension CaptureWorkspaceViewModelRefinementTests {
         }
         model.presentCrop(for: 0)
         return model
+    }
+}
+
+/// Mirrors the workspace: review content below one persistent toolbar.
+@MainActor
+private struct ReviewTransitionTestHost: View {
+    let model: CaptureWorkspaceViewModel
+    var onMount: () -> Void = {}
+    var onUnmount: () -> Void = {}
+    var onToolbarBounds: (CGRect) -> Void = { _ in }
+
+    var body: some View {
+        ZStack {
+            Color.gray.ignoresSafeArea().modifier(CropSheetModifier(viewModel: model,
+                toolbarHeight: CaptureStagingToolbarMetrics.compactHeight))
+            CaptureFieldNotesOverlay(workspace: model, speechManager: model.diContainer.speechManager) {
+                CaptureObservationToolbar(workspace: model, perform: { _ in })
+                    .onAppear(perform: onMount).onDisappear(perform: onUnmount)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onToolbarBounds($0) }
+            }
+        }
     }
 }
 

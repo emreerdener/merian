@@ -2,9 +2,6 @@ import SwiftData
 import SwiftUI
 
 struct CaptureWorkspacePresentationModifier: ViewModifier {
-    @Environment(CameraManager.self) private var cameraManager
-    @Environment(\.modelContext) private var modelContext
-
     let viewModel: CaptureWorkspaceViewModel
     let messageShareCacheRecords: [LocalScanRecord]
     let defaultGeoprivacy: String
@@ -18,7 +15,6 @@ struct CaptureWorkspacePresentationModifier: ViewModifier {
     @Binding var stagedAudioReviewIndex: Int?
     @Binding var stagedVideoReviewIndex: Int?
     @Binding var showFeedbackSurvey: Bool
-    let preferredFieldTripGoal: FieldTripPreferredGoal?
     let onArmFeedbackSurveyPrompt: () -> Void
     let onFeedbackSurveyDismissal: () -> Void
     let onFeaturePresentationDismissed: () -> Void
@@ -122,19 +118,5 @@ struct CaptureWorkspacePresentationModifier: ViewModifier {
             .cameraSheetRouter(viewModel: viewModel) {
                 onRootPresentationDismissed()
             }
-            .modifier(CropSheetModifier(
-                viewModel: viewModel,
-                onReviewSubmit: {
-                        CaptureWorkspaceKeyboardService.dismissKeyboard()
-                        var draft = viewModel.descriptionDraft
-                        guard viewModel.prepareActiveStagedSubmission(descriptionDraft: &draft) else { return }
-                        await viewModel.submitStagedCapture(
-                            modelContext: modelContext,
-                            preferredGoal: preferredFieldTripGoal
-                        )
-                        cameraManager.resetZoom()
-                },
-                onDismiss: onFeaturePresentationDismissed
-            ))
     }
 }

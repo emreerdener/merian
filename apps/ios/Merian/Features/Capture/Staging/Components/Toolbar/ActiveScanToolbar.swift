@@ -10,7 +10,6 @@ struct ActiveScanToolbar: View {
     let isNotesPresented: Bool
     let allowsFrozenRequestActions: Bool
     let selectedNodeID: String?
-    let primaryActionTitle: String?
     let onAddMore: (() -> Void)?
     let onNoteTap: () -> Void
     let onUpgradeTap: () -> Void
@@ -47,7 +46,6 @@ struct ActiveScanToolbar: View {
         isNotesPresented: Bool = false,
         allowsFrozenRequestActions: Bool = false,
         selectedNodeID: String? = nil,
-        primaryActionTitle: String? = nil,
         onAddMore: (() -> Void)? = nil,
         onNoteTap: @escaping () -> Void = {},
         onUpgradeTap: @escaping () -> Void,
@@ -69,7 +67,6 @@ struct ActiveScanToolbar: View {
         self.isNotesPresented = isNotesPresented
         self.allowsFrozenRequestActions = allowsFrozenRequestActions
         self.selectedNodeID = selectedNodeID
-        self.primaryActionTitle = primaryActionTitle
         self.onAddMore = onAddMore
         self.onNoteTap = onNoteTap
         self.onUpgradeTap = onUpgradeTap
@@ -171,6 +168,7 @@ struct ActiveScanToolbar: View {
             reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.75),
             value: stagedCapture.videos.count
         )
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: selectedNodeID)
         .task {
             guard showTooltip else { return }
             dependencies.markTooltipShown()
@@ -199,7 +197,7 @@ struct ActiveScanToolbar: View {
 
     private var submitButton: some View {
         CaptureStagingSubmitButton(
-            title: primaryActionTitle ?? presentation.submitTitle,
+            title: presentation.submitTitle,
             submitAccessibilityHint: presentation.submitAccessibilityHint,
             isDisabled: (!allowsFrozenRequestActions && presentation.isSubmitDisabled) || !isSubmissionReady,
             onSubmit: onSubmit

@@ -42,6 +42,12 @@ struct CaptureWorkspaceView: View {
         (isKeyboardVisible && captureMode == .describe)
             || viewModel.shouldSuppressCaptureChromeForCrop
     }
+    /// Review fades over the chrome, so only other suppression hides it visually.
+    private var isBottomChromeTransparent: Bool {
+        shouldHideBottomChrome && viewModel.mediaReviewPresentationID == nil
+    }
+    /// A toolbar tap made while review fades out; it runs once review is released.
+    @State private var deferredToolbarAction: CapturePhotoReviewAction?
     @State private var captureGoalIndicatorExpansionState:
         CaptureGoalIndicatorExpansionState = .collapsed
 
@@ -122,14 +128,16 @@ struct CaptureWorkspaceView: View {
                 .ignoresSafeArea(.keyboard, edges: .bottom)
                 .allowsHitTesting(!viewModel.isFieldNotesOccupied && viewModel.mediaReviewPresentationID == nil)
                 .accessibilityHidden(viewModel.isFieldNotesOccupied || viewModel.mediaReviewPresentationID != nil)
-            if viewModel.mediaReviewPresentationID == nil, viewModel.shouldPresentCaptureToolbarHost {
+                .modifier(CropSheetModifier(viewModel: viewModel, toolbarHeight: stagedToolbarHeight,
+                                            onReviewSubmit: submitReviewedCapture))
+            if viewModel.shouldPresentCaptureToolbarHost {
                 CaptureFieldNotesOverlay(workspace: viewModel,
-                                         speechManager: speechManager, onNavigation: navigateNotesToolbar,
-                                         onOpenNotes: editSharedNote) {
-                    activeToolbar
+                                         speechManager: speechManager, onNavigation: performToolbarAction,
+                                         onOpenNotes: { performToolbarAction(.fieldNotes) }) {
+                    CaptureObservationToolbar(workspace: viewModel, perform: performToolbarAction)
                 }
-                .opacity(viewModel.isFieldNotesOccupied || !shouldHideBottomChrome ? 1 : 0)
-                .allowsHitTesting(viewModel.isFieldNotesOccupied || !shouldHideBottomChrome)
+                .opacity(viewModel.isFieldNotesOccupied || !isBottomChromeTransparent ? 1 : 0)
+                .allowsHitTesting(viewModel.isFieldNotesOccupied || !isBottomChromeTransparent)
             }
             if viewModel.isOpeningHistoryWorkspace || viewModel.isRestoringInitialDraft {
                 VStack(spacing: 16) {
@@ -152,6 +160,11 @@ struct CaptureWorkspaceView: View {
                     viewModel.invalidateFieldNotes(clearProgress: true)
                 }
                 viewModel.resumePendingFieldNotesIfPossible()
+            }
+            .onChange(of: viewModel.isFeaturePresentationAwaitingDismissal) { _, waiting in
+                guard !waiting, let action = deferredToolbarAction else { return }
+                deferredToolbarAction = nil
+                performToolbarAction(action)
             }
             .onChange(of: viewModel.canOpenFieldNotes) { _, ready in
                 if ready { viewModel.resumePendingFieldNotesIfPossible() }
@@ -395,6 +408,7 @@ struct CaptureWorkspaceView: View {
                         captureMode: captureMode,
                         observationContext: descriptionBinding,
                         isSuppressed: shouldHideBottomChrome,
+                        isCoveredByReview: viewModel.mediaReviewPresentationID != nil,
                         coordinator: coordinator
                     )
                     .disabled(viewModel.areCaptureActionsBlocked)
@@ -418,7 +432,7 @@ struct CaptureWorkspaceView: View {
                     reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8),
                     value: viewModel.shouldPresentActiveScanToolbar
                 )
-                .opacity(shouldHideBottomChrome ? 0 : 1)
+                .opacity(isBottomChromeTransparent ? 0 : 1)
                 .allowsHitTesting(!shouldHideBottomChrome)
         } // ZStack
         .alert(!viewModel.isReanalyzing ? "Discard observation?" : "Discard reanalysis?",
@@ -445,48 +459,23 @@ struct CaptureWorkspaceView: View {
         }
     }
 
-    private var activeToolbar: some View {
-        ActiveScanToolbar(
-            stagedCapture: viewModel.stagedCapture,
-            isRefining: viewModel.isReanalyzing,
-            stagedCaptureLimit: viewModel.stagedCaptureLimit,
-            isSubmissionReady: viewModel.canSubmitDraft,
-            isMutationLocked: viewModel.isDraftMutationLocked || viewModel.fieldNotesSession?.isSubmitting == true,
-            isNotesPresented: viewModel.isFieldNotesOccupied,
-            allowsFrozenRequestActions: viewModel.canRetryHistoryWorkspace || viewModel.canRetryInitialDraft || viewModel.canRecoverInitialDraft,
-            onAddMore: viewModel.isFieldNotesOccupied ? { navigateNotesToolbar(.addMore) } : nil,
-            onNoteTap: editSharedNote,
-            onUpgradeTap: {
-                if viewModel.isFieldNotesOccupied { navigateNotesToolbar(.addMore) } else { viewModel.presentStagedMediaUpgradePaywall() }
-            },
-            selectedPhotoItems: $viewModel.selectedPhotoItems,
-            onRequestPhotoPickerPresentation: { selectionCount in
-                await viewModel.requestPhotoPickerEntryAdmission(
-                    maximumSelectionCount: selectionCount
-                )
-            },
-            onThumbnailTap: { index in
-                guard viewModel.stagedCapture.images.indices.contains(index) else { return }
-                navigateNotesToolbar(.selectMedia("img_\(viewModel.stagedCapture.images[index].original.id)"))
-            },
-            onCancel: { viewModel.requestDraftDiscard() },
-            onSubmit: {
-                submitActiveStagedCapture()
-            },
-            onDescriptionTap: { index in
-                guard viewModel.stagedCapture.observationContexts.indices.contains(index) else { return }
-                navigateNotesToolbar(.historicalDescription(viewModel.stagedCapture.observationContexts[index].id))
-            },
-            onAudioTap: { index in
-                guard viewModel.stagedCapture.audios.indices.contains(index) else { return }
-                navigateNotesToolbar(.selectMedia("audio_\(viewModel.stagedCapture.audios[index].id)"))
-            },
-            onVideoTap: { index in
-                guard viewModel.stagedCapture.videos.indices.contains(index) else { return }
-                navigateNotesToolbar(.selectMedia("video_\(viewModel.stagedCapture.videos[index].id)"))
-            },
-            dependencies: viewModel.dependencies.stagingToolbar
-        )
+    /// One toolbar serves capture and review. Review handles its own actions so
+    /// it can commit edits and close playback first.
+    private func performToolbarAction(_ action: CapturePhotoReviewAction) {
+        let closesNotes = action == .fieldNotes && viewModel.isFieldNotesOccupied
+        if let review = viewModel.mediaReviewSession, !closesNotes {
+            review.request(action)
+            return
+        }
+        if viewModel.mediaReviewPresentationID != nil, !viewModel.isFieldNotesOccupied {
+            deferredToolbarAction = action
+            return
+        }
+        switch action {
+        case .fieldNotes: editSharedNote()
+        case .identify: submitActiveStagedCapture()
+        case .selectMedia, .addMore, .historicalDescription: navigateNotesToolbar(action)
+        }
     }
 
     private func navigateNotesToolbar(_ action: CapturePhotoReviewAction) {
@@ -557,6 +546,14 @@ struct CaptureWorkspaceView: View {
             )
             cameraManager.resetZoom()
         }
+    }
+
+    private func submitReviewedCapture() async {
+        CaptureWorkspaceKeyboardService.dismissKeyboard()
+        var draft = viewModel.descriptionDraft
+        guard viewModel.prepareActiveStagedSubmission(descriptionDraft: &draft) else { return }
+        await viewModel.submitStagedCapture(modelContext: modelContext, preferredGoal: preferredFieldTripGoal)
+        cameraManager.resetZoom()
     }
 
     private var preferredFieldTripGoal: FieldTripPreferredGoal? {

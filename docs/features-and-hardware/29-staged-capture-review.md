@@ -342,6 +342,10 @@ historical-description navigation do not commit media. Unchanged photos preserve
 prepared bytes. Edited photos derive from the original and retain insertion
 order; the profile/avatar cropper is unchanged.
 
+Review crossfades over capture within the same view hierarchy. One toolbar stays
+mounted and in place across both, so entering or leaving review changes only its
+selection. With Reduce Motion, the change is immediate.
+
 The outer review presentation retains its ID through matching dismissal, even
 when its content retires before mounting. Child notes and Prompts cannot release
 review occupancy, resume hardware or drain deferred navigation. Playback retires

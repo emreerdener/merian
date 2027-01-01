@@ -1230,16 +1230,16 @@ A dedicated `PHPhotoLibrary` handler.
   per-kind caps remain five images, two audio clips, and one playback video.
 - **Staged Video Review**: `ActiveScanToolbar` renders staged video thumbnails
   with the same circular media slot as photos plus a small play badge. Tapping a
-  staged video opens `StagedVideoPreviewModal` as a full-screen black preview
-  through `fullScreenCover`, giving `VideoPlayer` the full display area so its
-  native playback controls are not squeezed inside a sheet card. The top overlay
-  toolbar owns dismissal and the destructive "Remove" action; removal calls
-  `removeStagedVideo(at:)`, removes the staged timeline item, and deletes both
-  the playback video and companion WAV file when present.
+  staged video opens `StagedVideoPreviewModal` in the black inline review layer,
+  giving `VideoPlayer` the full display area so its native playback controls are
+  not squeezed inside a sheet card. The top overlay toolbar owns dismissal and
+  the destructive "Remove" action; removal calls `removeStagedVideo(at:)`,
+  removes the staged timeline item, and deletes both the playback video and
+  companion WAV file when present.
 - **Staged Audio Review**: The staged waveform button routes its audio-array
-  index into `CaptureWorkspaceView` and opens `StagedAudioPreviewModal` through
-  `fullScreenCover`. The modal reuses the canonical spectrogram playback page,
-  including local-file resolution, play/pause, seeking, and audio-session
+  index into `CaptureWorkspaceView` and opens `StagedAudioPreviewModal` in the
+  same inline review layer. The page reuses the canonical spectrogram playback
+  page, including local-file resolution, play/pause, seeking, and audio-session
   cleanup. Closing preserves the multi-scan item; **Remove** calls
   `removeStagedAudio(at:)` and deletes the temporary recording through the
   staged-media file owner. Audio review participates in the same

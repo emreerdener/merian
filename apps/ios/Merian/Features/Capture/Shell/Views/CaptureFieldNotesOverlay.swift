@@ -13,10 +13,8 @@ private final class CaptureFieldNotesMotion {
 struct CaptureFieldNotesOverlay<Toolbar: View>: View {
     let workspace: CaptureWorkspaceViewModel
     let speechManager: SpeechManager
-    var toolbarBottomPadding: CGFloat = 0
     var onNavigation: (CapturePhotoReviewAction) -> Void = { _ in }
     var onOpenNotes: () -> Void = {}
-    var onToolbarHeightChange: (CGFloat) -> Void = { _ in }
     @ViewBuilder let toolbar: () -> Toolbar
     @State private var motion = CaptureFieldNotesMotion()
     @State private var toolbarHeight: CGFloat = CaptureStagingToolbarMetrics.compactHeight
@@ -35,7 +33,7 @@ struct CaptureFieldNotesOverlay<Toolbar: View>: View {
                 VStack(spacing: 0) {
                     if let session = workspace.fieldNotesSession {
                         CaptureFieldNotesPanel(workspace: workspace, session: session, speechManager: speechManager,
-                            availableHeight: max(0, geometry.size.height - toolbarHeight - toolbarBottomPadding - 24),
+                            availableHeight: max(0, geometry.size.height - toolbarHeight - 24),
                             motion: motion, sheetDrag: sheetDrag, onNavigation: onNavigation)
                             .id(session.id)
                             .transition(.identity)
@@ -43,10 +41,7 @@ struct CaptureFieldNotesOverlay<Toolbar: View>: View {
                     toolbar()
                         .environment(\.captureNotesVisible, motion.isVisible)
                         .environment(\.captureNotesOwnsGrabber, true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                            toolbarHeight = $0
-                            onToolbarHeightChange($0)
-                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { toolbarHeight = $0 }
                         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
                             guard !workspace.isFieldNotesOccupied, value.translation.height < -30,
                                   abs(value.translation.height) > abs(value.translation.width) else { return }
@@ -61,7 +56,6 @@ struct CaptureFieldNotesOverlay<Toolbar: View>: View {
                 }
                 .overlay(alignment: .top) { grabber }
                 .environment(\.colorScheme, .dark)
-                .padding(.bottom, toolbarBottomPadding)
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(workspace.isFieldNotesOccupied ? .isModal : [])
             }
@@ -498,5 +492,57 @@ private struct CaptureFieldNotesTextEditor: View {
         .onTapGesture { focus.wrappedValue = true }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("DescribeTextArea")
+    }
+}
+
+/// The single observation toolbar for capture and review. It keeps one identity
+/// across both, so switching between them only changes its selection.
+struct CaptureObservationToolbar: View {
+    @Bindable var workspace: CaptureWorkspaceViewModel
+    let perform: (CapturePhotoReviewAction) -> Void
+
+    var body: some View {
+        let review = workspace.mediaReviewSession
+        let returnsToCapture = review != nil || workspace.isFieldNotesOccupied
+        ActiveScanToolbar(
+            stagedCapture: workspace.stagedCapture,
+            isRefining: workspace.isReanalyzing,
+            stagedCaptureLimit: workspace.stagedCaptureLimit,
+            isSubmissionReady: review.map { workspace.canSubmitFromMediaReview($0) } ?? workspace.canSubmitDraft,
+            isMutationLocked: (review.map { workspace.isMediaReviewBusy($0) } ?? workspace.isDraftMutationLocked)
+                || workspace.fieldNotesSession?.isSubmitting == true,
+            isNotesPresented: workspace.isFieldNotesOccupied,
+            allowsFrozenRequestActions: review.map { workspace.canRetryFromMediaReview($0) }
+                ?? (workspace.canRetryHistoryWorkspace || workspace.canRetryInitialDraft || workspace.canRecoverInitialDraft),
+            selectedNodeID: review?.selectedNodeID,
+            onAddMore: returnsToCapture ? { perform(.addMore) } : nil,
+            onNoteTap: { perform(.fieldNotes) },
+            onUpgradeTap: {
+                if returnsToCapture { perform(.addMore) } else { workspace.presentStagedMediaUpgradePaywall() }
+            },
+            selectedPhotoItems: $workspace.selectedPhotoItems,
+            onRequestPhotoPickerPresentation: { selectionCount in
+                await workspace.requestPhotoPickerEntryAdmission(maximumSelectionCount: selectionCount)
+            },
+            onThumbnailTap: { index in
+                guard workspace.stagedCapture.images.indices.contains(index) else { return }
+                perform(.selectMedia("img_\(workspace.stagedCapture.images[index].original.id)"))
+            },
+            onCancel: { workspace.requestDraftDiscard() },
+            onSubmit: { perform(.identify) },
+            onDescriptionTap: { index in
+                guard workspace.stagedCapture.observationContexts.indices.contains(index) else { return }
+                perform(.historicalDescription(workspace.stagedCapture.observationContexts[index].id))
+            },
+            onAudioTap: { index in
+                guard workspace.stagedCapture.audios.indices.contains(index) else { return }
+                perform(.selectMedia("audio_\(workspace.stagedCapture.audios[index].id)"))
+            },
+            onVideoTap: { index in
+                guard workspace.stagedCapture.videos.indices.contains(index) else { return }
+                perform(.selectMedia("video_\(workspace.stagedCapture.videos[index].id)"))
+            },
+            dependencies: workspace.dependencies.stagingToolbar
+        )
     }
 }
