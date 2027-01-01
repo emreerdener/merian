@@ -89,6 +89,40 @@ enum SharedMediaStorageLookup {
             || context.fetchCount(FetchDescriptor<SharedMediaDerivativeWorkRecord>()) > 0
     }
 
+    /// Whether the store still holds work that erasing it would lose. Opening
+    /// the store adds its two bookkeeping rows, and every finished capture
+    /// leaves released ones behind, so a row alone proves nothing here. Any
+    /// other kind of row, and any state this build does not know, counts as
+    /// work. `hasLiabilities` keeps guarding cleanup itself.
+    static func hasUnfinishedWork(in context: ModelContext) throws -> Bool {
+        let accepted = "acceptedReleased", released = "released", closed = "closed"
+        if try context.fetchCount(FetchDescriptor<SharedMediaOrdinarySubmissionRecord>(predicate: #Predicate {
+            $0.phaseRaw != accepted })) > 0 { return true }
+        if try context.fetchCount(FetchDescriptor<SharedMediaOrdinaryArtifactRecord>(predicate: #Predicate {
+            $0.phaseRaw != accepted && $0.phaseRaw != released })) > 0 { return true }
+        if try context.fetchCount(FetchDescriptor<SharedMediaAllocationRecord>(predicate: #Predicate {
+            $0.stateRaw != released })) > 0 { return true }
+        if try context.fetchCount(FetchDescriptor<SharedMediaReferenceRecord>(predicate: #Predicate {
+            $0.stateRaw != released })) > 0 { return true }
+        if try context.fetchCount(FetchDescriptor<SharedMediaLeaseRecord>(predicate: #Predicate {
+            $0.stateRaw != closed })) > 0 { return true }
+        for row in try context.fetch(FetchDescriptor<SharedMediaCaptureDraftJournalRecord>()) {
+            let phase = try SharedMediaCaptureDraftJournalReceipt.decode(row).value.phase
+            guard phase == .accepted || phase == .released else { return true }
+        }
+        return try context.fetchCount(FetchDescriptor<SharedMediaNativeErasurePageRecord>()) > 0
+            || context.fetchCount(FetchDescriptor<SharedMediaOrdinaryTransferRecord>()) > 0
+            || context.fetchCount(FetchDescriptor<SharedMediaReceivingIntentRecord>()) > 0
+            || context.fetchCount(FetchDescriptor<SharedMediaAcquisitionReceiptRecord>()) > 0
+            || context.fetchCount(FetchDescriptor<SharedMediaAssetReferenceCountRecord>()) > 0
+            || context.fetchCount(FetchDescriptor<SharedMediaPendingMembershipRecord>()) > 0
+            || context.fetchCount(FetchDescriptor<SharedMediaConsumerRecord>()) > 0
+            || context.fetchCount(FetchDescriptor<SharedMediaInboxSourceRecord>()) > 0
+            || context.fetchCount(FetchDescriptor<SharedMediaInboxHandoffRecord>()) > 0
+            || context.fetchCount(FetchDescriptor<SharedMediaDerivativePairRecord>()) > 0
+            || context.fetchCount(FetchDescriptor<SharedMediaDerivativeWorkRecord>()) > 0
+    }
+
     /// Storage support alone cannot grant transfer interpretation or deletion.
     /// Includes foreign/unanchored rows: absence of a known inventory is not
     /// evidence that a destination copy or its source hold is unowned.

@@ -15,6 +15,17 @@ producer admission and drains active account-work leases. Unknown, failed,
 needs-attention, unreadable, and unacknowledged states fail closed. A count of
 runnable jobs is never evidence that cleanup is safe.
 
+Shared capture storage is the one exception to counting rows. Opening it adds
+two bookkeeping rows and every finished capture leaves released ones, so a row
+is not evidence of unsent work. Sign-out erases that storage before guest B can
+open it, so it asks `SharedMediaStorageLookup.hasUnfinishedWork`, which ignores
+only those bookkeeping, accepted, released and closed rows. Drafts, scans
+without a saved result, originals History has not released yet, and any state
+this build does not know still block. Every other transition, including a guest
+signing in to an existing account, keeps the storage and therefore still stops
+on any row. Cleanup itself also still requires its typed native completion while
+any row exists.
+
 Account-ownership verification failures and sign-out blocked by account recovery
 show “Library account needs attention,” with a dismiss-only action. They do not
 claim pending submissions or offer synchronization as an account-recovery fix.

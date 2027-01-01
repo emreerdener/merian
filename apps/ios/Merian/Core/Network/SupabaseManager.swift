@@ -686,7 +686,9 @@ import SwiftData
             // Linking keeps the guest's user ID. `prepareGhostMerge` checks the rest.
             case .oauth where transition.sourceSession?.isAnonymous == true: break
             case .oauth, .signOut, .authenticationCallback:
-                libraryTransitionIssue = LibraryMutationInventory.transitionIssue(sourceUserID: transition.sourceSession?.userID)
+                // Only sign-out erases shared media before the next account opens it.
+                libraryTransitionIssue = LibraryMutationInventory.transitionIssue(
+                    sourceUserID: transition.sourceSession?.userID, erasesSharedMedia: transition.token.kind == .signOut)
                 guard libraryTransitionIssue == nil else { return false }
             default: break
             }

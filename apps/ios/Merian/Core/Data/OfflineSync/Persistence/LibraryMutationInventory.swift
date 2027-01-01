@@ -22,11 +22,15 @@ struct LibraryMutationInventory: Equatable, Sendable {
         return attentionJobs > 0 || localOnlyChanges > 0 ? .needsAttention : .pendingChanges
     }
 
-    /// The reason the live library cannot move to another account yet.
+    /// The reason the live library cannot move to another account yet. A caller
+    /// that erases shared media before the next account opens it waits only for
+    /// unfinished work there, not for the records finished captures leave.
     @MainActor
-    static func transitionIssue(sourceUserID: UUID?) -> LibraryTransitionIssue? {
+    static func transitionIssue(sourceUserID: UUID?, erasesSharedMedia: Bool = false) -> LibraryTransitionIssue? {
         guard let context = OfflineQueueManager.shared.modelContext else { return .unreadable }
-        do { return try read(from: context.container, sourceUserID: sourceUserID).issue } catch { return .unreadable }
+        do {
+            return try read(from: context.container, sourceUserID: sourceUserID, erasesSharedMedia: erasesSharedMedia).issue
+        } catch { return .unreadable }
     }
 
     /// Readiness is not absence: completed input receipts and an empty namespace
@@ -54,7 +58,8 @@ struct LibraryMutationInventory: Equatable, Sendable {
     }
 
     @MainActor
-    static func read(from container: ModelContainer, sourceUserID: UUID? = nil, userDefaults: UserDefaults = .standard) throws -> Self {
+    static func read(from container: ModelContainer, sourceUserID: UUID? = nil, userDefaults: UserDefaults = .standard,
+                     erasesSharedMedia: Bool = false) throws -> Self {
         let context = ModelContext(container)
         let complete = OfflineJobStatus.complete.rawValue
         let cancelled = OfflineJobStatus.cancelled.rawValue
@@ -106,8 +111,10 @@ struct LibraryMutationInventory: Equatable, Sendable {
             + context.fetchCount(FetchDescriptor<PhotoPreparationAsset>())
             + context.fetchCount(FetchDescriptor<PhotoPreparationReference>())
             + context.fetchCount(FetchDescriptor<PhotoPreparationLease>())
-        // Any SMA row, including orphaned references or leases, requires its owner.
-        if try SharedMediaStorageRepository.hasLiabilities(in: context) { localOnlyChanges += 1 }
+        // Any SMA row, including orphaned references or leases, requires its
+        // owner, unless that owner erases the store as part of this transition.
+        if try erasesSharedMedia ? SharedMediaStorageLookup.hasUnfinishedWork(in: context)
+            : SharedMediaStorageRepository.hasLiabilities(in: context) { localOnlyChanges += 1 }
         var pendingJobCount = try context.fetchCount(FetchDescriptor<OfflineJobRecord>(
             predicate: #Predicate { $0.statusRaw != complete && $0.statusRaw != cancelled }
         ))

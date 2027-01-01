@@ -91,6 +91,78 @@ struct NativeErasureParentTests {
         #expect(retry.nativeMediaLifecycle.libraryCleanup.acknowledgeDeletionPurge(for: retry.supabaseManager, scope: scope))
     }
 
+    /// The scans' own copies live in Documents, outside the private store.
+    @Test func accountDeletionErasesEveryFileTheLibrarySaved() async throws {
+        let fixture = try Fixture(deletion: true)
+        _ = try await fixture.prepareSources(capture: .afterMarker)
+        let suite = "merian.tests.native-erasure-media." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
+        let documents = try fixture.historyDocuments(), scan = UUID().uuidString.lowercased()
+        func file(_ name: String) throws -> String {
+            try Data([1, 2, 3]).write(to: documents.appendingPathComponent(name)); return name
+        }
+        let photo = try file("\(scan)_\(UUID().uuidString.lowercased())_capture.jpg"), older = try file("older-photo.webp")
+        let video = try file("clip.mp4"), thumbnail = try file("clip-thumbnail.webp"), sound = try file("clip-sound.wav")
+        let recording = try file("recording.wav"), cover = try file("cover.webp"), waiting = try file("waiting.webp")
+        // Saved copies whose scan is already gone, then a file the app did not name.
+        let orphans = [try file("\(UUID().uuidString)_scan.webp"), try file("queued-\(UUID().uuidString)-clip.mp4")]
+        let other = try file("other.txt")
+        let context = ModelContext(fixture.container)
+        let record = LocalScanRecord(id: scan, speciesId: "fixture", scientificName: "Fixture", commonName: "Fixture")
+        record.replaceCapturedMedia(with: [.image(.documents(photo)), .image(.absolutePath("/old/container/Documents/" + older)),
+            .image(.remoteURL("https://example.invalid/photo.webp")), .audio(.documents(recording)),
+            .video(.init(video: .documents(video), thumbnail: .documents(thumbnail), audio: .documents(sound)))])
+        record.coverImagePath = cover
+        let queued = OfflineQueuedScan(); queued.inferenceImagePaths = [waiting]
+        context.insert(record); context.insert(queued); try context.save()
+        let scope = try fixture.deletionScope()
+        let coordinator = try fixture.coordinator(documents: documents, defaults: defaults, beforeHistory: {}, resetRuntime: {})
+        #expect(await coordinator.nativeMediaLifecycle.libraryCleanup.purgeLibraryForAccountDeletion(
+            modelContext: ModelContext(fixture.container), scope: scope, resetDerivedState: {}))
+        #expect(try ModelContext(fixture.container).fetchCount(FetchDescriptor<LocalScanRecord>()) == 0)
+        for name in [photo, older, video, thumbnail, sound, recording, cover, waiting] + orphans {
+            #expect(!FileManager.default.fileExists(atPath: documents.appendingPathComponent(name).path), "\(name)")
+        }
+        #expect(FileManager.default.fileExists(atPath: documents.appendingPathComponent(other).path))
+    }
+
+    /// Opening the store adds two bookkeeping rows. They are not unsent work.
+    @Test func openingEmptyStorageKeepsSignOutAvailable() async throws {
+        let suite = "merian.tests.sign-out-empty." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
+        let fixture = try Fixture(); _ = try await fixture.prepareSources()
+        let signOut = try LibraryMutationInventory.read(from: fixture.container, sourceUserID: fixture.ownerID,
+            userDefaults: defaults, erasesSharedMedia: true)
+        #expect(signOut.isReady && signOut.issue == nil)
+        // A change that keeps the store for the next account still waits.
+        #expect(try LibraryMutationInventory.read(from: fixture.container, sourceUserID: fixture.ownerID,
+            userDefaults: defaults).issue == .needsAttention)
+        let context = ModelContext(fixture.container)
+        context.insert(SharedMediaLeaseRecord(id: UUID(), allocationID: UUID(), processEpoch: UUID(),
+            purposeRaw: "captureArtifactV1", stateRaw: "unfamiliar"))
+        try context.save()
+        #expect(try LibraryMutationInventory.read(from: fixture.container, sourceUserID: fixture.ownerID,
+            userDefaults: defaults, erasesSharedMedia: true).issue == .needsAttention)
+    }
+
+    /// A finished capture stops holding sign-out once History has its originals.
+    @Test func finishedCaptureHoldsSignOutOnlyUntilItsOriginalsAreReleased() async throws {
+        let suite = "merian.tests.sign-out-finished." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
+        let finished = try await SharedMediaCaptureAcceptedReleaseTests().fixture(), plan = finished.plan
+        func held() throws -> Int {
+            try LibraryMutationInventory.read(from: finished.store.container, sourceUserID: plan.ownerID,
+                userDefaults: defaults, erasesSharedMedia: true).localOnlyChanges
+        }
+        #expect(try held() == 1)
+        try await finished.enroll()
+        #expect(try held() == 1)
+        let release = try await finished.owner.releaseAppCaptureSubmission(scanID: plan.scanID, generation: plan.generation)
+        #expect(release.releasedRevision != nil)
+        #expect(try held() == 0)
+        #expect(await finished.owner.invalidateAndAwaitForAccountTransition())
+    }
+
     @Test(arguments: [false, true])
     func accountDeletionCompletionRejectsParentChangeAcrossHistoryAwait(existing: Bool) async throws {
         let fixture = try Fixture(deletion: true, createParent: existing)
