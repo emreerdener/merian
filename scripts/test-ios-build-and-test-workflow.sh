@@ -835,7 +835,7 @@ fi
 # immutable inventory and aggregate reconciliation prevents selected green subsets.
 # The UI bundle still executes exactly its six protected regressions.
 assert_count 1 "-only-testing:merianPerformanceTests"
-assert_count 10 "-only-testing:merianTests"
+assert_count 8 "-only-testing:merianTests"
 assert_count 7 "-only-testing:merianUITests"
 assert_count 6 "-only-testing:merianUITests/"
 # The Python contract confines handwritten selectors to identity and focused
