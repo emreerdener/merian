@@ -89,38 +89,40 @@ enum SharedMediaStorageLookup {
             || context.fetchCount(FetchDescriptor<SharedMediaDerivativeWorkRecord>()) > 0
     }
 
-    /// Whether the store still holds work that erasing it would lose. Opening
-    /// the store adds its two bookkeeping rows, and every finished capture
-    /// leaves released ones behind, so a row alone proves nothing here. Any
-    /// other kind of row, and any state this build does not know, counts as
+    /// The work in the store that erasing it would lose, by kind and number.
+    /// Opening the store adds its two bookkeeping rows, and every finished
+    /// capture leaves released ones behind, so a row alone proves nothing here.
+    /// Any other kind of row, and any state this build does not know, counts as
     /// work. `hasLiabilities` keeps guarding cleanup itself.
-    static func hasUnfinishedWork(in context: ModelContext) throws -> Bool {
+    static func unfinishedWork(in context: ModelContext) throws -> [String: Int] {
         let accepted = "acceptedReleased", released = "released", closed = "closed"
-        if try context.fetchCount(FetchDescriptor<SharedMediaOrdinarySubmissionRecord>(predicate: #Predicate {
-            $0.phaseRaw != accepted })) > 0 { return true }
-        if try context.fetchCount(FetchDescriptor<SharedMediaOrdinaryArtifactRecord>(predicate: #Predicate {
-            $0.phaseRaw != accepted && $0.phaseRaw != released })) > 0 { return true }
-        if try context.fetchCount(FetchDescriptor<SharedMediaAllocationRecord>(predicate: #Predicate {
-            $0.stateRaw != released })) > 0 { return true }
-        if try context.fetchCount(FetchDescriptor<SharedMediaReferenceRecord>(predicate: #Predicate {
-            $0.stateRaw != released })) > 0 { return true }
-        if try context.fetchCount(FetchDescriptor<SharedMediaLeaseRecord>(predicate: #Predicate {
-            $0.stateRaw != closed })) > 0 { return true }
+        var states = try context.fetch(FetchDescriptor<SharedMediaOrdinarySubmissionRecord>(predicate: #Predicate {
+            $0.phaseRaw != accepted })).map { "submission." + $0.phaseRaw }
+        states += try context.fetch(FetchDescriptor<SharedMediaOrdinaryArtifactRecord>(predicate: #Predicate {
+            $0.phaseRaw != accepted && $0.phaseRaw != released })).map { "artifact." + $0.phaseRaw }
+        states += try context.fetch(FetchDescriptor<SharedMediaAllocationRecord>(predicate: #Predicate {
+            $0.stateRaw != released })).map { "allocation." + $0.stateRaw }
+        states += try context.fetch(FetchDescriptor<SharedMediaReferenceRecord>(predicate: #Predicate {
+            $0.stateRaw != released })).map { "reference." + $0.stateRaw }
+        states += try context.fetch(FetchDescriptor<SharedMediaLeaseRecord>(predicate: #Predicate {
+            $0.stateRaw != closed })).map { "lease." + $0.stateRaw }
         for row in try context.fetch(FetchDescriptor<SharedMediaCaptureDraftJournalRecord>()) {
             let phase = try SharedMediaCaptureDraftJournalReceipt.decode(row).value.phase
-            guard phase == .accepted || phase == .released else { return true }
+            if phase != .accepted && phase != .released { states.append("draft." + phase.rawValue) }
         }
-        return try context.fetchCount(FetchDescriptor<SharedMediaNativeErasurePageRecord>()) > 0
-            || context.fetchCount(FetchDescriptor<SharedMediaOrdinaryTransferRecord>()) > 0
-            || context.fetchCount(FetchDescriptor<SharedMediaReceivingIntentRecord>()) > 0
-            || context.fetchCount(FetchDescriptor<SharedMediaAcquisitionReceiptRecord>()) > 0
-            || context.fetchCount(FetchDescriptor<SharedMediaAssetReferenceCountRecord>()) > 0
-            || context.fetchCount(FetchDescriptor<SharedMediaPendingMembershipRecord>()) > 0
-            || context.fetchCount(FetchDescriptor<SharedMediaConsumerRecord>()) > 0
-            || context.fetchCount(FetchDescriptor<SharedMediaInboxSourceRecord>()) > 0
-            || context.fetchCount(FetchDescriptor<SharedMediaInboxHandoffRecord>()) > 0
-            || context.fetchCount(FetchDescriptor<SharedMediaDerivativePairRecord>()) > 0
-            || context.fetchCount(FetchDescriptor<SharedMediaDerivativeWorkRecord>()) > 0
+        var held = Dictionary(states.map { ($0, 1) }, uniquingKeysWith: +)
+        held["erasurePage"] = try count(context, SharedMediaNativeErasurePageRecord.self)
+        held["transfer"] = try count(context, SharedMediaOrdinaryTransferRecord.self)
+        held["receiving"] = try count(context, SharedMediaReceivingIntentRecord.self)
+        held["acquisition"] = try count(context, SharedMediaAcquisitionReceiptRecord.self)
+        held["assetReferences"] = try count(context, SharedMediaAssetReferenceCountRecord.self)
+        held["pendingMembership"] = try count(context, SharedMediaPendingMembershipRecord.self)
+        held["consumer"] = try count(context, SharedMediaConsumerRecord.self)
+        held["inboxSource"] = try count(context, SharedMediaInboxSourceRecord.self)
+        held["inboxHandoff"] = try count(context, SharedMediaInboxHandoffRecord.self)
+        held["derivativePair"] = try count(context, SharedMediaDerivativePairRecord.self)
+        held["derivativeWork"] = try count(context, SharedMediaDerivativeWorkRecord.self)
+        return held.filter { $0.value > 0 }
     }
 
     /// Queue rows finished captures keep as proof of their result. Each belongs

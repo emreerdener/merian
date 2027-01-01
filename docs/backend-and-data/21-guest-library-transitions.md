@@ -18,7 +18,7 @@ runnable jobs is never evidence that cleanup is safe.
 Shared capture storage is the one exception to counting rows. Opening it adds
 two bookkeeping rows and every finished capture leaves released ones, so a row
 is not evidence of unsent work. Sign-out erases that storage before guest B can
-open it, so it asks `SharedMediaStorageLookup.hasUnfinishedWork`, which ignores
+open it, so it asks `SharedMediaStorageLookup.unfinishedWork`, which ignores
 only those bookkeeping, accepted, released and closed rows. Drafts, scans
 without a saved result, originals History has not released yet, and any state
 this build does not know still block. A finished capture also keeps its queue
@@ -27,6 +27,11 @@ the capture's originals are released. Every other transition, including a guest
 signing in to an existing account, keeps the storage and therefore still stops
 on any row. Cleanup itself also still requires its typed native completion while
 any row exists.
+
+A refused change writes one `account-change held` line to the local log. It
+lists the kinds of item that hold the library and how many of each, such as
+`job.scanIngestion.needsAttention=1`. It never names an item, its content or the
+account. `MERIAN_LOCAL_CAPTURE_CHECKPOINTS=1` also prints it to the console.
 
 Account-ownership verification failures and sign-out blocked by account recovery
 show “Library account needs attention,” with a dismiss-only action. They do not

@@ -155,6 +155,16 @@ enum SharedMediaOpeningDiagnostics {
         }
     }
 
+    /// Why an account change was refused: kinds of item and how many, never
+    /// which ones. Only plain words reach the log, whatever a row holds.
+    static func accountChangeHeld(by counts: [String: Int]) {
+        let held = counts.sorted { $0.key < $1.key }.map { kind, count in
+            "\(kind.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == ".") })=\(count)"
+        }.joined(separator: " ")
+        MerianLog.data.notice("account-change held \(held, privacy: .public)")
+        if echoCaptureCheckpoints { print("CAPTURE_CHECK account-change held \(held)") }
+    }
+
     static func inspectionFailure(_ error: Error, component: SharedMediaNativeInspectionComponent) {
         let category = category(error)
         MerianLog.data.error("media-inspection component=\(component.rawValue, privacy: .public) category=\(category, privacy: .public)")

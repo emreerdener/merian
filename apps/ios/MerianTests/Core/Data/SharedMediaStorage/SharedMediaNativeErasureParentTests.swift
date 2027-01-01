@@ -133,7 +133,7 @@ struct NativeErasureParentTests {
         let fixture = try Fixture(); _ = try await fixture.prepareSources()
         let signOut = try LibraryMutationInventory.read(from: fixture.container, sourceUserID: fixture.ownerID,
             userDefaults: defaults, erasesSharedMedia: true)
-        #expect(signOut.isReady && signOut.issue == nil)
+        #expect(signOut.isReady && signOut.issue == nil && signOut.heldBy.isEmpty)
         // A change that keeps the store for the next account still waits.
         #expect(try LibraryMutationInventory.read(from: fixture.container, sourceUserID: fixture.ownerID,
             userDefaults: defaults).issue == .needsAttention)
@@ -141,8 +141,9 @@ struct NativeErasureParentTests {
         context.insert(SharedMediaLeaseRecord(id: UUID(), allocationID: UUID(), processEpoch: UUID(),
             purposeRaw: "captureArtifactV1", stateRaw: "unfamiliar"))
         try context.save()
-        #expect(try LibraryMutationInventory.read(from: fixture.container, sourceUserID: fixture.ownerID,
-            userDefaults: defaults, erasesSharedMedia: true).issue == .needsAttention)
+        let held = try LibraryMutationInventory.read(from: fixture.container, sourceUserID: fixture.ownerID,
+            userDefaults: defaults, erasesSharedMedia: true)
+        #expect(held.issue == .needsAttention && held.heldBy == ["sharedMedia": 1, "sharedMedia.lease.unfamiliar": 1])
     }
 
     /// A finished capture stops holding sign-out once its note is sent and
@@ -157,6 +158,7 @@ struct NativeErasureParentTests {
         }
         let unsent = try signOut()
         #expect(unsent.localOnlyChanges == 2 && unsent.queuedScans == 1, "\(unsent)")
+        #expect(unsent.heldBy["libraryDetails"] == 1 && unsent.heldBy["sharedMedia"] == 1 && unsent.heldBy["queuedScans"] == 1)
         await LibraryDetailsSyncService.drainPending(context: ModelContext(finished.store.container), ownerID: plan.ownerID,
             userDefaults: defaults, isCurrent: { true }, send: { _ in })
         let sent = try signOut()

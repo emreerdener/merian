@@ -328,7 +328,8 @@ struct LibraryMutationInventoryTests {
     @Test func legacyBridgeOnlyNotesBlockCleanup() throws {
         let harness = try Harness()
         FieldNotesStore.setFieldNotes("Synthetic note", for: "missing-scan", userDefaults: harness.defaults)
-        #expect(try harness.inventory().localOnlyChanges == 1)
+        let held = try harness.inventory()
+        #expect(held.localOnlyChanges == 1 && held.heldBy == ["legacyNotes": 1])
     }
 
     @Test func restorationFailureAndStaleCompletionCannotReportComplete() {

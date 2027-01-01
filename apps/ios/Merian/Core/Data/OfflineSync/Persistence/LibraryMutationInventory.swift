@@ -11,6 +11,8 @@ struct LibraryMutationInventory: Equatable, Sendable {
     let collectionTombstones: Int
     let goalHints: Int
     var localOnlyChanges: Int = 0
+    /// What holds the library, by kind and number only, for the local log.
+    var heldBy: [String: Int] = [:]
 
     var isReady: Bool {
         queuedScans == 0 && pendingJobs == 0 && attentionJobs == 0
@@ -29,8 +31,13 @@ struct LibraryMutationInventory: Equatable, Sendable {
     static func transitionIssue(sourceUserID: UUID?, erasesSharedMedia: Bool = false) -> LibraryTransitionIssue? {
         guard let context = OfflineQueueManager.shared.modelContext else { return .unreadable }
         do {
-            return try read(from: context.container, sourceUserID: sourceUserID, erasesSharedMedia: erasesSharedMedia).issue
-        } catch { return .unreadable }
+            let inventory = try read(from: context.container, sourceUserID: sourceUserID, erasesSharedMedia: erasesSharedMedia)
+            if !inventory.isReady { SharedMediaOpeningDiagnostics.accountChangeHeld(by: inventory.heldBy) }
+            return inventory.issue
+        } catch {
+            SharedMediaOpeningDiagnostics.accountChangeHeld(by: ["unreadable": 1])
+            return .unreadable
+        }
     }
 
     /// Readiness is not absence: completed input receipts and an empty namespace
@@ -67,7 +74,16 @@ struct LibraryMutationInventory: Equatable, Sendable {
         // Local desired state must match an operation-specific acknowledgment,
         // including legacy details not yet represented by a durable outbox.
         let records = try context.fetch(FetchDescriptor<LocalScanRecord>())
-        let tagJobs = try context.fetch(FetchDescriptor<OfflineJobRecord>()).filter { $0.id.hasPrefix("library-details:") }
+        let jobs = try context.fetch(FetchDescriptor<OfflineJobRecord>())
+        let tagJobs = jobs.filter { $0.id.hasPrefix("library-details:") }
+        var heldBy: [String: Int] = [:], localOnlyChanges = 0
+        func hold(_ kind: String, _ count: Int) {
+            guard count > 0 else { return }
+            localOnlyChanges += count; heldBy[kind, default: 0] += count
+        }
+        for job in jobs where job.status != .complete && job.status != .cancelled {
+            heldBy["job.\(job.kind.rawValue).\(job.status.rawValue)", default: 0] += 1
+        }
         var acknowledged: [String: [LibraryDetailsSyncService.Mutation]] = [:]
         var acknowledgedNotes: [String: [String?]] = [:]
         for job in tagJobs {
@@ -79,51 +95,55 @@ struct LibraryMutationInventory: Equatable, Sendable {
                 acknowledgedNotes[mutation.scanID, default: []].append(mutation.fieldNotes)
             }
         }
-        var localOnlyChanges = records.filter { record in
+        hold("libraryDetails", records.filter { record in
             let favorite = record.collections?.contains { $0.name == "Favorites" } == true
             guard record.fieldNotes?.isEmpty == false || !record.customTags.isEmpty || favorite else { return false }
             return !(acknowledged[record.id] ?? []).contains { mutation in
                 mutation.tags == record.customTags && mutation.fieldNotes == record.fieldNotes && mutation.isFavorite == favorite
             }
-        }.count
+        }.count)
         let localNotes = Dictionary(records.compactMap { record in
             record.fieldNotes.map { (record.id, $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
         }, uniquingKeysWith: { first, _ in first })
         // Once restored/acknowledged, the model supersedes the legacy bridge,
         // including a remote clear. Unknown/orphaned bridge values still block.
         let authoritativeScanIDs = Set(records.filter { acknowledgedNotes[$0.id]?.contains($0.fieldNotes) == true }.map(\.id))
-        localOnlyChanges += FieldNotesStore.unrepresentedValueCount(
+        hold("legacyNotes", FieldNotesStore.unrepresentedValueCount(
             scanNotes: localNotes, authoritativeScanIDs: authoritativeScanIDs, userDefaults: userDefaults
-        )
+        ))
         let preferences = try context.fetch(FetchDescriptor<UserSpeciesPreference>())
         if let sourceUserID {
             let acknowledged = SpeciesPreferredNameStore.acknowledgedValues(ownerUserID: sourceUserID, userDefaults: userDefaults)
-            localOnlyChanges += preferences.filter {
+            hold("speciesNames", preferences.filter {
                 $0.ownerUserId != sourceUserID.uuidString.lowercased() || acknowledged[$0.scientificName] != $0.preferredCommonName
-            }.count
-            localOnlyChanges += SpeciesPreferredNameStore.pendingDeleteDates(ownerUserID: sourceUserID, userDefaults: userDefaults).count
+            }.count)
+            hold("speciesNameDeletes", SpeciesPreferredNameStore.pendingDeleteDates(ownerUserID: sourceUserID, userDefaults: userDefaults).count)
         } else {
-            localOnlyChanges += preferences.count
+            hold("speciesNames", preferences.count)
         }
         // Any P1 row, including an orphan or incomplete lease, blocks identity
         // replacement even though P1 cannot create a runnable queue job.
-        localOnlyChanges += try context.fetchCount(FetchDescriptor<PhotoPreparationRecord>())
+        try hold("photoPreparation", context.fetchCount(FetchDescriptor<PhotoPreparationRecord>())
             + context.fetchCount(FetchDescriptor<PhotoPreparationAsset>())
             + context.fetchCount(FetchDescriptor<PhotoPreparationReference>())
-            + context.fetchCount(FetchDescriptor<PhotoPreparationLease>())
+            + context.fetchCount(FetchDescriptor<PhotoPreparationLease>()))
         // Any SMA row, including orphaned references or leases, requires its
         // owner, unless that owner erases the store as part of this transition.
-        if try erasesSharedMedia ? SharedMediaStorageLookup.hasUnfinishedWork(in: context)
-            : SharedMediaStorageRepository.hasLiabilities(in: context) { localOnlyChanges += 1 }
+        if erasesSharedMedia {
+            let unfinished = try SharedMediaStorageLookup.unfinishedWork(in: context)
+            hold("sharedMedia", unfinished.isEmpty ? 0 : 1)
+            for (kind, count) in unfinished { heldBy["sharedMedia." + kind] = count }
+        } else if try SharedMediaStorageRepository.hasLiabilities(in: context) { hold("sharedMedia", 1) }
         var pendingJobCount = try context.fetchCount(FetchDescriptor<OfflineJobRecord>(
             predicate: #Predicate { $0.statusRaw != complete && $0.statusRaw != cancelled }
         ))
         if try ObservationReanalysisInputPersistence.hasQuiescentControl(context: context) {
             guard pendingJobCount > 0 else { throw ObservationHistoryError.resultConflict }
             pendingJobCount -= 1
+            heldBy["idleControlJob"] = 1 // One of the jobs listed above, which holds nothing.
         }
         let finishedCaptures = try erasesSharedMedia ? SharedMediaStorageLookup.finishedCaptureQueueRows(in: context) : 0
-        return try Self(
+        var inventory = try Self(
             queuedScans: context.fetchCount(FetchDescriptor<OfflineQueuedScan>()) - finishedCaptures,
             pendingJobs: pendingJobCount,
             attentionJobs: context.fetchCount(FetchDescriptor<OfflineJobRecord>(
@@ -136,5 +156,11 @@ struct LibraryMutationInventory: Equatable, Sendable {
             goalHints: context.fetchCount(FetchDescriptor<ActiveOfflineQueuedScanGoalHint>()),
             localOnlyChanges: localOnlyChanges
         )
+        for (kind, count) in [("queuedScans", inventory.queuedScans), ("pendingDeletions", inventory.pendingDeletions),
+                              ("collectionTombstones", inventory.collectionTombstones), ("goalHints", inventory.goalHints)] where count > 0 {
+            heldBy[kind] = count
+        }
+        inventory.heldBy = heldBy
+        return inventory
     }
 }
