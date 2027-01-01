@@ -4,6 +4,7 @@ import SwiftUI
 extension QueuedScanContext {
     var activeScanMedia: ActiveScanMedia {
         var media = capturedMediaSnapshot.activeScanMedia
+        if let stillPreview, !media.hasUserImage { media.items.insert(.liveImage(stillPreview), at: 0) }
         guard let visualMediaItemsJSON,
               let data = visualMediaItemsJSON.data(using: .utf8),
               let descriptors = try? JSONDecoder().decode(
@@ -112,9 +113,10 @@ extension InsightSheetViewModel {
                 .caseInsensitiveCompare(expectedScanId) == .orderedSame else {
             return false
         }
-        if refreshedContext != queuedContext {
-            queuedContext = refreshedContext
-            cachedActiveMedia = refreshedContext.activeScanMedia
+        let refreshed = refreshedContext.keepingStillPreview(from: queuedContext)
+        if refreshed != queuedContext {
+            queuedContext = refreshed
+            cachedActiveMedia = refreshed.activeScanMedia
         }
         return true
     }

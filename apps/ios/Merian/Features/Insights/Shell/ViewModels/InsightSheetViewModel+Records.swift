@@ -250,8 +250,9 @@ extension InsightSheetViewModel {
 
     func bindQueuedPresentation(_ context: QueuedScanContext) {
         if queuedContext?.id.caseInsensitiveCompare(context.id) == .orderedSame {
-            queuedContext = context
-            cachedActiveMedia = context.activeScanMedia
+            let refreshed = context.keepingStillPreview(from: queuedContext)
+            queuedContext = refreshed
+            cachedActiveMedia = refreshed.activeScanMedia
             return
         }
 

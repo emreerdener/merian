@@ -217,6 +217,40 @@ struct InsightQueuedHandoffTests {
         )
     }
 
+    /// A native capture's queue row names no media, so a refresh read from that
+    /// row must not blank the picture the library tile handed over.
+    @Test func pendingCaptureKeepsItsTilePictureAcrossQueueRefreshes() {
+        func row(_ id: String, _ state: ScanQueueState) -> QueuedScanContext {
+            QueuedScanContext(id: id, capturedMediaItems: [], queueState: state,
+                              timestamp: Date(timeIntervalSince1970: 1))
+        }
+        let picture = Data([1, 2, 3])
+        var opened = row("native_capture_1", .pending)
+        opened.stillPreview = picture
+        let viewModel = InsightSheetViewModel(queuedContext: opened)
+        #expect(viewModel.cachedActiveMedia?.items == [.liveImage(picture)])
+
+        #expect(viewModel.refreshQueuedContextIfCurrent(
+            row("native_capture_1", .uploading), expectedScanId: "native_capture_1"
+        ))
+        #expect(viewModel.queuedContext?.queueState == .uploading)
+        #expect(viewModel.cachedActiveMedia?.items == [.liveImage(picture)])
+
+        viewModel.bindQueuedPresentation(row("native_capture_1", .inferencing))
+        #expect(viewModel.queuedContext?.queueState == .inferencing)
+        #expect(viewModel.cachedActiveMedia?.items == [.liveImage(picture)])
+
+        viewModel.bindQueuedPresentation(row("native_capture_2", .pending))
+        #expect(viewModel.cachedActiveMedia?.items.isEmpty == true)
+    }
+
+    @Test func storedQueueMediaWinsOverTheTilePicture() {
+        var context = QueuedScanContext(id: "stored_media", capturedMediaItems: [.image("stored.webp")],
+                                        queueState: .pending, timestamp: Date(timeIntervalSince1970: 1))
+        context.stillPreview = Data([1])
+        #expect(context.activeScanMedia.items == [.image("stored.webp")])
+    }
+
     @Test func testQueuedPresentationSwitchInvalidatesPriorQueueIdentity() {
         let first = QueuedScanContext(
             id: "queued_presentation_1",

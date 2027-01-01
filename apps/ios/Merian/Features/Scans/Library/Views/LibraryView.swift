@@ -313,7 +313,10 @@ struct LibraryView: View {
             return
         }
 
-        if let queuedScanContext = queuedScanContext(id: snapshot.id) {
+        if var queuedScanContext = queuedScanContext(id: snapshot.id) {
+            queuedScanContext.stillPreview = snapshot.previewSource
+                .flatMap { captureDrafts?.preview($0.id) }?
+                .jpegData(compressionQuality: 0.85)
             MerianLog.data.debug(
                 "LibraryView.openQueuedScan: opening fresh queued insight scanId=\(snapshot.id, privacy: .private) state=\(queuedScanContext.queueState.rawValue, privacy: .public)"
             )

@@ -1355,10 +1355,12 @@ reference page.
 rebuilt into `ActiveScanMedia` before `speciesData` is assigned and before the
 transient live image is cleared. On queued scans, `InsightSheetViewModel` seeds
 `cachedActiveMedia` directly from
-`queuedContext.capturedMediaSnapshot.activeScanMedia`. On completed records,
-`fetchLocalRecord` hydrates the same structure from
-`record.capturedMediaSnapshot.activeScanMedia`. That shared read path is what
-keeps the playback video clip, standalone audio clip, or mixed-media order
+`queuedContext.capturedMediaSnapshot.activeScanMedia`. A native capture's queue
+row names no media, so opening its library tile passes the tile's picture as
+`stillPreview`; refreshes of the same scan keep it, and stored queue media wins
+over it. On completed records, `fetchLocalRecord` hydrates the same structure
+from `record.capturedMediaSnapshot.activeScanMedia`. That shared read path is
+what keeps the playback video clip, standalone audio clip, or mixed-media order
 intact while the Insight presentation transitions from queued/analyzing state to
 results. Pending video paths may move from temporary capture storage into
 Documents during queue persistence, so the resolver falls back by filename

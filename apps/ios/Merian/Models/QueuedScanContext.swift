@@ -31,6 +31,9 @@ struct QueuedScanContext: Identifiable, Equatable, Sendable {
     let visualMediaItemsJSON: String?
     /// False when legacy queue retry and deletion cannot act on this scan.
     let supportsQueueActions: Bool
+    /// The library tile's encoded picture. A native capture keeps no media path
+    /// in its queue row, and its original cannot be read back while it waits.
+    var stillPreview: Data?
 
     var capturedMediaSnapshot: CapturedMediaSnapshot {
         CapturedMediaSnapshot(items: capturedMediaItems)
@@ -48,6 +51,15 @@ struct QueuedScanContext: Identifiable, Equatable, Sendable {
         if !snapshot.audioPaths.isEmpty { kinds.append("Audio") }
         if snapshot.descriptionText?.isEmpty == false { kinds.append("Text") }
         return kinds
+    }
+
+    /// A refresh is projected from the queue row, which never holds the picture.
+    func keepingStillPreview(from previous: Self?) -> Self {
+        guard stillPreview == nil, let previous,
+              previous.id.caseInsensitiveCompare(id) == .orderedSame else { return self }
+        var context = self
+        context.stillPreview = previous.stillPreview
+        return context
     }
 
     var canRetryNow: Bool {

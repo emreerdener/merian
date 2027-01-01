@@ -103,14 +103,14 @@ Identify request uses the waiting tile. When a photo request is accepted,
 Capture hands its in-memory thumbnail to that tile, because the stored original
 cannot be read back while the scan uploads or is being identified. Selecting
 either returns to Capture and reopens it, unless Capture already holds other
-work. A capture that cannot be shown, such as one whose deletion stopped
-part-way, returns to its tile with an error toast; it never stays current
-without visible media. **Delete capture** discards it through the native owner.
-Durable journals survive a cold reopen. Within the same process, retry bytes and
-temporary video files stay attached to their original draft until resumed. An
-account change retires temporary files that still belong to the previous
-account. The existing storage limits and account checks apply to new saves and
-recovery.
+work. Opening an accepted request from its tile shows the same picture. A capture
+that cannot be shown, such as one whose deletion stopped part-way, returns to
+its tile with an error toast; it never stays current without visible media.
+**Delete capture** discards it through the native owner. Durable journals
+survive a cold reopen. Within the same process, retry bytes and temporary video
+files stay attached to their original draft until resumed. An account change
+retires temporary files that still belong to the previous account. The existing
+storage limits and account checks apply to new saves and recovery.
 
 An account can hold up to 32 captures that are unfinished or waiting to upload
 (`PhotoPreparationPolicy.maximumCaptures`). Their files and reserved metadata
