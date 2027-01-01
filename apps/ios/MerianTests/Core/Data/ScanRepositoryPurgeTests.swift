@@ -263,6 +263,32 @@ struct ScanRepositoryPurgeTests {
         #expect(!FieldNotesStore.hasStoredValues(userDefaults: defaults))
     }
 
+    /// The rows name the files, so the files go first and the rows wait for them.
+    @Test func mediaIsErasedBeforeItsRowsAndLostAuthorityKeepsThem() async throws {
+        let schema = Schema(CurrentSchema.models)
+        let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+        let context = ModelContext(container)
+        let record = LocalScanRecord(id: UUID().uuidString, speciesId: "fixture", scientificName: "Fixture", commonName: "Fixture")
+        record.replaceCapturedMedia(with: [.image(.documents("synthetic-purge-photo.webp"))])
+        context.insert(record); try context.save()
+        let suite = "merian.tests.media-purge." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
+        var current = true, erased: [[String]] = []
+        func purge() async -> Bool {
+            await ScanLibraryPurgeService.purge(modelContext: context, userDefaults: defaults, resetRuntimeState: {},
+                validateAuthorization: { current }, eraseMedia: { paths in
+                    #expect((try? context.fetchCount(FetchDescriptor<LocalScanRecord>())) == 1)
+                    erased.append(paths); if erased.count == 1 { current = false }
+                }, eraseReanalysis: {})
+        }
+        #expect(await purge() == false)
+        #expect(try context.fetchCount(FetchDescriptor<LocalScanRecord>()) == 1)
+        current = true
+        #expect(await purge())
+        #expect(erased == [["synthetic-purge-photo.webp"], ["synthetic-purge-photo.webp"]])
+        #expect(try context.fetchCount(FetchDescriptor<LocalScanRecord>()) == 0)
+    }
+
     @Test(arguments: [false, true])
     func everySharedMediaRecordBlocksBeforeAnyPurgeCallback(saved: Bool) async throws {
         for row in sharedMediaPurgeBlockers() {

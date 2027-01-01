@@ -159,19 +159,23 @@ native-liability rejection. See the
 The coordinator then awaits `ScanRepository.purgeAllData`, which resets derived
 state and delegates to `ScanLibraryPurgeService`. Under the existing Auth
 transition/recovery barrier, the service suspends and drains local reanalysis
-receipt cleanup, deletes every supported library row after checking media
-liabilities, then awaits erasure of the private `ReanalysisQueue` and
-`ReanalysisInputs` namespaces. The file owner takes the exclusive Documents root
-lock shared by writers, recovery and child cleanup, and removes orphaned files
-without following symlinks or touching other Documents content. A failed file
-erasure retains the account cleanup barrier; preferences, runtime reset and
-recovery-marker retirement do not advance. Retry repeats the idempotent purge.
-Only after database and file erasure succeed does verified
-`Core/Preferences/AccountScopedPreferences` cleanup run, followed by the
-injected `AccountScopedRuntimeState` reset. The schema-inventory test keeps row
-erasure exhaustive; purge tests cover file failure and ordering. This does not
-replace the SQLite store file or authorize broad erasure of other unreferenced
-media. Scoped sign-out additionally revalidates its exact journal authority
+receipt cleanup and checks media liabilities. It then erases every photo, video
+and sound file that a saved or queued scan names, because those rows hold the
+only names, and deletes every supported library row. Last, it awaits erasure of
+the private `ReanalysisQueue` and `ReanalysisInputs` namespaces. In the live
+composition `FileIOActor.eraseLibraryMedia` also removes app-named media in
+Documents whose scan is already gone. A file that cannot be removed is logged
+and never blocks the account cleanup. The reanalysis file owner takes the
+exclusive Documents root lock shared by writers, recovery and child cleanup, and
+removes orphaned files without following symlinks or touching other Documents
+content. A failed reanalysis file erasure retains the account cleanup barrier;
+preferences, runtime reset and recovery-marker retirement do not advance. Retry
+repeats the idempotent purge. Only after database and file erasure succeed does
+verified `Core/Preferences/AccountScopedPreferences` cleanup run, followed by
+the injected `AccountScopedRuntimeState` reset. The schema-inventory test keeps
+row erasure exhaustive; purge tests cover file failure and ordering. This does
+not replace the SQLite store file, and files the app did not name stay in
+Documents. Scoped sign-out additionally revalidates its exact journal authority
 around cleanup suspension and at the repository completion boundary, before
 derived-state/restoration reset. The Auth composition acknowledges terminal held
 hosts only after that complete success. See the

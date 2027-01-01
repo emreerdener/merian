@@ -78,6 +78,26 @@ extension CapturedMediaSnapshot {
     }
 }
 
+extension StoredMediaReference {
+    /// The name `FileIOActor.deleteFiles` accepts, or nothing for a remote copy.
+    /// An app update moves the container, so an old absolute Documents path
+    /// keeps only its file name.
+    var localFilePaths: [String] {
+        guard !isRemote, !path.isEmpty else { return [] }
+        guard storage == .absolutePath, let url = resolvedURL else { return [path] }
+        return [url.deletingLastPathComponent().lastPathComponent == "Documents" ? url.lastPathComponent : url.path]
+    }
+}
+
+extension CapturedMediaSnapshot {
+    /// Every on-device file this capture names, including a video's thumbnail
+    /// and separate audio.
+    var localFilePaths: [String] {
+        let videos = videoMediaReferences.flatMap { [$0.video, $0.thumbnail, $0.audio].compactMap { $0 } }
+        return (imageReferences + audioReferences + videos).flatMap(\.localFilePaths)
+    }
+}
+
 extension MediaJSONParser {
     static func parse(jsonString: String) -> ActiveScanMedia? {
         let snapshot = CapturedMediaSnapshot(jsonString: jsonString)

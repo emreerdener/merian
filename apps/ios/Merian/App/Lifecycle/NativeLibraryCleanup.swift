@@ -143,14 +143,18 @@ final class NativeLibraryCleanup {
         if let qualification = erasureQualification {
             return await scanRepository.purgeAllData(modelContext: modelContext, userDefaults: qualification.defaults,
                 resetDerivedState: resetDerivedState, resetRuntimeState: qualification.resetRuntime,
-                validateAuthorization: validateAuthorization, eraseReanalysis: {
+                validateAuthorization: validateAuthorization, eraseMedia: {
+                    await FileIOActor(documents: qualification.documents, temporaryDirectory: qualification.documents)
+                        .eraseLibraryMedia(named: $0)
+                }, eraseReanalysis: {
                     try await qualification.beforeHistoryErasure()
                     try await ObservationReanalysisFileStore(documents: qualification.documents).purgeNamespace()
                 })
         }
         #endif
         return await scanRepository.purgeAllData(modelContext: modelContext, resetDerivedState: resetDerivedState,
-            validateAuthorization: validateAuthorization)
+            validateAuthorization: validateAuthorization,
+            eraseMedia: { await FileIOActor.shared.eraseLibraryMedia(named: $0) })
     }
 
     #if DEBUG

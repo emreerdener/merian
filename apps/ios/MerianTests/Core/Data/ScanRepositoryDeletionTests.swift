@@ -70,6 +70,25 @@ extension ScanRepositoryTests {
         #expect(try ctx.fetch(deletionDescriptor).count == 1, "eradicateScan must persist exactly one pending cloud deletion task")
     }
 
+    @Test func eradicatedScanTakesItsVideoAndSoundFilesWithIt() async throws {
+        let context = try ScanRepositoryTestSupport.makeContext(), prefix = "synthetic-delete-\(UUID().uuidString)"
+        let names = ["photo.webp", "clip.mp4", "thumbnail.webp", "clip.wav", "recording.wav"].map { "\(prefix)-\($0)" }
+        let urls = names.map { URL.documentsDirectory.appendingPathComponent($0) }
+        for url in urls { try Data([1]).write(to: url) }
+        defer { for url in urls { try? FileManager.default.removeItem(at: url) } }
+        let record = LocalScanRecord(speciesId: "fixture", scientificName: "Fixture", commonName: "Fixture")
+        record.replaceCapturedMedia(with: [.image(.documents(names[0])),
+            .video(.init(video: .documents(names[1]), thumbnail: .documents(names[2]), audio: .documents(names[3]))),
+            .audio(.documents(names[4]))])
+        context.insert(record); try context.save()
+        let queue = OfflineQueueManager.shared, online = queue.isOnline
+        defer { queue.isOnline = online }
+        queue.modelContext = context; queue.isOnline = false
+        let cleanup = ScanRepository.shared.eradicateScan(record: record, modelContext: context, allowsMutation: { true })
+        await cleanup?.value
+        #expect(urls.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+    }
+
     @Test func testEradicateScanReusesExistingPendingCloudDeletionTask() async throws {
         let ctx = try ScanRepositoryTestSupport.makeContext()
         let record = LocalScanRecord(

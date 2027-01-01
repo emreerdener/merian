@@ -122,6 +122,28 @@ public actor FileIOActor {
         }
     }
 
+    /// Erases the outgoing account's saved media: the files its scans name, plus
+    /// app-named copies whose scan is already gone. Only cleanup of the whole
+    /// library may call this, because it does not check which scan owns a file.
+    func eraseLibraryMedia(named paths: [String]) {
+        let saved = (try? FileManager.default.contentsOfDirectory(atPath: documents.path)) ?? []
+        let targets = Set(paths).union(saved.filter(Self.isSavedMediaName)).sorted()
+        deleteFiles(at: targets)
+        let left = targets.filter { path in
+            FileManager.default.fileExists(atPath: path.hasPrefix("/") ? path : documents.appendingPathComponent(path).path)
+        }.count
+        if left > 0 { MerianLog.data.error("Library cleanup left \(left, privacy: .public) media files on this device.") }
+    }
+
+    /// The app names its own media "<UUID>_…" or, for queued copies, "queued-<UUID>-…".
+    static func isSavedMediaName(_ name: String) -> Bool {
+        let queued = name.hasPrefix("queued-"), rest = queued ? name.dropFirst(7) : name[...]
+        guard UUID(uuidString: String(rest.prefix(36))) != nil,
+              rest.dropFirst(36).first == (queued ? "-" : "_") else { return false }
+        return ["jpg", "jpeg", "png", "webp", "heic", "heif", "wav", "m4a", "mp4", "mov"]
+            .contains(URL(fileURLWithPath: name).pathExtension.lowercased())
+    }
+
     /// Captures only a verified flat disposable file. This receipt never grants
     /// access to retained originals or any private media-store namespace.
     func readRetainedOriginal(_ receipt: LegacyMediaFileRetirement, maximumBytes: Int) -> Data? {

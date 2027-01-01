@@ -62,6 +62,24 @@ struct FileIOActorTests {
         )
     }
 
+    /// A library clean-up also takes copies whose scan is already gone, and
+    /// nothing the app did not name itself.
+    @Test func libraryCleanupRemovesNamedFilesAndAppNamedLeftovers() async throws {
+        let id = UUID().uuidString
+        #expect(FileIOActor.isSavedMediaName("\(id)_capture.jpg") && FileIOActor.isSavedMediaName("queued-\(id)-clip.MP4"))
+        for name in ["\(id).jpg", "\(id)-capture.jpg", "\(id)_notes.txt", "queued-\(id)_clip.mp4", "capture_\(id).jpg", "default.store"] {
+            #expect(!FileIOActor.isSavedMediaName(name), "\(name)")
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("library-cleanup-\(id)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for name in ["named.webp", "\(id)_left.webp", "kept.webp"] {
+            try Data([1]).write(to: root.appendingPathComponent(name))
+        }
+        await FileIOActor(documents: root, temporaryDirectory: root).eraseLibraryMedia(named: ["named.webp", "missing.webp"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["kept.webp"])
+    }
+
     @Test func testValidPathsFiltersDeadPaths() async throws {
         // Arrange
         let mockData = Data(repeating: 0x05, count: 32)

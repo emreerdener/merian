@@ -13,6 +13,7 @@ enum ScanLibraryPurgeService {
         sharedMedia: SharedMediaLibraryPurgeRequest? = nil,
         erasePhotoPreparation: (@MainActor () async throws -> Void)? = nil,
         validateAuthorization: @MainActor () -> Bool = { true },
+        eraseMedia: @MainActor ([String]) async -> Void = { await FileIOActor.shared.deleteFiles(at: $0) },
         eraseReanalysis: @MainActor () async throws -> Void = {
             try ObservationReanalysisFileStore(documents: .documentsDirectory).purgeNamespace()
         }
@@ -53,6 +54,10 @@ enum ScanLibraryPurgeService {
             } else if try PhotoPreparationRepository.hasLiabilities(in: modelContext) || hasP1Namespace {
                 throw PhotoPreparationFailure.cleanupPending
             }
+            guard validateAuthorization() else { return false }
+            // The rows hold the only names of these files, so the files go
+            // first. A retry after a crash reads the same rows and repeats.
+            await eraseMedia(try mediaPaths(in: modelContext.container))
             guard validateAuthorization() else { return false }
             try modelContext.delete(model: CapturedMediaEntry.self)
             try modelContext.delete(model: LocalAnalysisStateRecord.self)
@@ -101,6 +106,38 @@ enum ScanLibraryPurgeService {
             "✅ Successfully purged SwiftData, private reanalysis files and account-scoped preferences."
         )
         return true
+    }
+
+    /// Every file on this device that a saved or queued scan names.
+    private static func mediaPaths(in container: ModelContainer) throws -> [String] {
+        var paths: Set<String> = []
+        try visit(container, sortBy: SortDescriptor(\LocalScanRecord.id)) { scan in
+            paths.formUnion(scan.capturedMediaSnapshot.localFilePaths)
+            if let cover = scan.coverImagePath { paths.formUnion(StoredMediaReference(legacyPath: cover).localFilePaths) }
+        }
+        try visit(container, sortBy: SortDescriptor(\OfflineQueuedScan.id)) { scan in
+            paths.formUnion(scan.capturedMediaSnapshot.localFilePaths)
+            for path in (scan.inferenceImagePaths ?? []) + [scan.coverImagePath].compactMap({ $0 }) {
+                paths.formUnion(StoredMediaReference(legacyPath: path).localFilePaths)
+            }
+        }
+        return paths.sorted()
+    }
+
+    /// A fresh context per page releases its decoded media before the next one.
+    private static func visit<Row: PersistentModel>(_ container: ModelContainer, sortBy: SortDescriptor<Row>,
+                                                    body: (Row) -> Void) throws {
+        var query = FetchDescriptor<Row>(sortBy: [sortBy])
+        query.fetchLimit = 100
+        var offset = 0
+        while true {
+            query.fetchOffset = offset
+            let context = ModelContext(container)
+            let rows = try context.fetch(query)
+            rows.forEach(body)
+            guard rows.count == 100 else { return }
+            offset += rows.count
+        }
     }
 }
 

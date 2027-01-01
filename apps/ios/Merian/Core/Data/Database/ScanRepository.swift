@@ -513,16 +513,8 @@ final class ScanRepository {
                    try ObservationHistoryEnrollmentIntent.protects(scanID, context: ModelContext(modelContext.container)) { return nil }
             } catch { return nil }
             ExploreShareStateStore.setSharedPostId(nil, for: scanID)
-            // Collect image paths before deleting the record.
-            var imagesToErase: [String] = []
-            if let jsonStr = record.capturedMediaJSON,
-               let jsonData = jsonStr.data(using: .utf8),
-               let items = try? JSONDecoder().decode([SerializedMediaItem].self, from: jsonData) {
-                imagesToErase.append(contentsOf: items.compactMap {
-                    guard case .image(let reference) = $0 else { return nil }
-                    return reference.serializedPath
-                })
-            }
+            // The record holds the only names of its photos, video and sound.
+            let localPaths = record.capturedMediaSnapshot.localFilePaths
 
             offlineQueue.softDeleteQueuedScan(
                 scanId: scanID,
@@ -552,7 +544,6 @@ final class ScanRepository {
                 return nil
             }
             if let observation = UUID(uuidString: scanID) { offlineQueue.historyEnrollmentOwner.cancel(observation, in: modelContext.container) }
-            let localPaths = imagesToErase.filter { !$0.starts(with: "http") }
             let childIDs = childCleanup.childIDs
             let container = modelContext.container
             let cleanupTask = Task { [offlineQueue] in
@@ -560,7 +551,7 @@ final class ScanRepository {
                 await withTaskGroup(of: Void.self) { group in
                     if !localPaths.isEmpty {
                         group.addTask {
-                            await FileIOActor.shared.deleteImages(at: localPaths)
+                            await FileIOActor.shared.deleteFiles(at: localPaths)
                         }
                     }
                     group.addTask {
@@ -577,7 +568,8 @@ final class ScanRepository {
 
     /// Deletes every active SwiftData row plus verified account preferences and
     /// process-local projections, including the complete private reanalysis namespace.
-    /// This does not replace the store file or erase other unreferenced media.
+    /// Files the scans name go before their rows. `NativeLibraryCleanup` also
+    /// removes saved copies whose scan is already gone.
     /// Use only for full account deletion or hard resets.
     @discardableResult
     func purgeAllData(
@@ -588,6 +580,7 @@ final class ScanRepository {
         sharedMedia: SharedMediaLibraryPurgeRequest? = nil,
         resetRuntimeState: @MainActor () -> Void = { AccountScopedRuntimeState.reset() },
         validateAuthorization: @MainActor () -> Bool = { true },
+        eraseMedia: @MainActor ([String]) async -> Void = { await FileIOActor.shared.deleteFiles(at: $0) },
         eraseReanalysis: @MainActor () async throws -> Void = {
             try ObservationReanalysisFileStore(documents: .documentsDirectory).purgeNamespace()
         }
@@ -595,7 +588,7 @@ final class ScanRepository {
         let succeeded = await ScanLibraryPurgeService.purge(
             modelContext: modelContext, userDefaults: userDefaults,
             resetRuntimeState: resetRuntimeState, sharedMedia: sharedMedia, erasePhotoPreparation: erasePhotoPreparation,
-            validateAuthorization: validateAuthorization, eraseReanalysis: eraseReanalysis
+            validateAuthorization: validateAuthorization, eraseMedia: eraseMedia, eraseReanalysis: eraseReanalysis
         )
         if succeeded && validateAuthorization() { resetDerivedState(); libraryRestoration.reset(); return true }
         return false
