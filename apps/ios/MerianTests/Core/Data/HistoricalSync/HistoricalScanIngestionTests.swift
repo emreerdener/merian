@@ -5,6 +5,36 @@ import Testing
 @testable import Merian
 
 extension ScanRepositoryTests {
+    /// The server can list a scan before its result reaches this phone. The
+    /// capture saves that result itself; a second copy would lock it.
+    @Test func testHistoricalSyncLeavesACaptureThisPhoneIsWorkingOnAlone() async throws {
+        let schema = Schema(CurrentSchema.models)
+        let container = try ModelContainer(for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+        let capture = UUID().uuidString.lowercased(), older = UUID().uuidString.lowercased()
+        let context = ModelContext(container)
+        let working = OfflineQueuedScan(id: capture)
+        working.mediaAuthorityRaw = "sharedCaptureInitialV1"
+        context.insert(working)
+        context.insert(OfflineQueuedScan(id: older))
+        try context.save()
+        let responses = try [capture, older].map {
+            try JSONDecoder().decode(HistoricalScanResponse.self, from: Data("""
+            {"id": "\($0)", "timestamp": "2026-08-17T12:00:00.000Z", "is_biological_subject": false,
+             "image_storage_urls": ["https://cdn.example.com/photo.webp"]}
+            """.utf8))
+        }
+        let actor = HistoricalDatabaseActor(modelContainer: container)
+        #expect(try await actor.reconcileScanPage(responses: responses) == 1)
+        #expect(try ModelContext(container).fetch(FetchDescriptor<LocalScanRecord>()).map(\.id) == [older])
+
+        // Once the capture has saved its result, sync keeps it up to date again.
+        context.insert(LocalScanRecord(id: capture, speciesId: "fixture", scientificName: "Fixture", commonName: "Fixture"))
+        try context.save()
+        #expect(try await actor.reconcileScanPage(responses: responses) == 0)
+        #expect(try ModelContext(container).fetchCount(FetchDescriptor<LocalScanRecord>()) == 2)
+    }
+
     @Test func testHistoricalAudioRehydrationPreservesSubjectClassification() async throws {
         let schema = Schema(CurrentSchema.models)
         let tempURL = URL.cachesDirectory

@@ -153,4 +153,19 @@ struct SharedMediaCaptureExecutionRecoveryTests {
         await #expect(throws: (any Error).self) { try await owner.captureExecutionRecoveryPage() }
         #expect(await owner.invalidateAndAwaitForAccountTransition())
     }
+
+    /// An earlier build let cloud sync save a scan its capture had not finished.
+    @Test func captureCloudSyncAlreadySavedCannotStopTheOthers() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let locked = try await fixture.prepare(store, owner: owner)
+        let other = try await fixture.prepare(store, owner: owner, scanID: UUID(), generation: UUID())
+        #expect(try await Set(owner.captureExecutionRecoveryPage().candidates.map(\.scanID)) == [locked.scanID, other.scanID])
+        let context = ModelContext(store.container); context.autosaveEnabled = false
+        context.insert(LocalScanRecord(id: locked.scanID.uuidString.lowercased(), speciesId: "fixture",
+            scientificName: "Fixture", commonName: "Fixture"))
+        try context.save()
+        let page = try await owner.captureExecutionRecoveryPage()
+        #expect(page.candidates.map(\.scanID) == [other.scanID] && page.paused.isEmpty)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
 }

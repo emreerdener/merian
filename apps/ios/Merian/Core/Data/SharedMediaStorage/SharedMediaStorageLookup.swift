@@ -92,21 +92,25 @@ enum SharedMediaStorageLookup {
     /// The work in the store that erasing it would lose, by kind and number.
     /// Opening the store adds its two bookkeeping rows, and every finished
     /// capture leaves released ones behind, so a row alone proves nothing here.
+    /// So do the originals of `savedScans`, whose results the account holds.
     /// Any other kind of row, and any state this build does not know, counts as
     /// work. `hasLiabilities` keeps guarding cleanup itself.
-    static func unfinishedWork(in context: ModelContext) throws -> [String: Int] {
+    static func unfinishedWork(in context: ModelContext, savedScans: Set<String> = []) throws -> [String: Int] {
         let accepted = "acceptedReleased", released = "released", closed = "closed"
+        func isSaved(_ scanID: UUID) -> Bool { savedScans.contains(scanID.uuidString.lowercased()) }
+        let artifacts = try context.fetch(FetchDescriptor<SharedMediaOrdinaryArtifactRecord>())
+        let savedFiles = Set(artifacts.filter { isSaved($0.recipientScanID) }.map(\.allocationID))
         var states = try context.fetch(FetchDescriptor<SharedMediaOrdinarySubmissionRecord>(predicate: #Predicate {
-            $0.phaseRaw != accepted })).map { "submission." + $0.phaseRaw }
-        states += try context.fetch(FetchDescriptor<SharedMediaOrdinaryArtifactRecord>(predicate: #Predicate {
-            $0.phaseRaw != accepted && $0.phaseRaw != released })).map { "artifact." + $0.phaseRaw }
+            $0.phaseRaw != accepted })).filter { !isSaved($0.recipientScanID) }.map { "submission." + $0.phaseRaw }
+        states += artifacts.filter { $0.phaseRaw != accepted && $0.phaseRaw != released && !isSaved($0.recipientScanID) }
+            .map { "artifact." + $0.phaseRaw }
         states += try context.fetch(FetchDescriptor<SharedMediaAllocationRecord>(predicate: #Predicate {
-            $0.stateRaw != released })).map { "allocation." + $0.stateRaw }
+            $0.stateRaw != released })).filter { !savedFiles.contains($0.id) }.map { "allocation." + $0.stateRaw }
         states += try context.fetch(FetchDescriptor<SharedMediaReferenceRecord>(predicate: #Predicate {
-            $0.stateRaw != released })).map { "reference." + $0.stateRaw }
+            $0.stateRaw != released })).filter { !savedFiles.contains($0.allocationID) }.map { "reference." + $0.stateRaw }
         states += try context.fetch(FetchDescriptor<SharedMediaLeaseRecord>(predicate: #Predicate {
-            $0.stateRaw != closed })).map { "lease." + $0.stateRaw }
-        for row in try context.fetch(FetchDescriptor<SharedMediaCaptureDraftJournalRecord>()) {
+            $0.stateRaw != closed })).filter { !savedFiles.contains($0.allocationID) }.map { "lease." + $0.stateRaw }
+        for row in try context.fetch(FetchDescriptor<SharedMediaCaptureDraftJournalRecord>()) where !isSaved(row.scanID) {
             let phase = try SharedMediaCaptureDraftJournalReceipt.decode(row).value.phase
             if phase != .accepted && phase != .released { states.append("draft." + phase.rawValue) }
         }
@@ -127,12 +131,12 @@ enum SharedMediaStorageLookup {
 
     /// Queue rows finished captures keep as proof of their result. Each belongs
     /// to a submission whose originals were released; any other row is unsent.
-    static func finishedCaptureQueueRows(in context: ModelContext) throws -> Int {
+    static func finishedCaptureQueueRows(in context: ModelContext) throws -> Set<String> {
         let capture = SharedMediaCaptureAcceptance.mediaAuthority, accepted = "acceptedReleased"
         let released = Set(try context.fetch(FetchDescriptor<SharedMediaOrdinarySubmissionRecord>(predicate: #Predicate {
             $0.phaseRaw == accepted })).map { $0.recipientScanID.uuidString.lowercased() })
-        return try context.fetch(FetchDescriptor<OfflineQueuedScan>(predicate: #Predicate {
-            $0.mediaAuthorityRaw == capture })).filter { released.contains($0.id) }.count
+        return Set(try context.fetch(FetchDescriptor<OfflineQueuedScan>(predicate: #Predicate {
+            $0.mediaAuthorityRaw == capture })).map(\.id)).intersection(released)
     }
 
     /// Storage support alone cannot grant transfer interpretation or deletion.

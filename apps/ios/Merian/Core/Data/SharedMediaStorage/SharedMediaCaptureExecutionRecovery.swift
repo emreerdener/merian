@@ -63,6 +63,7 @@ enum SharedMediaCaptureExecutionRecovery {
                       terminal.submission.rootBindingSHA256 == files.rootBindingSHA256 else { throw SharedMediaStorageFailure.conflict }
                 continue
             }
+            if try hasCloudCopy(row.id, context: context) { continue }
             let saved = try retained(scanID: scanID, context: context, authority: authority, files: files)
             let job = try SharedMediaCaptureCompletionReadback.job(saved.submission, context: context)
             guard let status = OfflineJobStatus(rawValue: job.statusRaw) else { throw SharedMediaStorageFailure.conflict }
@@ -338,6 +339,15 @@ enum SharedMediaCaptureExecutionRecovery {
             guard try context.fetch(records).isEmpty else { throw SharedMediaStorageFailure.conflict }
         }
         return saved
+    }
+
+    /// An earlier build let cloud sync save a scan its capture was still working
+    /// on. That scan is finished and stays away from dispatch, but it must not
+    /// stop every other capture from running.
+    private static func hasCloudCopy(_ scanID: String, context: ModelContext) throws -> Bool {
+        let capture = SharedMediaCaptureAcceptance.mediaAuthority
+        return try context.fetchCount(FetchDescriptor<LocalScanRecord>(predicate: #Predicate {
+            $0.id == scanID && $0.mediaAuthorityRaw != capture })) > 0
     }
 
     private static func uuid(_ value: String) throws -> UUID {

@@ -71,6 +71,14 @@ enum ObservationHistoryEnrollmentIntent {
         try context.fetchOfflineJob(id: jobID(scanID)) != nil
     }
 
+    /// An intact hold this owner placed on one scan. Only a scan the account has
+    /// already saved online is eligible for one; damaged metadata is not a hold.
+    static func isHold(_ job: OfflineJobRecord, ownerID: UUID) -> Bool {
+        guard job.id.hasPrefix(prefix), let observation = UUID(uuidString: String(job.id.dropFirst(prefix.count))),
+              job.id == jobID(observation.uuidString) else { return false }
+        return (try? restore(job, observationID: observation, ownerID: ownerID)) != nil
+    }
+
     /// Read from a fresh context under the shared lock when deciding erasure or hydration.
     static func protects(_ scanID: String, context: ModelContext) throws -> Bool {
         if try holds(scanID, context: context) || context.fetchOfflineJob(id: baselineJobID(scanID)) != nil { return true }

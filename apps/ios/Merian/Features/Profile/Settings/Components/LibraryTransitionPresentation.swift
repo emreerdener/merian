@@ -164,8 +164,17 @@ struct LibraryPendingChangesView: View {
     var dependencies: LibraryTransitionPresentationDependencies = .live
     @Query private var scans: [OfflineQueuedScan]
     @Query private var jobs: [OfflineJobRecord]
+    @Query private var records: [LocalScanRecord]
+
+    /// A guest keeps the library when signing in, so everything still counts.
+    /// Signing out of an account erases it and waits only for unsent work.
+    private var saved: LibraryMutationInventory.SavedWork {
+        guard let user = supabase.currentUser, !user.isAnonymous else { return .init() }
+        return LibraryMutationInventory.savedWork(ownerID: user.id, records: records, queued: scans, jobs: jobs)
+    }
 
     var body: some View {
+        let saved = self.saved
         NavigationStack {
             List {
                 Section("Restoration") {
@@ -182,7 +191,7 @@ struct LibraryPendingChangesView: View {
                     }
                 }
                 Section("Pending scans") {
-                    ForEach(Self.unsentScans(scans, jobs: jobs)) { scan in
+                    ForEach(Self.unsentScans(scans, jobs: jobs, saved: saved)) { scan in
                         VStack(alignment: .leading) {
                             Text(scan.timestamp, style: .date)
                             Text(scan.queueNeedsAttention ? "Needs attention" : "Waiting to sync")
@@ -195,7 +204,7 @@ struct LibraryPendingChangesView: View {
                     }
                 }
                 Section("Other changes") {
-                    ForEach(Self.otherChanges(jobs, scans: scans)) { job in
+                    ForEach(Self.otherChanges(jobs, scans: scans, saved: saved)) { job in
                         VStack(alignment: .leading) {
                             Text(label(for: job.kind))
                             Button("Review affected item") {
@@ -226,17 +235,19 @@ struct LibraryPendingChangesView: View {
 
     /// A finished scan keeps its queue row until its originals are released.
     /// Its completed job tells it apart from one that still has to be sent.
-    static func unsentScans(_ scans: [OfflineQueuedScan], jobs: [OfflineJobRecord]) -> [OfflineQueuedScan] {
+    static func unsentScans(_ scans: [OfflineQueuedScan], jobs: [OfflineJobRecord],
+                            saved: LibraryMutationInventory.SavedWork = .init()) -> [OfflineQueuedScan] {
         let finished = Set(jobs.filter { $0.kind == .scanIngestion && $0.status == .complete }.compactMap(\.subjectId))
-        return scans.filter { !finished.contains($0.id) }
+        return scans.filter { !finished.contains($0.id) && !saved.scanIDs.contains($0.id.lowercased()) }
     }
 
     /// A scan's own job is listed with its scan, unless that scan left the
     /// queue: the job still holds the account and nothing else would show it.
-    static func otherChanges(_ jobs: [OfflineJobRecord], scans: [OfflineQueuedScan]) -> [OfflineJobRecord] {
+    static func otherChanges(_ jobs: [OfflineJobRecord], scans: [OfflineQueuedScan],
+                             saved: LibraryMutationInventory.SavedWork = .init()) -> [OfflineJobRecord] {
         let queued = Set(scans.map(\.id))
         return jobs.filter { job in
-            guard job.status != .complete, job.status != .cancelled else { return false }
+            guard job.status != .complete, job.status != .cancelled, !saved.jobIDs.contains(job.id) else { return false }
             return job.kind != .scanIngestion || !(job.subjectId.map(queued.contains) ?? false)
         }
     }

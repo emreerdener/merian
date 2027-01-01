@@ -307,6 +307,53 @@ struct LibraryMutationInventoryTests {
         #expect(!(try harness.inventory()).isReady)
     }
 
+    /// An old upload or a History hold can stay beside a scan the account
+    /// already has online. Signing out loses nothing with either.
+    @Test func leftoversOfASavedScanNeverHoldSignOut() throws {
+        let harness = try Harness(), id = UUID(), key = id.uuidString.lowercased()
+        let row = OfflineQueuedScan(id: key)
+        harness.context.insert(row)
+        harness.context.insert(OfflineJobRecord(id: OfflineQueueManager.scanIngestionJobId(scanId: key),
+            kind: .scanIngestion, subjectId: key, status: .needsAttention))
+        try harness.context.save()
+        let unsent = try harness.inventory(erases: true)
+        #expect(unsent.queuedScans == 1 && unsent.attentionJobs == 1 && unsent.issue == .needsAttention)
+
+        harness.context.insert(LocalScanRecord(id: key, speciesId: "fixture", scientificName: "Fixture", commonName: "Fixture"))
+        _ = try ObservationHistoryEnrollmentIntent.stage(observationID: id, ownerID: harness.owner, context: harness.context)
+        try harness.context.save()
+        let signOut = try harness.inventory(erases: true)
+        #expect(signOut.isReady && signOut.heldBy.isEmpty, "\(signOut)")
+        // A library that moves to another account takes them along and waits.
+        let moving = try harness.inventory()
+        #expect(moving.queuedScans == 1 && moving.attentionJobs == 2 && moving.issue == .needsAttention, "\(moving)")
+
+        // A note that exists only on the waiting scan would be lost.
+        row.fieldNotes = "Synthetic unsent note"
+        try harness.context.save()
+        let noted = try harness.inventory(erases: true)
+        #expect(noted.queuedScans == 1 && noted.attentionJobs == 1, "\(noted)")
+    }
+
+    @Test(arguments: ["other account", "damaged", "selection"])
+    func onlyAnIntactHistoryHoldOfThisAccountLeavesSignOutFree(_ kind: String) throws {
+        let harness = try Harness(), id = UUID(), key = id.uuidString.lowercased()
+        harness.context.insert(LocalScanRecord(id: key, speciesId: "fixture", scientificName: "Fixture", commonName: "Fixture"))
+        if kind == "selection" {
+            harness.context.insert(OfflineJobRecord(id: ObservationHistorySelectionIntent.prefix + key, kind: .future,
+                subjectId: key, status: .needsAttention))
+        } else {
+            _ = try ObservationHistoryEnrollmentIntent.stage(observationID: id,
+                ownerID: kind == "damaged" ? harness.owner : UUID(), context: harness.context)
+            if kind == "damaged" {
+                try harness.context.fetchOfflineJob(id: ObservationHistoryEnrollmentIntent.jobID(key))?.metadataJSON = "{}"
+            }
+        }
+        try harness.context.save()
+        let signOut = try harness.inventory(erases: true)
+        #expect(signOut.attentionJobs == 1 && signOut.issue == .needsAttention, "\(signOut)")
+    }
+
     @Test func detailsRequireAcknowledgmentForExactOwnerAndPayload() throws {
         let harness = try Harness()
         let record = LocalScanRecord(id: UUID().uuidString, speciesId: "fixture", scientificName: "Fixture", commonName: "Fixture")
@@ -355,8 +402,8 @@ struct LibraryMutationInventoryTests {
             defaults = UserDefaults(suiteName: suite)!
         }
         deinit { defaults.removePersistentDomain(forName: suite) }
-        func inventory() throws -> LibraryMutationInventory {
-            try LibraryMutationInventory.read(from: container, sourceUserID: owner, userDefaults: defaults)
+        func inventory(erases: Bool = false) throws -> LibraryMutationInventory {
+            try LibraryMutationInventory.read(from: container, sourceUserID: owner, userDefaults: defaults, erasesSharedMedia: erases)
         }
     }
 }

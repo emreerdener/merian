@@ -146,26 +146,28 @@ struct NativeErasureParentTests {
         #expect(held.issue == .needsAttention && held.heldBy == ["sharedMedia": 1, "sharedMedia.lease.unfamiliar": 1])
     }
 
-    /// A finished capture stops holding sign-out once its note is sent and
-    /// History has its originals.
-    @Test func finishedCaptureHoldsSignOutOnlyUntilItsOriginalsAreReleased() async throws {
+    /// A finished capture holds sign-out only until its note is sent. Its
+    /// result is online, so the originals History has still to take never do.
+    @Test func finishedCaptureHoldsSignOutOnlyUntilItsNoteIsSent() async throws {
         let suite = "merian.tests.sign-out-finished." + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
         let finished = try await SharedMediaCaptureAcceptedReleaseTests().fixture(), plan = finished.plan
-        func signOut() throws -> LibraryMutationInventory {
+        func signOut(erases: Bool = true) throws -> LibraryMutationInventory {
             try LibraryMutationInventory.read(from: finished.store.container, sourceUserID: plan.ownerID,
-                userDefaults: defaults, erasesSharedMedia: true)
+                userDefaults: defaults, erasesSharedMedia: erases)
         }
         let unsent = try signOut()
-        #expect(unsent.localOnlyChanges == 2 && unsent.queuedScans == 1, "\(unsent)")
-        #expect(unsent.heldBy["libraryDetails"] == 1 && unsent.heldBy["sharedMedia"] == 1 && unsent.heldBy["queuedScans"] == 1)
+        #expect(unsent.localOnlyChanges == 1 && unsent.queuedScans == 0, "\(unsent)")
+        #expect(unsent.heldBy["libraryDetails"] == 1 && unsent.heldBy["sharedMedia"] == nil && unsent.heldBy["queuedScans"] == nil)
         await LibraryDetailsSyncService.drainPending(context: ModelContext(finished.store.container), ownerID: plan.ownerID,
             userDefaults: defaults, isCurrent: { true }, send: { _ in })
         let sent = try signOut()
-        #expect(sent.localOnlyChanges == 1 && sent.queuedScans == 1, "\(sent)")
+        #expect(sent.isReady && sent.issue == nil, "\(sent)")
+        // A library that moves to another account keeps the originals and waits.
+        let moving = try signOut(erases: false)
+        #expect(moving.localOnlyChanges == 1 && moving.queuedScans == 1, "\(moving)")
         try await finished.enroll()
-        let enrolled = try signOut()
-        #expect(enrolled.localOnlyChanges == 1 && enrolled.queuedScans == 1, "\(enrolled)")
+        #expect(try signOut().isReady)
         let release = try await finished.owner.releaseAppCaptureSubmission(scanID: plan.scanID, generation: plan.generation)
         #expect(release.releasedRevision != nil)
         let ready = try signOut()

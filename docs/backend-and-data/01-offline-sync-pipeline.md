@@ -2365,6 +2365,12 @@ at 10 k+ scans, the old "accumulate-then-reconcile" approach could hold 100 MB+
 of `HistoricalScanResponse` structs in RAM simultaneously and trigger JetSam OOM
 kills.
 
+A response is left out of the page while its scan waits for a confirmed cloud
+deletion, while History owns its identification, or while this phone is still
+working on the same native capture. That capture creates its own library record
+together with its result and allowance, so a second copy from the server would
+lock it. Sync updates the scan again once the capture has saved its result.
+
 Each page passes through these steps inside the actor:
 
 1. **ID Page Bounding Fetch (per page)**: Inside `reconcileScanPage`, the actor

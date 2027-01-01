@@ -28,7 +28,9 @@ actor HistoricalDatabaseActor {
             scanTransactionContext = ModelContext(modelContainer)
             scanTransactionContext?.autosaveEnabled = false
             defer { scanTransactionContext = nil }
+            let working = try unfinishedCaptures(among: responses)
             let eligible = try responses.filter {
+                guard !working.contains($0.id.lowercased()) else { return false }
                 let lower = $0.id.lowercased(), upper = $0.id.uppercased()
                 var pending = FetchDescriptor<PendingCloudDeletionTask>(predicate: #Predicate { $0.scanId == lower || $0.scanId == upper })
                 pending.fetchLimit = 1
@@ -40,6 +42,19 @@ actor HistoricalDatabaseActor {
             if activeContext.hasChanges { try saveHistoricalContext("fillMissingMedia") }
             return try reconcileOwnedScanPage(responses: eligible)
         }
+    }
+
+    /// Captures this phone is still working on. The server can list one before
+    /// its result arrives here. Saving that copy would lock the capture, which
+    /// creates its own library record together with its result and allowance.
+    private func unfinishedCaptures(among responses: [HistoricalScanResponse]) throws -> Set<String> {
+        let ids = responses.map { $0.id.lowercased() }
+        let queued = try activeContext.fetch(FetchDescriptor<OfflineQueuedScan>(predicate: #Predicate { ids.contains($0.id) }))
+            .filter { SharedMediaConsumerAuthority.isFinishedCapture(raw: $0.mediaAuthorityRaw, consumerID: $0.sharedMediaConsumerID) }
+            .map(\.id)
+        guard !queued.isEmpty else { return [] }
+        let saved = try activeContext.fetch(FetchDescriptor<LocalScanRecord>(predicate: #Predicate { queued.contains($0.id) })).map(\.id)
+        return Set(queued).subtracting(saved)
     }
 
     /// History owns a protected scan's identification, so sync never edits it.

@@ -77,6 +77,11 @@ struct LibraryAccountRecoveryPresentationTests {
 
         #expect(LibraryPendingChangesView.unsentScans(scans, jobs: jobs).map(\.id) == ["waiting"])
         #expect(LibraryPendingChangesView.otherChanges(jobs, scans: scans).map(\.id) == ["scan-ingestion:orphan", "history"])
+
+        // Signing out never waits for these, so the list does not show them.
+        let saved = LibraryMutationInventory.SavedWork(scanIDs: ["waiting"], jobIDs: ["scan-ingestion:waiting", "history"])
+        #expect(LibraryPendingChangesView.unsentScans(scans, jobs: jobs, saved: saved).isEmpty)
+        #expect(LibraryPendingChangesView.otherChanges(jobs, scans: scans, saved: saved).map(\.id) == ["scan-ingestion:orphan"])
     }
 
     private func presentation(

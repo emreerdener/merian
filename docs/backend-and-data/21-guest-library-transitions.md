@@ -15,18 +15,26 @@ producer admission and drains active account-work leases. Unknown, failed,
 needs-attention, unreadable, and unacknowledged states fail closed. A count of
 runnable jobs is never evidence that cleanup is safe.
 
-Shared capture storage is the one exception to counting rows. Opening it adds
-two bookkeeping rows and every finished capture leaves released ones, so a row
-is not evidence of unsent work. Sign-out erases that storage before guest B can
-open it, so it asks `SharedMediaStorageLookup.unfinishedWork`, which ignores
-only those bookkeeping, accepted, released and closed rows. Drafts, scans
-without a saved result, originals History has not released yet, and any state
-this build does not know still block. A finished capture also keeps its queue
-row as proof of its result; sign-out leaves that row out of its count only when
-the capture's originals are released. Every other transition, including a guest
-signing in to an existing account, keeps the storage and therefore still stops
-on any row. Cleanup itself also still requires its typed native completion while
-any row exists.
+Sign-out is the one exception to counting rows, because it erases the library
+before guest B can open it. It waits only for work that exists nowhere else, so
+a scan already saved in the library never holds it: the account has that result
+online. `LibraryMutationInventory.savedWork` names what such a scan can leave
+behind: its queue row, its upload job in any state, and an intact History
+enrollment hold of the same account. A queue row still counts while it carries a
+note the saved scan lacks. Unsent details, a pending History selection, a
+damaged or unknown job, and every deletion the server has not confirmed still
+block.
+
+Shared capture storage follows the same rule. Opening it adds two bookkeeping
+rows and every finished capture leaves released ones, so a row is not evidence
+of unsent work. `SharedMediaStorageLookup.unfinishedWork` ignores those, and the
+originals of saved scans that History has not released yet. Drafts, scans
+without a saved result, and any state this build does not know still block.
+
+Every other transition, including a guest signing in to an existing account,
+keeps the library and therefore still stops on any of these rows. Nothing
+deletes a leftover automatically. Cleanup itself also still requires its typed
+native completion while any shared capture row exists.
 
 A refused change writes one `account-change held` line to the local log. It
 lists the kinds of item that hold the library and how many of each, such as
@@ -293,6 +301,9 @@ confirmation.
 The review reads the live library database. It lists every unsent scan and every
 unfinished job, including a scan job whose queue row is gone. A finished scan
 that is only waiting for its originals to be released is not listed as pending.
+For a signed-in account it also leaves out what never holds sign-out: the
+leftovers of saved scans described above. A guest still sees them, because they
+still hold a sign-in to an existing account.
 
 ## Private detail API
 

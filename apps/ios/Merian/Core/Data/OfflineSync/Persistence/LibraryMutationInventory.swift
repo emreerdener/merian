@@ -24,9 +24,45 @@ struct LibraryMutationInventory: Equatable, Sendable {
         return attentionJobs > 0 || localOnlyChanges > 0 ? .needsAttention : .pendingChanges
     }
 
+    /// What only repeats a scan the account already holds online: its queue row,
+    /// its upload job, and the note that History has still to list it. Erasing
+    /// the library loses nothing with them, so they never hold a sign-out. A
+    /// library that moves to another account keeps them, and still waits.
+    struct SavedWork: Equatable, Sendable {
+        var scanIDs: Set<String> = []
+        var jobIDs: Set<String> = []
+    }
+
+    @MainActor
+    static func savedWork(ownerID: UUID?, records: [LocalScanRecord], queued: [OfflineQueuedScan],
+                          jobs: [OfflineJobRecord]) -> SavedWork {
+        let library = Dictionary(records.map { ($0.id.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        let completed = Set(jobs.filter { $0.kindRaw == OfflineJobKind.scanIngestion.rawValue && $0.status == .complete }
+            .compactMap { $0.subjectId?.lowercased() })
+        var work = SavedWork()
+        for row in queued where row.permitsOrdinaryInference || row.isNativeCapture {
+            let id = row.id.lowercased()
+            guard let record = library[id] else { continue }
+            // A note typed before Identify may so far exist only on the queue row.
+            let keepsOnlyNote = row.fieldNotes?.isEmpty == false && record.fieldNotes?.isEmpty != false
+            if completed.contains(id) || !keepsOnlyNote { work.scanIDs.insert(id) }
+        }
+        let unsent = Set(queued.map { $0.id.lowercased() }).subtracting(work.scanIDs)
+        for job in jobs {
+            guard let status = OfflineJobStatus(rawValue: job.statusRaw), status != .complete, status != .cancelled else { continue }
+            let scanID = job.subjectId?.lowercased() ?? ""
+            let repeatsSavedScan = job.kindRaw == OfflineJobKind.scanIngestion.rawValue
+                && library[scanID] != nil && !unsent.contains(scanID)
+            if repeatsSavedScan || ownerID.map({ ObservationHistoryEnrollmentIntent.isHold(job, ownerID: $0) }) == true {
+                work.jobIDs.insert(job.id)
+            }
+        }
+        return work
+    }
+
     /// The reason the live library cannot move to another account yet. A caller
-    /// that erases shared media before the next account opens it waits only for
-    /// unfinished work there, not for the records finished captures leave.
+    /// that erases the library before the next account opens it waits only for
+    /// work that exists nowhere else.
     @MainActor
     static func transitionIssue(sourceUserID: UUID?, erasesSharedMedia: Bool = false) -> LibraryTransitionIssue? {
         guard let context = OfflineQueueManager.shared.modelContext else { return .unreadable }
@@ -75,13 +111,15 @@ struct LibraryMutationInventory: Equatable, Sendable {
         // including legacy details not yet represented by a durable outbox.
         let records = try context.fetch(FetchDescriptor<LocalScanRecord>())
         let jobs = try context.fetch(FetchDescriptor<OfflineJobRecord>())
+        let queued = try context.fetch(FetchDescriptor<OfflineQueuedScan>())
+        let saved = erasesSharedMedia ? savedWork(ownerID: sourceUserID, records: records, queued: queued, jobs: jobs) : SavedWork()
         let tagJobs = jobs.filter { $0.id.hasPrefix("library-details:") }
         var heldBy: [String: Int] = [:], localOnlyChanges = 0
         func hold(_ kind: String, _ count: Int) {
             guard count > 0 else { return }
             localOnlyChanges += count; heldBy[kind, default: 0] += count
         }
-        for job in jobs where job.status != .complete && job.status != .cancelled {
+        for job in jobs where job.status != .complete && job.status != .cancelled && !saved.jobIDs.contains(job.id) {
             heldBy["job.\(job.kind.rawValue).\(job.status.rawValue)", default: 0] += 1
         }
         var acknowledged: [String: [LibraryDetailsSyncService.Mutation]] = [:]
@@ -130,25 +168,24 @@ struct LibraryMutationInventory: Equatable, Sendable {
         // Any SMA row, including orphaned references or leases, requires its
         // owner, unless that owner erases the store as part of this transition.
         if erasesSharedMedia {
-            let unfinished = try SharedMediaStorageLookup.unfinishedWork(in: context)
+            let unfinished = try SharedMediaStorageLookup.unfinishedWork(in: context, savedScans: saved.scanIDs)
             hold("sharedMedia", unfinished.isEmpty ? 0 : 1)
             for (kind, count) in unfinished { heldBy["sharedMedia." + kind] = count }
         } else if try SharedMediaStorageRepository.hasLiabilities(in: context) { hold("sharedMedia", 1) }
-        var pendingJobCount = try context.fetchCount(FetchDescriptor<OfflineJobRecord>(
-            predicate: #Predicate { $0.statusRaw != complete && $0.statusRaw != cancelled }
-        ))
+        var pendingJobCount = jobs.filter {
+            $0.statusRaw != complete && $0.statusRaw != cancelled && !saved.jobIDs.contains($0.id)
+        }.count
         if try ObservationReanalysisInputPersistence.hasQuiescentControl(context: context) {
             guard pendingJobCount > 0 else { throw ObservationHistoryError.resultConflict }
             pendingJobCount -= 1
             heldBy["idleControlJob"] = 1 // One of the jobs listed above, which holds nothing.
         }
-        let finishedCaptures = try erasesSharedMedia ? SharedMediaStorageLookup.finishedCaptureQueueRows(in: context) : 0
+        let finishedRows = try erasesSharedMedia
+            ? saved.scanIDs.union(SharedMediaStorageLookup.finishedCaptureQueueRows(in: context)) : []
         var inventory = try Self(
-            queuedScans: context.fetchCount(FetchDescriptor<OfflineQueuedScan>()) - finishedCaptures,
+            queuedScans: queued.filter { !finishedRows.contains($0.id.lowercased()) }.count,
             pendingJobs: pendingJobCount,
-            attentionJobs: context.fetchCount(FetchDescriptor<OfflineJobRecord>(
-                predicate: #Predicate { $0.statusRaw == attention }
-            )),
+            attentionJobs: jobs.filter { $0.statusRaw == attention && !saved.jobIDs.contains($0.id) }.count,
             pendingDeletions: context.fetchCount(FetchDescriptor<PendingCloudDeletionTask>()),
             collectionTombstones: context.fetchCount(FetchDescriptor<ScanCollection>(
                 predicate: #Predicate { $0.isPendingDeletion }
