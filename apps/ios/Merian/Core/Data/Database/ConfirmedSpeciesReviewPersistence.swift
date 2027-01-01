@@ -6,7 +6,10 @@ import SwiftData
 enum ConfirmedSpeciesReviewPersistence {
     // One bounded process gate coordinates distinct ModelActors. No suspension
     // is allowed while held. Every transaction fetches in a fresh ModelContext.
-    private static let mergeLock = NSLock()
+    // Recursive because a main-thread save notifies @Query observers inline:
+    // SwiftUI can evaluate a body that reads `permitsLegacyMutation` before the
+    // save returns. Other threads are still excluded for the whole transaction.
+    private static let mergeLock = NSRecursiveLock()
 
     static func transaction<Value>(_ operation: () throws -> Value) rethrows -> Value {
         mergeLock.lock()
