@@ -58,7 +58,11 @@ enum UITestAppLauncher {
         // returns to that sheet and its own Close leaves for Insights.
         let done = app.buttons["HistoryDone"]
         if done.exists { done.tap(); return }
-        app.navigationBars["History"].buttons.element(boundBy: 0).tap()
+        let bar = app.navigationBars["History"]
+        let back = bar.buttons["BackButton"]
+        if back.exists { back.tap() } else {
+            bar.buttons.matching(NSPredicate(format: "identifier != %@", "HistoryUndo")).firstMatch.tap()
+        }
         let close = app.buttons["IdentificationClose"]
         XCTAssertTrue(close.waitForExistence(timeout: 10)); close.tap()
     }

@@ -290,18 +290,14 @@ struct ConfidenceExplanationSheet: View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 20) {
                 if identification == nil {
-                    ConfidenceHeader(
-                        title: headerTitle,
-                        showsExplanation: inferenceEngine.speciesData?.aiReview.isUnresolved != true
-                            && !userConfirmedIdentification && userIdentificationOverride == nil
-                    )
+                    ConfidenceHeader(title: headerTitle, showsExplanation: inferenceEngine.speciesData?.aiReview.isUnresolved != true
+                        && !userConfirmedIdentification && userIdentificationOverride == nil)
                 }
 
                 IdentificationSummaryCard(
                     presentation: .card(confidenceScore: confidenceScore, inferenceTier: inferenceTier,
                         provenance: provenance, hasCorrection: displayedCorrection != nil,
-                        isUserConfirmed: displayedConfirmation,
-                        review: inferenceEngine.speciesData?.aiReview ?? .init(),
+                        isUserConfirmed: displayedConfirmation, review: inferenceEngine.speciesData?.aiReview ?? .init(),
                         confirmationState: confidenceReviewControls.confirmationState),
                     species: inferenceEngine.speciesData, summaryImagePath: identification?.summaryImagePath, summaryDate: identification?.summaryDate,
                     feedback: viewModel.feedback, isCurrent: { isSubjectPresentationCurrent },

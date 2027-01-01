@@ -14,7 +14,6 @@ struct CandidateAlternativesView: View {
     let imageDependencies: SimilarSpeciesImageDependencies
     let feedback: IdentificationReviewFeedbackDependencies
 
-
     var body: some View {
         ZStack(alignment: .topTrailing) {
             content
