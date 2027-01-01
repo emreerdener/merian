@@ -112,6 +112,11 @@ account change retires temporary files that still belong to the previous
 account. The existing storage limits and account checks apply to new saves and
 recovery.
 
+An account can hold up to 32 captures that are unfinished or waiting to upload
+(`PhotoPreparationPolicy.maximumCaptures`). Their files and reserved metadata
+also share the 384 MiB durable limit, so captures with video can reach that
+limit first. The separate limit of four prepared photo packages is unchanged.
+
 ## Media preparation and failure feedback — December 1, 2026
 
 Retaining an original before its preview is ready is a normal preparation state,

@@ -41,9 +41,9 @@ enum SharedMediaCaptureDraftJournalReceipt {
         var query = FetchDescriptor<SharedMediaCaptureDraftJournalRecord>(predicate: #Predicate {
             $0.ownerID == ownerID && $0.schemaVersion == 2
         }, sortBy: [SortDescriptor(\.cursorKey)])
-        query.fetchLimit = PhotoPreparationPolicy.maximumPackages + 1
+        query.fetchLimit = PhotoPreparationPolicy.maximumCaptures + 1
         let rows = try ModelContext(container).fetch(query)
-        guard rows.count <= PhotoPreparationPolicy.maximumPackages else { throw SharedMediaStorageFailure.capacity }
+        guard rows.count <= PhotoPreparationPolicy.maximumCaptures else { throw SharedMediaStorageFailure.capacity }
         return try rows.map(SharedMediaCaptureDraftJournalReceipt.decode)
     }
 
@@ -95,7 +95,7 @@ enum SharedMediaCaptureDraftJournalReceipt {
                 if parent == nil && value.phase != .released {
                     guard result.packages.updateValue(try SharedMediaStoragePolicy.add(saved.metadataBytes, saved.futureBytes),
                         forKey: value.scanID) == nil else { throw SharedMediaStorageFailure.conflict }
-                    guard result.packages.count <= PhotoPreparationPolicy.maximumPackages else { throw SharedMediaStorageFailure.capacity }
+                    guard result.packages.count <= PhotoPreparationPolicy.maximumCaptures else { throw SharedMediaStorageFailure.capacity }
                 }
             }
             if rows.count < SharedMediaStoragePolicy.pageSize { break }

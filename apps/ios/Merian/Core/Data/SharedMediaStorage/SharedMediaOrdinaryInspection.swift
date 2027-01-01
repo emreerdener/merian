@@ -166,7 +166,7 @@ final class SharedMediaOrdinaryInspection {
     func includeLiability(context: ModelContext, pendingAssets: Set<UUID>,
                           totals: inout SharedMediaStoragePolicy.Totals, checkpoint: () throws -> Void) throws {
         try requireCurrent(context)
-        for (id, bytes) in snapshot.capturePackages { try totals.includePhotoPackage(id: id, bytes: bytes) }
+        for (id, bytes) in snapshot.capturePackages { try totals.includeCapturePackage(id: id, bytes: bytes) }
         try capture?.includeLiability(context: context, totals: &totals)
         try totals.includePhotoPhysical(materialized: snapshot.metadataBytes, reserved: snapshot.reservedBytes)
         var query = FetchDescriptor<SharedMediaOrdinaryTransferRecord>(

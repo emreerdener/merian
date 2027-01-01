@@ -20,6 +20,7 @@ enum SharedMediaStoragePolicy {
 
     struct Totals: Equatable {
         private var packages: [UUID: Int64] = [:]
+        private var captures: Set<UUID> = []
         private var pools: [SharedMediaStoragePool: Int64] = [:]
         private var outstanding: Int64 = 0
         private var exclusivePackages: [SharedMediaStoragePool: UUID] = [:]
@@ -50,8 +51,8 @@ enum SharedMediaStoragePolicy {
             pools[pool] = try SharedMediaStoragePolicy.add(pools[pool, default: 0], bytes)
             // Temporary copies belong to a package but are outside its durable envelope.
             packages[package] = try SharedMediaStoragePolicy.add(packages[package, default: 0], pool == .durable ? bytes : 0)
-            guard packages.count <= PhotoPreparationPolicy.maximumPackages,
-                  packages[package, default: 0] <= PhotoPreparationPolicy.package,
+            try requireCounts()
+            guard packages[package, default: 0] <= PhotoPreparationPolicy.package,
                   pools[.durable, default: 0] <= PhotoPreparationPolicy.durable,
                   pools[.acquisition, default: 0] <= 96 * PhotoPreparationPolicy.mib,
                   pools[.preparation, default: 0] <= 64 * PhotoPreparationPolicy.mib,
@@ -82,12 +83,25 @@ enum SharedMediaStoragePolicy {
         mutating func includePhotoPackage(id: UUID, bytes: Int64, transferReserved: Bool = false) throws {
             guard bytes >= 0, packages[id] == nil, bytes <= PhotoPreparationPolicy.package else { throw SharedMediaStorageFailure.capacity }
             packages[id] = bytes
-            guard packages.count <= PhotoPreparationPolicy.maximumPackages else { throw SharedMediaStorageFailure.capacity }
+            try requireCounts()
             // Original bytes remain in their durable allocation. This is the
             // single additional-copy allowance, shared by clean and peer audits.
             if transferReserved {
                 try include(.init(packageID: id, pool: .transfer, materialized: 0,
                     reserved: SharedMediaNativePhotoTransferReservation.copyAllowance))
+            }
+        }
+
+        /// A capture charges like any package but has its own count limit.
+        mutating func includeCapturePackage(id: UUID, bytes: Int64) throws {
+            captures.insert(id)
+            try includePhotoPackage(id: id, bytes: bytes)
+        }
+
+        private func requireCounts() throws {
+            guard captures.count <= PhotoPreparationPolicy.maximumCaptures,
+                  packages.count - captures.count <= PhotoPreparationPolicy.maximumPackages else {
+                throw SharedMediaStorageFailure.capacity
             }
         }
 

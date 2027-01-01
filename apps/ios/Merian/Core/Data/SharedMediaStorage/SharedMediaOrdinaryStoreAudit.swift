@@ -77,7 +77,7 @@ enum SharedMediaOrdinaryStoreAudit {
                 }
                 if case .reserved = receipt.state {
                     guard capturePackages[receipt.submission.scanID] == nil,
-                          capturePackages.count < PhotoPreparationPolicy.maximumPackages else { throw SharedMediaStorageFailure.capacity }
+                          capturePackages.count < PhotoPreparationPolicy.maximumCaptures else { throw SharedMediaStorageFailure.capacity }
                     let journal = try SharedMediaCaptureDraftJournalReceipt.matching(scanID: receipt.submission.scanID,
                         generation: receipt.submission.generation, context: context)
                     let journalBytes = try journal.map { try SharedMediaStoragePolicy.add($0.metadataBytes, $0.futureBytes) } ?? 0

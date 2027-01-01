@@ -45,7 +45,7 @@ struct SharedMediaCaptureSubmissionAuditTests {
                             reserved: physical.ledger.reservedBytes + physical.ledger.futureMetadataReservationBytes)
                         try expected.includePhotoPhysical(materialized: parent.metadataBytes, reserved: parent.reservedBytes)
                         if phase != "accepted" {
-                            try expected.includePhotoPackage(id: submission.scanID, bytes: submission.packageBytes)
+                            try expected.includeCapturePackage(id: submission.scanID, bytes: submission.packageBytes)
                             #expect(ordinary.snapshot.capturePackages.count == 1)
                         } else { #expect(ordinary.snapshot.capturePackages.isEmpty) }
                         #expect(result.totals == expected)
@@ -60,7 +60,8 @@ struct SharedMediaCaptureSubmissionAuditTests {
         context.delete(store.ledger.row); context.delete(store.ledger.allocation)
         context.delete(store.ledger.reference); context.delete(store.ledger.lease)
         try context.save()
-        for count in 2...5 {
+        let limit = PhotoPreparationPolicy.maximumCaptures
+        for count in 2...limit + 1 {
             let plan = try CaptureInitialEvidencePlan(ownerID: profile.ownerID, scanID: UUID(), generation: UUID(),
                 items: [.audio(.init(source: .init(mediaID: UUID(), contentType: "audio/wav", byteCount: 48,
                     sha256: SharedMediaAcquisitionEncoding.digest(store.bytes)), preparedMediaID: UUID()))])
@@ -74,7 +75,8 @@ struct SharedMediaCaptureSubmissionAuditTests {
                 writerEpoch: parent.writerEpoch, formatRaw: parent.format.rawValue, requestData: data,
                 requestSHA256: SharedMediaAcquisitionEncoding.digest(data), observationSHA256: parent.observation.sha256))
             store.ledger.inventory.revision += 1; try context.save()
-            if count <= 4 {
+            guard count >= limit else { continue }
+            if count == limit {
                 try await SharedMediaCaptureArtifactInspection.withVerified(container: store.ledger.container,
                     profile: profile, files: store.files, checkpoint: {}) { capture in
                         let audit = try SharedMediaOrdinaryStoreAudit.verify(context: context, profile: profile, capture: capture)

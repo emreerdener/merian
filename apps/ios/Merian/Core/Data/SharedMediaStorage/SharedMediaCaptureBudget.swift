@@ -118,12 +118,12 @@ enum SharedMediaCaptureBudget {
                 }
                 packages[request.scanID] = try SharedMediaStoragePolicy.add(packages[request.scanID, default: 0],
                     unboundPackageBytes(request))
-                guard packages.count <= PhotoPreparationPolicy.maximumPackages else { throw SharedMediaStorageFailure.capacity }
+                guard packages.count <= PhotoPreparationPolicy.maximumCaptures else { throw SharedMediaStorageFailure.capacity }
             }
             if rows.count < SharedMediaStoragePolicy.pageSize { break }
             offset += rows.count
         }
-        for (id, bytes) in packages { try totals.includePhotoPackage(id: id, bytes: bytes) }
+        for (id, bytes) in packages { try totals.includeCapturePackage(id: id, bytes: bytes) }
         return totals
     }
 

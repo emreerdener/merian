@@ -518,6 +518,13 @@ struct SharedMediaPhotoAcquisitionTests {
         try totals.checkAvailable(288 * mib)
         #expect(throws: SharedMediaStorageFailure.capacity) { try totals.checkAvailable(288 * mib - 1) }
         #expect(throws: SharedMediaStorageFailure.capacity) { try totals.includePhotoPackage(id: UUID(), bytes: 1) }
+        // Captures have their own count limit, so neither kind fills the other's.
+        var mixed = SharedMediaStoragePolicy.Totals()
+        for _ in 0..<PhotoPreparationPolicy.maximumCaptures { try mixed.includeCapturePackage(id: UUID(), bytes: mib) }
+        for _ in 0..<PhotoPreparationPolicy.maximumPackages { try mixed.includePhotoPackage(id: UUID(), bytes: mib) }
+        var extra = mixed
+        #expect(throws: SharedMediaStorageFailure.capacity) { try extra.includeCapturePackage(id: UUID(), bytes: 1) }
+        #expect(throws: SharedMediaStorageFailure.capacity) { try mixed.includePhotoPackage(id: UUID(), bytes: 1) }
         var limit = SharedMediaStoragePolicy.Totals()
         #expect(throws: SharedMediaStorageFailure.capacity) { try limit.includePhotoPackage(id: UUID(), bytes: 96 * mib + 1) }
         var durable = SharedMediaStoragePolicy.Totals()

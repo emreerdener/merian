@@ -16,6 +16,9 @@ enum PhotoPreparationPolicy {
     static let minimumFree: Int64 = 544 * mib
     static let maximumPixels: Int64 = 64_000_000
     static let maximumPackages = 4
+    /// Unfinished captures and requests waiting to upload. They hold far less
+    /// than a prepared package, and `durable` still bounds their total bytes.
+    static let maximumCaptures = 32
 
     static func add(_ values: [Int64]) throws -> Int64 {
         var sum: Int64 = 0

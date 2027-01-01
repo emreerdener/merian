@@ -30,7 +30,7 @@ enum SharedMediaCaptureAbortRecovery {
                 }
                 if value.phase != .accepted && value.phase != .released { unfinished += 1 }
                 guard value.phase == .preparing || value.phase == .abortingPreparation else { continue }
-                guard result.count < PhotoPreparationPolicy.maximumPackages, value.preparation != nil,
+                guard result.count < PhotoPreparationPolicy.maximumCaptures, value.preparation != nil,
                       try SharedMediaCaptureSubmissionReceipt.matching(scanID: value.scanID,
                         generation: value.generation, in: context) == nil else { throw SharedMediaStorageFailure.closed }
                 try SharedMediaCaptureDraftSourceBinding.requireUnclaimed(scan: value.scanID, context: context)

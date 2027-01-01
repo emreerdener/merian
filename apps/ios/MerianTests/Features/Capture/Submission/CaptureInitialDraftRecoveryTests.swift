@@ -269,12 +269,11 @@ struct CaptureInitialDraftRecoveryTests {
         #expect(await owner.invalidateAndAwaitForAccountTransition())
     }
 
-    /// Four captures that cannot be deleted fill every slot and block all new
-    /// photos. `marked` and `interrupted` are deletes that stopped part-way.
+    /// Captures that cannot be deleted fill every slot and block all new photos. `marked` and `interrupted` are deletes that stopped part-way.
     @Test(arguments: ["saved", "marked", "interrupted"])
     func deletingCapturesWithChangedTimestampsFreesEverySlot(_ stage: String) async throws {
         let store = try await Store(), owner = try await store.open()
-        for _ in 0..<PhotoPreparationPolicy.maximumPackages {
+        for _ in 0..<PhotoPreparationPolicy.maximumCaptures {
             let draft = makeSession(store, owner: owner)
             _ = try await draft.retainSources([cameraStill().request], coalesceNewStill: true)
             guard stage != "saved" else { continue }

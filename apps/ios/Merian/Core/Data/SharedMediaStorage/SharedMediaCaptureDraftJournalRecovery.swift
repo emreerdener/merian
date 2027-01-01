@@ -91,7 +91,7 @@ enum SharedMediaCaptureDraftJournalRecovery {
         for _ in 0..<64 {
             let page = try readPage(after: cursor, container: container, authority: authority, files: files, header: before)
             drafts.append(contentsOf: page.drafts.filter { $0.value.phase != .accepted })
-            guard drafts.count <= PhotoPreparationPolicy.maximumPackages else { throw SharedMediaStorageFailure.capacity }
+            guard drafts.count <= PhotoPreparationPolicy.maximumCaptures else { throw SharedMediaStorageFailure.capacity }
             if let next = page.nextCursor {
                 guard next != cursor else { throw SharedMediaStorageFailure.conflict }
                 cursor = next

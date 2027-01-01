@@ -36,7 +36,7 @@ enum SharedMediaCaptureSubmissionWriter {
             retainedArtifacts: binding.sources)
         let data = try value.encoded(), packageBytes = try value.packageBytes
         if binding.sources.isEmpty {
-            try totals.includePhotoPackage(id: value.scanID, bytes: packageBytes)
+            try totals.includeCapturePackage(id: value.scanID, bytes: packageBytes)
             try totals.includePhotoPhysical(materialized: 0, reserved: packageBytes)
         } else {
             let journal = try SharedMediaCaptureDraftJournalReceipt.matching(scanID: plan.scanID, generation: plan.generation, context: context)

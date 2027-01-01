@@ -200,7 +200,7 @@ enum SharedMediaCaptureDraftJournalStore {
 
     static func includeNewJournal(scanID: UUID, totals: inout SharedMediaStoragePolicy.Totals) throws {
         let reserved = Int64(Journal.maximumBytes + 64)
-        try totals.includePhotoPackage(id: scanID, bytes: reserved)
+        try totals.includeCapturePackage(id: scanID, bytes: reserved)
         try totals.includePhotoPhysical(materialized: 0, reserved: reserved)
     }
 
