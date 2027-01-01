@@ -336,6 +336,73 @@ struct CaptureInitialDraftRecoveryTests {
         #expect(await cold.invalidateAndAwaitForAccountTransition())
     }
 
+    /// Storage refuses every operation while the app has an unsaved edit. A
+    /// delete made just then failed once and told the person to try again.
+    @Test func deletingAnUnsentCaptureWaitsForAnUnsavedEdit() async throws {
+        let store = try await Store(), owner = try await store.open()
+        _ = try await makeSession(store, owner: owner).retainSources([cameraStill().request], coalesceNewStill: true)
+        let access = CaptureInitialDraftAccess(ownerID: store.base.ownerID, requireCurrent: {}) { _ in owner }
+        let entry = try #require(try await access.savedEntries().first)
+        let main = store.container.mainContext
+        main.autosaveEnabled = false
+        main.insert(ScanCollection(name: "Unsaved"))
+
+        await #expect(throws: (any Error).self) { try await access.discard(entry, retries: []) }
+        let edit = Task { @MainActor in
+            try await Task.sleep(for: .milliseconds(200))
+            main.rollback()
+        }
+        try await access.discard(entry)
+        try await edit.value
+        #expect(try await access.savedEntries().isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: store.directory.path).isEmpty)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
+    /// The first attempt records its intent, so the receipt in the list is out
+    /// of date when the delete is tried again.
+    @Test func deleteStoppedPartWayContinuesFromItsSavedReceipt() async throws {
+        let store = try await Store(), owner = try await store.open()
+        _ = try await makeSession(store, owner: owner).retainSources([cameraStill().request], coalesceNewStill: true)
+        let access = CaptureInitialDraftAccess(ownerID: store.base.ownerID, requireCurrent: {}) { _ in owner }
+        let entry = try #require(try await access.savedEntries().first)
+        let generation = entry.id, scanID = entry.identity.scanID
+        var saves = 0
+        try owner.configureCaptureDraftJournalForTesting { point in
+            guard point == .beforeSave else { return }
+            saves += 1
+            if saves == 2 { throw SharedMediaStorageFailure.busy }
+        }
+        try await access.discard(entry, retries: [.milliseconds(10)])
+        try owner.configureCaptureDraftJournalForTesting(nil)
+        #expect(saves == 3)
+        #expect(try await owner.readAppCaptureDraftJournal(scanID: scanID, generation: generation)?.value.phase == .released)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: store.directory.path).isEmpty)
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
+    /// A retry never widens the delete to a photo added after the list was drawn.
+    @Test func deleteRetryRefusesACaptureThatGainedAPhoto() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let draft = makeSession(store, owner: owner)
+        _ = try await draft.retainSources([cameraStill().request], coalesceNewStill: true)
+        var reads = 0
+        let access = CaptureInitialDraftAccess(ownerID: store.base.ownerID, requireCurrent: {}) { _ in
+            reads += 1
+            if reads == 2 {
+                _ = try await draft.retainSources([self.cameraStill().request], coalesceNewStill: true)
+                throw SharedMediaStorageFailure.busy
+            }
+            return owner
+        }
+        let entry = try #require(try await access.savedEntries().first)
+        await #expect(throws: SharedMediaStorageFailure.busy) {
+            try await access.discard(entry, retries: [.milliseconds(10)])
+        }
+        #expect(try await access.savedEntries().first?.receipt?.value.sources.map(\.state) == [.ready, .ready])
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
     private func makeSession(_ store: Store, owner: SharedMediaNativeOriginalOwner) -> CaptureInitialDraftSession {
         .init(identity: .init(ownerID: store.base.ownerID, scanID: UUID(), generation: UUID()),
             requireCurrent: {}, resolveOwner: { owner })

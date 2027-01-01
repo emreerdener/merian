@@ -7,6 +7,7 @@ enum SharedMediaOpeningDiagnostics {
         case draftWorkAdmission, draftProducerAdmission, storeFence, nativeDiscovery
         case nativeOwnerOpen, retainedDraftRestore, initialPhotoStage
         case retainedDraftOwner, retainedDraftDiscovery, retainedDraftSelection, retainedDraftOpen, retainedDraftReview
+        case retainedDraftDiscard
         case initialVideoStage, initialVideoPresentation, retainedDraftRetry
         case photoDraftWork, photoDraftLoad, photoDraftCurrent, photoDraftFrozen, photoDraftSourcesPending, photoDraftFull
         case photoShutter, photoOriginalRetention, photoDraftNotes, photoTray

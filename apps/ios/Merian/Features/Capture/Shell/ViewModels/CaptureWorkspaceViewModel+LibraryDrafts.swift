@@ -44,17 +44,19 @@ extension CaptureWorkspaceViewModel {
     /// The native owner independently refuses a request that was accepted after
     /// the list was drawn; a stale tile never grants deletion authority.
     func discardSavedInitialDraft(_ entry: CaptureInitialDraftAccess.Entry) async -> Bool {
+        // Closing another capture can still be finishing when Library opens.
+        for _ in 0..<30 where isInitialDraftWorkActive { try? await Task.sleep(for: .milliseconds(100)) }
         guard let account = dependencies.submission.admission.accountID(), account == entry.identity.ownerID,
               !dependencies.submission.admission.isLibraryAccessBlocked(), !isInitialDraftWorkActive,
               initialDraftSession?.identity.generation != entry.id,
-              !retiringParkedDraftIDs.contains(entry.id) else { return false }
+              !retiringParkedDraftIDs.contains(entry.id) else {
+            SharedMediaOpeningDiagnostics.failure(SharedMediaStorageFailure.inUse, at: .retainedDraftDiscard)
+            return false
+        }
         do {
             if entry.receipt != nil {
                 try await diContainer.nativeMediaLifecycle.runCaptureDraftWork(ownerID: account) { [self] in
-                    let access = CaptureInitialDraftAccess(ownerID: account, diContainer: diContainer)
-                    let discarding = try await access.sessionForDiscard(access.resume(entry))
-                    if discarding.frozenPlan != nil || discarding.needsPreparationAbort { try await discarding.abortPreparation() }
-                    for itemID in Set(discarding.sources.map(\.itemID)) { try await discarding.discard(itemID: itemID) }
+                    try await CaptureInitialDraftAccess(ownerID: account, diContainer: diContainer).discard(entry)
                 }
             }
             if let parked = parkedInitialDrafts[entry.id] {
@@ -65,7 +67,8 @@ extension CaptureWorkspaceViewModel {
             }
             return true
         } catch {
-            SharedMediaOpeningDiagnostics.failure(error, at: .retainedDraftOpen)
+            SharedMediaOpeningDiagnostics.failure(error, at: .retainedDraftDiscard)
+            _ = SharedMediaOpeningDiagnostics.cleanContext(diContainer.offlineQueueManager.modelContext?.hasChanges == true)
             return false
         }
     }

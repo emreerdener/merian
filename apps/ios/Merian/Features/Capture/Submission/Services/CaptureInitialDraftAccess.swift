@@ -122,6 +122,53 @@ struct CaptureInitialDraftAccess {
         return try intent.context(for: plan, journal: before) == value.frozenContext
     }
 
+    static let discardRetries: [Duration] = [.milliseconds(500), .seconds(2)]
+
+    /// The person's own delete. Storage can be held for a moment by a scan that
+    /// has just finished or an edit that is not saved yet, so a refusal is tried
+    /// again. Each retry continues from the saved receipt, because an earlier
+    /// attempt may have recorded its intent before it stopped.
+    func discard(_ entry: Entry, retries: [Duration] = discardRetries) async throws {
+        var target = entry
+        for delay in retries {
+            do {
+                return try await discardOnce(target)
+            } catch {
+                guard !(error is CancellationError), !Task.isCancelled else { throw error }
+                SharedMediaOpeningDiagnostics.failure(error, at: .retainedDraftDiscard)
+                try await Task.sleep(for: delay)
+                try requireCurrent()
+                switch try? await remaining(of: entry) {
+                case .nothing?: return
+                case .entry(let next)?: target = next
+                case .refused?: throw error
+                case nil: break
+                }
+            }
+        }
+        try await discardOnce(target)
+    }
+
+    private func discardOnce(_ entry: Entry) async throws {
+        let session = try await sessionForDiscard(resume(entry))
+        if session.frozenPlan != nil || session.needsPreparationAbort { try await session.abortPreparation() }
+        for itemID in Set(session.sources.map(\.itemID)) { try await session.discard(itemID: itemID) }
+    }
+
+    private enum Remaining {
+        case nothing, entry(Entry), refused
+    }
+
+    /// Only the capture the person chose may be deleted. One that has since been
+    /// accepted, requested again or given other originals is refused.
+    private func remaining(of entry: Entry) async throws -> Remaining {
+        guard let chosen = entry.receipt?.value, let current = try await currentReceipt(entry.identity) else { return .refused }
+        if current.value.phase == .released { return .nothing }
+        guard current.value.phase != .accepted, current.value.sources.map(\.input) == chosen.sources.map(\.input),
+              current.value.identifyIntent == nil || current.value.identifyIntent == chosen.identifyIntent else { return .refused }
+        return .entry(.init(receipt: current))
+    }
+
     func sessionForDiscard(_ session: CaptureInitialDraftSession) async throws -> CaptureInitialDraftSession {
         try requireCurrent()
         guard let expected = session.requestedReceipt, let previous = expected.value.identifyIntent else { return session }

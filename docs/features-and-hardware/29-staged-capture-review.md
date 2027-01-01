@@ -106,11 +106,16 @@ either returns to Capture and reopens it, unless Capture already holds other
 work. Opening an accepted request from its tile shows the same picture. A
 capture that cannot be shown, such as one whose deletion stopped part-way,
 returns to its tile with an error toast; it never stays current without visible
-media. **Delete capture** discards it through the native owner. Durable journals
-survive a cold reopen. Within the same process, retry bytes and temporary video
-files stay attached to their original draft until resumed. An account change
-retires temporary files that still belong to the previous account. The existing
-storage limits and account checks apply to new saves and recovery.
+media. **Delete capture** discards it through the native owner. Storage can be
+held for a moment by a scan that has just finished or an edit that is not saved
+yet, so a refused delete is tried twice more before the error toast. A retry
+continues from the saved receipt and never covers a capture that was accepted or
+changed in the meantime. Every refusal is logged as `retainedDraftDiscard` with
+its category. Durable journals survive a cold reopen. Within the same process,
+retry bytes and temporary video files stay attached to their original draft
+until resumed. An account change retires temporary files that still belong to
+the previous account. The existing storage limits and account checks apply to
+new saves and recovery.
 
 An account can hold up to 32 captures that are unfinished or waiting to upload
 (`PhotoPreparationPolicy.maximumCaptures`). Their files and reserved metadata
