@@ -269,11 +269,35 @@ struct CaptureInitialDraftRecoveryTests {
         #expect(await owner.invalidateAndAwaitForAccountTransition())
     }
 
-    /// Captures that cannot be deleted fill every slot and block all new photos. `marked` and `interrupted` are deletes that stopped part-way.
+    /// An account was once refused its fifth unfinished capture.
+    @Test func captureLimitRefusesTheNextPhotoUntilOneIsDeleted() async throws {
+        let store = try await Store(), owner = try await store.open()
+        let first = makeSession(store, owner: owner)
+        _ = try await first.retainSources([cameraStill().request], coalesceNewStill: true)
+        for _ in 1..<PhotoPreparationPolicy.maximumCaptures {
+            _ = try await makeSession(store, owner: owner).retainSources([cameraStill().request], coalesceNewStill: true)
+        }
+        let access = CaptureInitialDraftAccess(ownerID: store.base.ownerID, requireCurrent: {}) { _ in owner }
+        #expect(try await access.savedEntries().count == PhotoPreparationPolicy.maximumCaptures)
+
+        let next = cameraStill(), refused = makeSession(store, owner: owner)
+        await #expect(throws: SharedMediaStorageFailure.capacity) {
+            _ = try await refused.retainSources([next.request], coalesceNewStill: true)
+        }
+        #expect(refused.journal == nil)
+        for itemID in first.sources.map(\.itemID) { try await first.discard(itemID: itemID) }
+        // The same photo is then saved by the banner's Retry.
+        _ = try await refused.retainSources([next.request])
+        #expect(refused.journal?.value.sources.map(\.state) == [.ready])
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
+    /// Captures that cannot be deleted keep their slots and block new photos.
+    /// `marked` and `interrupted` are deletes that stopped part-way.
     @Test(arguments: ["saved", "marked", "interrupted"])
     func deletingCapturesWithChangedTimestampsFreesEverySlot(_ stage: String) async throws {
         let store = try await Store(), owner = try await store.open()
-        for _ in 0..<PhotoPreparationPolicy.maximumCaptures {
+        for _ in 0..<4 {
             let draft = makeSession(store, owner: owner)
             _ = try await draft.retainSources([cameraStill().request], coalesceNewStill: true)
             guard stage != "saved" else { continue }
@@ -297,9 +321,6 @@ struct CaptureInitialDraftRecoveryTests {
                 ofItemAtPath: store.directory.appendingPathComponent(name).path)
         }
         let cold = try await store.open()
-        await #expect(throws: SharedMediaStorageFailure.capacity) {
-            _ = try await makeSession(store, owner: cold).retainSources([cameraStill().request], coalesceNewStill: true)
-        }
         let access = CaptureInitialDraftAccess(ownerID: store.base.ownerID, requireCurrent: {}) { _ in cold }
         for entry in try await access.savedEntries() {
             let session = try await access.resume(entry)
