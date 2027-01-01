@@ -145,7 +145,8 @@ struct NativeErasureParentTests {
             userDefaults: defaults, erasesSharedMedia: true).issue == .needsAttention)
     }
 
-    /// A finished capture stops holding sign-out once History has its originals.
+    /// A finished capture stops holding sign-out once its note is sent and
+    /// History has its originals.
     @Test func finishedCaptureHoldsSignOutOnlyUntilItsOriginalsAreReleased() async throws {
         let suite = "merian.tests.sign-out-finished." + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
@@ -154,11 +155,15 @@ struct NativeErasureParentTests {
             try LibraryMutationInventory.read(from: finished.store.container, sourceUserID: plan.ownerID,
                 userDefaults: defaults, erasesSharedMedia: true)
         }
-        let fresh = try signOut()
-        #expect(fresh.localOnlyChanges == 1 && fresh.queuedScans == 1)
+        let unsent = try signOut()
+        #expect(unsent.localOnlyChanges == 2 && unsent.queuedScans == 1, "\(unsent)")
+        await LibraryDetailsSyncService.drainPending(context: ModelContext(finished.store.container), ownerID: plan.ownerID,
+            userDefaults: defaults, isCurrent: { true }, send: { _ in })
+        let sent = try signOut()
+        #expect(sent.localOnlyChanges == 1 && sent.queuedScans == 1, "\(sent)")
         try await finished.enroll()
         let enrolled = try signOut()
-        #expect(enrolled.localOnlyChanges == 1 && enrolled.queuedScans == 1)
+        #expect(enrolled.localOnlyChanges == 1 && enrolled.queuedScans == 1, "\(enrolled)")
         let release = try await finished.owner.releaseAppCaptureSubmission(scanID: plan.scanID, generation: plan.generation)
         #expect(release.releasedRevision != nil)
         let ready = try signOut()
