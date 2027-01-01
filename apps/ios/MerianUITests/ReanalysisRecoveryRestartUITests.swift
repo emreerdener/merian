@@ -319,11 +319,6 @@ import XCTest
         }
         timing.append("acknowledgementWitnessObservedSeconds=\(Date().timeIntervalSince(restoreStartedAt))")
         timing.append("firstUndoQuerySeconds=\(Date().timeIntervalSince(restoreStartedAt))")
-        let actions = app.buttons["HistorySheetActions"]
-        guard actions.exists, actions.isHittable, Date() < deadline else {
-            XCTFail("History options were not reachable within the Undo budget"); return
-        }
-        actions.tap()
         let undo = app.buttons["HistoryUndo"]
         _ = undo.waitForExistence(timeout: max(0, deadline.timeIntervalSinceNow))
         guard undo.exists, undo.isEnabled, undo.isHittable, Date() < deadline else {

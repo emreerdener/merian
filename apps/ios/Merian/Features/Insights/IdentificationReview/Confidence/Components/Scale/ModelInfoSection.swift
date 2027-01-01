@@ -3,6 +3,7 @@ import SwiftUI
 struct ModelInfoSection: View {
     let inferenceTier: String?
     var provenance: IdentificationResultProvenance?
+    var explanation: String?
 
     private var isPro: Bool { inferenceTier == "pro" }
 
@@ -14,6 +15,14 @@ struct ModelInfoSection: View {
                 Text("Confidence score")
                     .font(.system(.headline))
                     .foregroundColor(.primary)
+            }
+
+            if let explanation {
+                Text(explanation)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .lineSpacing(2)
             }
 
             HStack(alignment: .top, spacing: 16) {

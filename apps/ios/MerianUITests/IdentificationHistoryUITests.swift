@@ -104,12 +104,12 @@ import XCTest
         history.tap()
         let failure = app.staticTexts["Identification history couldn’t be opened. Your saved scan is unchanged."]
         XCTAssertTrue(failure.waitForExistence(timeout: 5), "An opening failure must be visible above Identification, not hidden on Insights.")
-        XCTAssertFalse(app.buttons["HistorySheetActions"].exists, "An unavailable session must not expose History mutations.")
+        XCTAssertFalse(app.buttons["HistoryRefresh"].exists, "An unavailable session must not expose History mutations.")
         capture(app, "History opening failure")
         let retry = app.buttons["IdentificationHistoryOpenRetry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 5)); retry.tap()
         XCTAssertTrue(failure.waitForExistence(timeout: 5), "A later session admission failure must also stay visible.")
-        XCTAssertFalse(app.buttons["HistorySheetActions"].exists)
+        XCTAssertFalse(app.buttons["HistoryRefresh"].exists)
         retry.tap()
         let second = UITestAppLauncher.historyCard(app, id: "00000000-0000-4000-8000-000000000003")
         XCTAssertTrue(second.waitForExistence(timeout: 5))
@@ -141,12 +141,11 @@ import XCTest
         restore.tap()
         let selected = NSPredicate(format: "label CONTAINS %@", "Current")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: second)], timeout: 5), .completed)
-        XCTAssertFalse(app.buttons["HistoryUndo"].exists, "Selection Undo belongs in the top-level menu, not below the cards.")
         XCTAssertTrue(UITestAppLauncher.historyCard(app, id: "00000000-0000-4000-8000-000000000002").exists)
         XCTAssertTrue(second.exists)
         XCTAssertTrue(second.label.contains("Current"))
         XCTAssertLessThan(second.frame.minY, UITestAppLauncher.historyCard(app, id: "00000000-0000-4000-8000-000000000002").frame.minY)
-        app.buttons["HistorySheetActions"].tap()
+        XCTAssertFalse(app.buttons["HistoryRefresh"].exists, "A successful change must not ask for a refresh.")
         let undo = app.buttons["HistoryUndo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
         undo.tap()

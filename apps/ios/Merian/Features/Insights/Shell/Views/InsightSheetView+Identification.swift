@@ -112,7 +112,7 @@ extension InsightSheetView {
                 }
             }
             .presentationDetents([.large])
-            .presentationDragIndicator(.hidden)
+            .presentationDragIndicator(.visible)
             .onChange(of: identificationHistoryVisible) { _, visible in
                 if !visible { cancelHistoryOpening(); historyModel?.close(); historyModel = nil; historyOpeningFailed = false }
             }

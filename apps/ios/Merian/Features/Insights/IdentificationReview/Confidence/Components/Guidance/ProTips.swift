@@ -125,7 +125,7 @@ struct ProTips: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
+        .identificationCard()
         .padding(.horizontal, 16)
         .sheet(isPresented: $showPaywall) {
             PaywallView()

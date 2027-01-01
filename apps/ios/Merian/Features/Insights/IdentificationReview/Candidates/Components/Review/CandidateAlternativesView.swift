@@ -14,7 +14,6 @@ struct CandidateAlternativesView: View {
     let imageDependencies: SimilarSpeciesImageDependencies
     let feedback: IdentificationReviewFeedbackDependencies
 
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -156,13 +155,13 @@ struct CandidateAlternativesView: View {
     }
 
     private var cardBackground: some View {
-        RoundedRectangle(cornerRadius: 32, style: .continuous)
-            .fill(colorScheme == .dark ? Color.black.opacity(0.5) : Color(uiColor: .systemBackground))
-            .shadow(color: .black.opacity(0.15), radius: 30, x: 0, y: 15)
+        RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .fill(Color(uiColor: .secondarySystemGroupedBackground))
+            .shadow(color: .black.opacity(0.07), radius: 2, x: 0, y: 2)
     }
 
     private var cardBorder: some View {
-        RoundedRectangle(cornerRadius: 32, style: .continuous)
+        RoundedRectangle(cornerRadius: 20, style: .continuous)
             .stroke(Color(UIColor.separator), lineWidth: 0.5)
     }
 }

@@ -53,7 +53,7 @@ struct IdentificationHistoryAccess {
     }
 
     static var prepared: Self {
-        prepared(cloud: .live, session: { try IdentificationHistorySession(observation: $0, container: $1) })
+        prepared(cloud: .live, session: { try IdentificationHistorySession(observation: $0, container: $1, media: ObservationHistoryMediaLoader()) })
     }
 
     static func prepared(cloud: ObservationHistoryCloudClient,
@@ -93,6 +93,7 @@ final class IdentificationHistorySession {
     let container: ModelContainer
     let cloud: ObservationHistoryCloudClient
     private let photos: ObservationHistoryPhotoLoader
+    private let media: ObservationHistoryMediaLoader?
     let session: AuthTransitionSession
     let generation: UInt64
     private let currentGeneration: @MainActor () -> UInt64
@@ -107,6 +108,7 @@ final class IdentificationHistorySession {
     init(observation: String, container: ModelContainer,
          cloud: ObservationHistoryCloudClient? = nil,
          photos: ObservationHistoryPhotoLoader? = nil,
+         media: ObservationHistoryMediaLoader? = nil,
          reviewWake: (() -> Void)? = nil, reviewGeneration: @escaping () -> UInt64 = { 0 },
          publication: IdentificationHistoryPublicationAccess.Configuration? = nil,
          confirmationUndo: IdentificationHistoryReviewAccess.ConfirmationUndoConfiguration? = nil,
@@ -126,6 +128,7 @@ final class IdentificationHistorySession {
         self.rejectionUndo = rejectionUndo
         self.reviewWake = reviewWake; self.reviewGeneration = reviewGeneration; self.publication = publication
         self.photos = photos ?? ObservationHistoryPhotoLoader(account: cloud, resolve: cloud.resolvePhoto)
+        self.media = media
         self.cloud = cloud; self.currentGeneration = currentGeneration; self.sessionIsCurrent = sessionIsCurrent
         let state = try ObservationHistoryListingService(cloud: cloud).context(observationID: observation, container: container)
         let lease = try cloud.begin(state.owner)
@@ -199,12 +202,25 @@ final class IdentificationHistorySession {
            reanalysis: { [self] analysis, context in try reanalysisAction(analysis, context: context) },
            thumbnail: { [self] analysis, media in
                try check()
-               let bytes = try await photos.load(observationID: observation, analysisID: analysis, mediaID: media, container: container)
-               let image = await Self.downsample(bytes, maxSize: 160)
+               let bytes = try await thumbnailBytes(analysis: analysis, mediaID: media)
+               let image = await Self.downsample(bytes, maxSize: 192)
                try check()
                guard let image else { throw ObservationHistoryError.unavailable }
                return UIImage(cgImage: image.cgImage)
            })
+    }
+    /// Dated photo results keep their existing resolver. Every later format is
+    /// read through its own digest-bound artifact, never the scan's cover.
+    private func thumbnailBytes(analysis: UUID, mediaID: UUID) async throws -> Data {
+        let source = try ObservationCompositionSource.capture(observationID: ObservationHistoryPage.uuid(observation),
+            analysisID: analysis, ownerID: session.userID, container: container)
+        let result = try ObservationHistoryPage.snapshot(source.snapshot, observationID: observation.lowercased(),
+            ordinal: ObservationHistoryPage.integer((JSONSerialization.jsonObject(with: source.snapshot) as? [String: Any])?["ordinal"]))
+        guard let cover = result.coverArtifact else {
+            return try await photos.load(observationID: observation, analysisID: analysis, mediaID: mediaID, container: container)
+        }
+        guard let media, cover.mediaID == mediaID else { throw ObservationHistoryError.unavailable }
+        return try await media.load(source: source, artifact: cover, container: container, isCurrent: { [self] in isCurrent() })
     }
     func reanalysisAction(_ analysis: UUID, context: ObservationHistoryListingService.Context) throws -> IdentificationHistoryReanalysisAction {
         try check(); try requireNoPendingReview()

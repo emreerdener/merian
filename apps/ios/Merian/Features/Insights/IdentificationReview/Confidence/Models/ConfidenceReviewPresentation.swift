@@ -127,6 +127,43 @@ struct ConfidenceBadgePresentation: Equatable {
     }
 }
 
+extension ConfidenceBadgePresentation {
+    /// The exact score for one identification's own card, in its match color.
+    /// Nil unless that result's score is qualified for display.
+    static func scored(
+        confidenceScore: Double?,
+        inferenceTier: String?,
+        provenance: IdentificationResultProvenance?
+    ) -> Self? {
+        guard let confidenceScore, confidenceScore > 0,
+              InferenceConfidencePolicy.displayBands(forInferenceTier: inferenceTier, provenance: provenance) != nil
+        else { return nil }
+        let match = resolve(confidenceScore: confidenceScore, inferenceTier: inferenceTier, provenance: provenance,
+            hasUserOverride: false, isUserConfirmed: false, analyzingPhrase: nil)
+        return Self(label: "\(Int(round(confidenceScore * 100)))% confidence", icon: match.icon, style: match.style, isVisible: true)
+    }
+
+    /// The card's banner already states a rejection or confirmation, so the
+    /// badge keeps the score. A correction or unsettled review replaces it.
+    static func card(
+        confidenceScore: Double?,
+        inferenceTier: String?,
+        provenance: IdentificationResultProvenance?,
+        hasCorrection: Bool,
+        isUserConfirmed: Bool,
+        review: LocalAIIdentificationReview,
+        confirmationState: ConfidenceReviewControls.ConfirmationState?
+    ) -> Self {
+        let keepsScore = !hasCorrection && !review.needsAttention && review.state != .awaitingAcceptance
+        if keepsScore, let scored = scored(confidenceScore: confidenceScore, inferenceTier: inferenceTier, provenance: provenance) {
+            return scored
+        }
+        return resolve(confidenceScore: confidenceScore, inferenceTier: inferenceTier, provenance: provenance,
+            hasUserOverride: hasCorrection, isUserConfirmed: isUserConfirmed, analyzingPhrase: nil,
+            review: review, confirmationState: confirmationState)
+    }
+}
+
 enum ConfidenceExplanationPresentation {
     static func modelDescription(
         inferenceTier: String?,
@@ -233,7 +270,7 @@ enum IdentificationReviewNotice {
             return "This review could not be reconciled. Refresh the identification before making another choice."
         }
         if review.state == .aiRejected {
-            return "You marked this AI identification as incorrect. Your scan and its original details are preserved."
+            return "You marked this identification as incorrect."
         }
         return "Reanalysis produced a new proposal. Review it before accepting it; it has not been marked incorrect."
     }

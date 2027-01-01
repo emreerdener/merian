@@ -25,26 +25,13 @@ struct IdentificationSummaryCard<ReviewContent: View>: View {
     @ViewBuilder var reviewContent: () -> ReviewContent
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 8) {
-                CurrentIdentificationBadge()
+        VStack(alignment: .leading, spacing: 20) {
+            if presentation.isVisible {
                 ConfidenceStatusBadge(label: presentation.label, style: presentation.style)
             }
-            HStack(spacing: 12) {
-                ScanThumbnail(isOnline: true, imagePath: summaryImagePath, maxDimension: 160)
-                    .frame(width: 56, height: 56)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    if let summaryDate {
-                        Text(summaryDate, format: .dateTime.month().day().year().hour().minute())
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Text(species?.commonName ?? "Identification").font(.headline)
-                    if let name = species?.scientificName {
-                        Text(name).font(.subheadline).italic().foregroundStyle(.secondary)
-                    }
-                }
+            IdentificationSpeciesRow(title: species?.commonName ?? "Identification",
+                scientificName: species?.scientificName, date: summaryDate) {
+                ScanThumbnail(isOnline: true, imagePath: summaryImagePath, maxDimension: 192)
             }
             reviewContent()
             if let onConfirmIdentification {
@@ -64,7 +51,7 @@ struct IdentificationSummaryCard<ReviewContent: View>: View {
             if let onRetryReview { Button("Retry saving review", action: onRetryReview) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
+        .identificationCard()
         .padding(.horizontal, 16)
     }
 }
@@ -98,12 +85,16 @@ struct IdentificationSheetToolbar: ToolbarContent {
                         Button("View community request", systemImage: "person.2", action: onViewCommunityRequest)
                     } else if let communityRequestAction {
                         Button("Ask the community", systemImage: "person.2", action: communityRequestAction)
+                    } else if onHistory != nil {
+                        // Newer result formats cannot be shared yet; say so
+                        // rather than dropping the action without explanation.
+                        Button("Ask the community", systemImage: "person.2") {}.disabled(true)
                     }
                     if let onReanalysisStatus {
                         Button("View reanalysis progress", systemImage: "clock", action: onReanalysisStatus)
                     }
                     if let refinementAction {
-                        Button("Reanalyze species", systemImage: "arrow.2.circlepath", action: refinementAction)
+                        Button("Reanalyze species", systemImage: IdentificationSymbol.reanalyze, action: refinementAction)
                             .accessibilityIdentifier("ReanalyzeSpeciesMenu")
                     }
                 } label: { Image(systemName: "ellipsis").foregroundStyle(.primary) }

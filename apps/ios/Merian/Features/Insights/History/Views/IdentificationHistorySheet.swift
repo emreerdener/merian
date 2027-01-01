@@ -27,7 +27,7 @@ struct IdentificationHistorySheet: View {
     var body: some View {
         navigationContainer {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 16) {
                     if model.isClosed {
                         Text("History is no longer available for this account.")
                     } else {
@@ -57,23 +57,23 @@ struct IdentificationHistorySheet: View {
                 }
                 .padding(16)
             }
+            .refreshable { refresh() }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("History")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        if model.undoOperation != nil {
-                            Button("Undo identification change", systemImage: "arrow.uturn.backward") { model.start(.undo) }
-                                .accessibilityIdentifier("HistoryUndo")
-                        }
-                        Button("Refresh", systemImage: "arrow.clockwise") { model.start(.newest) }
-                            .disabled(!model.canChangeCardScope)
-                        Button("Close") { close() }.accessibilityIdentifier("HistoryDone")
-                    } label: { Image(systemName: "ellipsis").foregroundStyle(.primary) }
-                    .tint(Color(uiColor: .label))
-                    .accessibilityLabel("History actions")
-                    .accessibilityIdentifier("HistorySheetActions")
+                if !isEmbedded {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Close", systemImage: "xmark") { close() }.accessibilityIdentifier("HistoryDone")
+                    }
+                }
+                // Present only during the short receipt-bound opportunity.
+                if model.undoOperation != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Undo") { model.start(.undo) }
+                            .accessibilityLabel("Undo identification change")
+                            .accessibilityIdentifier("HistoryUndo")
+                    }
                 }
             }
         }
@@ -116,11 +116,13 @@ struct IdentificationHistorySheet: View {
                 .id(ObjectIdentifier(review))
         } else if model.isBusy {
             ProgressView("Loading review actions")
-        } else {
-            SlideToConfirm(label: "Confirm identification", onConfirm: {
-                request = .init(id: row.id, action: .confirm)
-            }, feedback: candidateRendering.feedback)
-                .disabled(!model.canChangeCardScope).accessibilityIdentifier("HistoryConfirmPrimary")
+        } else if !row.isMarkedIncorrect {
+            if row.supportsConfirmation {
+                SlideToConfirm(label: "Confirm identification", onConfirm: {
+                    request = .init(id: row.id, action: .confirm)
+                }, feedback: candidateRendering.feedback)
+                    .disabled(!model.canChangeCardScope).accessibilityIdentifier("HistoryConfirmPrimary")
+            }
             SlideToConfirm(label: "Mark as incorrect", onConfirm: {
                 request = .init(id: row.id, action: .reject)
             }, feedback: candidateRendering.feedback, color: .red)
@@ -135,6 +137,9 @@ struct IdentificationHistorySheet: View {
             Text("The current identification stays visible until your change is acknowledged.").font(.caption)
         }
         if let message = model.message { Text(message).font(.callout).accessibilityIdentifier("HistoryMessage") }
+        if canRefresh {
+            Button("Refresh", systemImage: "arrow.clockwise") { refresh() }.accessibilityIdentifier("HistoryRefresh")
+        }
         if model.detail?.row.id != model.selected, let review = model.review,
            review.hasUnresolvedRequest || review.canRetrySave {
             Button("Review pending change") { auxiliary = .review }
@@ -165,6 +170,16 @@ struct IdentificationHistorySheet: View {
 
     @ViewBuilder private func navigationContainer<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         if isEmbedded { content() } else { NavigationStack { content() } }
+    }
+    /// Pull to refresh covers ordinary use; a stale or empty page says so and
+    /// keeps a visible control for people who cannot use the gesture.
+    private var canRefresh: Bool {
+        model.canChangeCardScope && request == nil && model.undoOperation == nil
+            && (model.message != nil || model.cardRows.isEmpty)
+    }
+    private func refresh() {
+        guard model.canChangeCardScope, request == nil else { return }
+        model.start(.newest)
     }
     private func close() {
         request = nil; auxiliary = nil; retainedCandidates?.close(); retainedCandidates = nil

@@ -12,17 +12,19 @@ struct IncorrectIdentificationView: View {
     private var color: Color { review.state == .aiRejected && !review.needsAttention ? .red : .orange }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: review.state == .aiRejected ? "xmark.circle.fill" : "questionmark.circle")
                     .foregroundColor(color)
                 Text(IdentificationReviewNotice.title(review))
-                    .font(.system(.headline))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundColor(color)
                 Spacer()
                 if let onUndo {
-                    Button("Undo", action: onUndo)
-                        .font(.subheadline.weight(.semibold))
+                    Button(action: onUndo) {
+                        Text("Undo").padding(12).contentShape(Rectangle()).padding(-12)
+                    }
+                        .font(.caption.weight(.semibold))
                         .foregroundColor(color)
                         .buttonStyle(.plain)
                         .disabled(!undoEnabled)
@@ -31,7 +33,7 @@ struct IncorrectIdentificationView: View {
             }
 
             Text(IdentificationReviewNotice.explanation(review))
-                .font(.subheadline)
+                .font(.footnote)
                 .foregroundColor(.secondary)
             if let onConfirm {
                 Button("Accept this identification", action: onConfirm)
@@ -42,12 +44,9 @@ struct IncorrectIdentificationView: View {
                 Text(unavailableReason).font(.footnote).foregroundStyle(.secondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
         .background(color.opacity(0.1))
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(color.opacity(0.2), lineWidth: 0.5)
-        )
     }
 }

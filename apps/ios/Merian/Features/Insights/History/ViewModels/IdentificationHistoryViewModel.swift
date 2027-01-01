@@ -45,14 +45,18 @@ final class IdentificationHistoryViewModel {
         case .use: await perform(.restore)
         case .confirm:
             guard let review, review.canSubmit else { return nil }
-            if review.ticket.canConfirmPrimary { review.submit(.confirmPrimary) } else if review.ticket.canConfirmName { return .review }
+            if review.ticket.canConfirmPrimary { review.submit(.confirmPrimary) } else if review.ticket.canConfirmName { return .review } else {
+                message = "This identification can’t be confirmed."
+            }
         case .reject:
-            guard let review, review.canSubmit, review.ticket.canReject else { return nil }
+            guard let review, review.canSubmit else { return nil }
+            guard review.ticket.canReject else { message = "This identification can’t be marked as incorrect."; return nil }
             review.submit(.reject)
         case .review: return review == nil ? nil : .review
         case .candidates: return review?.ticket.candidateChoices.isEmpty == false ? .candidates : nil
         case .community:
             askCommunity()
+            if publication == nil, message == nil { message = "Asking the community isn’t available for this identification." }
             return publication == nil ? nil : .community
         case .reanalyze: await perform(.reanalyze)
         }

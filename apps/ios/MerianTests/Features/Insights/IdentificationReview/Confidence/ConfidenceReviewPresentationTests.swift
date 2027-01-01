@@ -57,6 +57,22 @@ struct ConfidenceReviewPresentationTests {
         #expect(unavailable.style != .confirmed)
     }
 
+    @Test func cardBadgeKeepsTheScoreUnlessAnotherIdentificationReplacesIt() {
+        func card(_ score: Double?, tier: String? = "pro", corrected: Bool = false, confirmed: Bool = false,
+                  review: LocalAIIdentificationReview = .init(),
+                  state: ConfidenceReviewControls.ConfirmationState? = nil) -> ConfidenceBadgePresentation {
+            .card(confidenceScore: score, inferenceTier: tier, provenance: nil, hasCorrection: corrected,
+                isUserConfirmed: confirmed, review: review, confirmationState: state)
+        }
+        #expect(card(0.876).label == "88% confidence")
+        #expect(card(0.876).style == badge(score: 0.876).style)
+        #expect(card(0.876, confirmed: true, state: .primary).label == "88% confidence")
+        #expect(card(0.876, corrected: true, state: .named("Danaus plexippus")).label == "Confirmed")
+        #expect(card(0.876, review: .restoring(Data("invalid".utf8))).style == .awaitingReview)
+        #expect(card(nil).isVisible == false)
+        #expect(card(0).isVisible == false)
+    }
+
     @Test func analyzingEllipsisIsNotDuplicated() {
         let analyzing = ConfidenceBadgePresentation.resolve(
             confidenceScore: nil,

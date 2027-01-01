@@ -54,8 +54,13 @@ enum UITestAppLauncher {
 
     @MainActor
     static func closeHistory(_ app: XCUIApplication) {
-        app.buttons["HistorySheetActions"].tap()
-        app.buttons["HistoryDone"].tap()
+        // A standalone History closes itself; inside Identification, Back
+        // returns to that sheet and its own Close leaves for Insights.
+        let done = app.buttons["HistoryDone"]
+        if done.exists { done.tap(); return }
+        app.navigationBars["History"].buttons.element(boundBy: 0).tap()
+        let close = app.buttons["IdentificationClose"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10)); close.tap()
     }
 
     @MainActor

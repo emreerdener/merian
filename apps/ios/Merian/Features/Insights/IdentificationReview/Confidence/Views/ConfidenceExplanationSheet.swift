@@ -282,22 +282,25 @@ struct ConfidenceExplanationSheet: View {
             communityTitle: identification?.onViewCommunityRequest == nil ? "Ask the community" : "View community request",
             reanalysisTitle: identification?.onReanalysisStatus == nil ? "Reanalyze species" : "View reanalysis progress",
             onCommunity: identification?.onViewCommunityRequest ?? communityRequestAction,
-            onReanalysis: identification?.onReanalysisStatus ?? refinementAction)
+            onReanalysis: identification?.onReanalysisStatus ?? refinementAction,
+            feedback: viewModel.feedback)
     }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 20) {
-                ConfidenceHeader(
-                    title: headerTitle,
-                    showsExplanation: inferenceEngine.speciesData?.aiReview.isUnresolved != true
-                        && !userConfirmedIdentification && userIdentificationOverride == nil
-                )
+                if identification == nil {
+                    ConfidenceHeader(
+                        title: headerTitle,
+                        showsExplanation: inferenceEngine.speciesData?.aiReview.isUnresolved != true
+                            && !userConfirmedIdentification && userIdentificationOverride == nil
+                    )
+                }
 
                 IdentificationSummaryCard(
-                    presentation: .resolve(confidenceScore: confidenceScore, inferenceTier: inferenceTier,
-                        provenance: provenance, hasUserOverride: displayedCorrection != nil,
-                        isUserConfirmed: displayedConfirmation, analyzingPhrase: nil,
+                    presentation: .card(confidenceScore: confidenceScore, inferenceTier: inferenceTier,
+                        provenance: provenance, hasCorrection: displayedCorrection != nil,
+                        isUserConfirmed: displayedConfirmation,
                         review: inferenceEngine.speciesData?.aiReview ?? .init(),
                         confirmationState: confidenceReviewControls.confirmationState),
                     species: inferenceEngine.speciesData, summaryImagePath: identification?.summaryImagePath, summaryDate: identification?.summaryDate,
@@ -402,7 +405,8 @@ struct ConfidenceExplanationSheet: View {
                 }
 
                 if !userConfirmedIdentification && userIdentificationOverride == nil {
-                    ConfidenceSpectrum(inferenceTier: inferenceTier, provenance: provenance)
+                    ConfidenceSpectrum(inferenceTier: inferenceTier, provenance: provenance,
+                        explanation: identification == nil ? nil : ConfidenceHeader.explanation)
                 }
 
                 if !revenueCatManager.isProActive {
@@ -422,6 +426,7 @@ struct ConfidenceExplanationSheet: View {
             .padding(.top, 16)
             .padding(.bottom, 48)
         }
+        .background(Color(uiColor: .systemGroupedBackground))
         .alert("Identification confirmation", isPresented: Binding(
             get: { viewModel.candidateReview.confirmationMessage != nil },
             set: { if !$0 { viewModel.candidateReview.confirmationMessage = nil } }

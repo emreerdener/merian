@@ -173,3 +173,19 @@ struct ObservationCompositionSource: Equatable, Sendable {
         try ConfirmedSpeciesReviewPersistence.transaction { try validate(context: ModelContext(container)) }
     }
 }
+
+extension ObservationHistoryPage.Result {
+    /// The first picture this immutable result itself retained: a photo, or a
+    /// clip's first frame. Older photo and saved-only formats have none here.
+    var coverArtifact: ObservationVideoProvenance.Artifact? {
+        for item in initialEvidence?.items ?? [] {
+            if case let .image(_, prepared, _) = item { return prepared }
+            if case let .video(video) = item { return video.frames.first }
+        }
+        for item in composition?.items ?? [] {
+            if case let .image(artifact) = item { return artifact }
+            if case let .video(graph) = item { return graph.frames.first?.artifact }
+        }
+        return video?.provenance.frames.first?.artifact
+    }
+}
