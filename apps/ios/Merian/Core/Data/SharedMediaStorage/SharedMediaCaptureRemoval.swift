@@ -114,7 +114,7 @@ enum SharedMediaCaptureRemoval {
     /// A finished scan, whether or not its originals were already released. One
     /// whose allowance is still being settled is busy: that receipt is its proof.
     private static func finishedCapture(scanID: UUID, context: ModelContext, authority: SharedMediaNativeAppOperationAuthority,
-                                 files: SharedMediaCaptureArtifactFiles) throws -> (SharedMediaCaptureSubmissionReceipt.Snapshot, OfflineJobRecord) {
+                                        files: SharedMediaCaptureArtifactFiles) throws -> (SharedMediaCaptureSubmissionReceipt.Snapshot, OfflineJobRecord) {
         let ownerID = authority.profile.ownerID
         guard let job = try context.fetchOfflineJob(id: OfflineQueueManager.scanIngestionJobId(scanId: scanID.uuidString.lowercased())),
               job.status == .complete, let raw = job.metadataJSON else { throw SharedMediaStorageFailure.closed }
