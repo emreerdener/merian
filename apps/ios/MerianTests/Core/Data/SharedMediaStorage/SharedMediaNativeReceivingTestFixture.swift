@@ -13,7 +13,7 @@ struct SharedMediaNativeReceivingTestFixture {
     let auditedMetadata: Int64
 
     static func load(count: Int) async throws -> Self {
-        let (store, owner, request) = try await SharedMediaNativeAppReceivingTests().fixture(count: count)
+        let (store, owner, request) = try await SharedMediaNativeAppReceivingSupport().fixture(count: count)
         let result = try capture(store, request: request)
         #expect(await owner.invalidateAndAwaitForAccountTransition())
         return result

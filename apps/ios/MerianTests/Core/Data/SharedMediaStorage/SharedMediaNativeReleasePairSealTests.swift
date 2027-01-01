@@ -6,7 +6,7 @@ import Testing
 @Suite("Held pair-retirement exact seal", .serialized)
 @MainActor
 struct SharedMediaNativeReleasePairSealTests {
-    let ownerTests = SharedMediaNativeReleasePairOwnerTests()
+    let ownerTests = SharedMediaNativeReleasePairOwnerSupport()
     typealias Store = SharedMediaNativeAppMetadataTests.Store
 
     @Test func jointRawSealRejectsIncompleteAndUnrelatedWritesWithoutPersistence() async throws {
@@ -75,7 +75,7 @@ struct SharedMediaNativeReleasePairSealTests {
     }
 
     @Test func ordinaryRetirementIDsAreDeniedByIndexedNamespaceChecks() async throws {
-        let ordinary = SharedMediaNativeAppPairRetirementTests()
+        let ordinary = SharedMediaNativeAppPairRetirementSupport()
         let (h, ready) = try await ordinary.fixture("ready"), owner = try await ordinary.reopen(h)
         try owner.setPreparationFault { if $0 == .beforeFileRelease { throw SharedMediaStorageFailure.unavailable } }
         await #expect(throws: (any Error).self) { try await owner.retireAppPhotoPair(packageID: h.packageID, pairID: ready.intent().pairID) }

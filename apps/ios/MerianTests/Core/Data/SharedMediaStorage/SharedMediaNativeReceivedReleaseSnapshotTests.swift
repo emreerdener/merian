@@ -318,7 +318,7 @@ struct SharedMediaNativeReceivedReleaseSnapshotTests {
     }
 
     private func received(count: Int, foreign: Bool = false) async throws -> Store {
-        let (store, owner, request) = try await SharedMediaNativeAppReceivingTests().fixture(count: count,
+        let (store, owner, request) = try await SharedMediaNativeAppReceivingSupport().fixture(count: count,
             staged: true, foreignOriginal: foreign)
         _ = try await owner.receiveAppPrepared(Intent.Prepared(request))
         #expect(await owner.invalidateAndAwaitForAccountTransition())

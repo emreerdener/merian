@@ -3226,12 +3226,11 @@ request association and closed receipt fields. It never retries, refreshes auth,
 follows redirects or calls inference. Receiving locks surround save and fresh
 settlement, while the outer account/store operation remains retained during I/O.
 The existing single-active-operation gate rejects overlapping requests as busy;
-shared-result status coalescing is not implemented. Tests for this candidate
-live in `SharedMediaNativePhotoAllocationTests`; the qualified bounded evidence
-above does not qualify the pending full app journey. Do not manually clear
-sidecars to recover a stalled allocation: preserve the exact saved candidate and
-inspect status under the original account. Hosted operations and deployment need
-separate authorization.
+shared-result status coalescing is not implemented. The qualified bounded
+evidence above does not qualify the pending full app journey. Do not manually
+clear sidecars to recover a stalled allocation: preserve the exact saved
+candidate and inspect status under the original account. Hosted operations and
+deployment need separate authorization.
 
 ```mermaid
 flowchart LR
@@ -3296,9 +3295,9 @@ preserves the exact claim, assignment digest, clocks and reconstructed legacy
 canonical bytes.
 
 For transfer accounting, begin with
-[`SharedMediaNativePhotoTransferReservation`](../../apps/ios/Merian/Core/Data/SharedMediaStorage/SharedMediaNativePhotoTransferReservation.swift),
-the existing allocation writer and
-[`reservation tests`](../../apps/ios/MerianTests/Core/Data/SharedMediaStorage/SharedMediaNativePhotoTransferReservationTests.swift).
+[`SharedMediaNativePhotoTransferReservation`](../../apps/ios/Merian/Core/Data/SharedMediaStorage/SharedMediaNativePhotoTransferReservation.swift)
+and the existing allocation writer. Their unit tests were
+[retired with the inactive features](../development-guides/08-testing-strategy.md#retired-tests-for-inactive-photo-features--january-2027).
 The legacy V3 reservation is reserved and not started; later bound states retain
 the selected role and its copy allowance through the fresh handoff. Another role
 and generic release remain refused. Never manually clear a reservation to

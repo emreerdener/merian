@@ -8,8 +8,8 @@ import Testing
 struct SharedMediaNativePhotoReadbackTests {
     @Test(arguments: [1, 2])
     func exactOrderedBytesPreserveAllMetadataWithoutSave(_ count: Int) async throws {
-        let (h, owner, request) = try await SharedMediaNativeAppReceivingTests().fixture(count: count)
-        let ids = try SharedMediaNativeReceivingStagingTests().pairIDs(request)
+        let (h, owner, request) = try await SharedMediaNativeAppReceivingSupport().fixture(count: count)
+        let ids = try SharedMediaNativeReceivingStagingSupport().pairIDs(request)
         let before = try SharedMediaNativeAppMetadataFacts.capture(h.context(), profile: request.profile)
         try owner.setMetadataFault { _ in Issue.record("Readback attempted metadata mutation") }
         try owner.setPreparationFault { if $0 != .beforeReadback && $0 != .afterPhotoReadbackSeal { Issue.record("Readback attempted preparation mutation") } }
@@ -30,8 +30,8 @@ struct SharedMediaNativePhotoReadbackTests {
 
     @Test(arguments: ["duplicate", "reversed", "omitted", "foreign", "empty", "text"])
     func selectionMismatchCannotReturnPartialProjection(_ fault: String) async throws {
-        let (h, owner, request) = try await SharedMediaNativeAppReceivingTests().fixture(count: 2)
-        var ids = try SharedMediaNativeReceivingStagingTests().pairIDs(request)
+        let (h, owner, request) = try await SharedMediaNativeAppReceivingSupport().fixture(count: 2)
+        var ids = try SharedMediaNativeReceivingStagingSupport().pairIDs(request)
         let metadata = try await owner.currentAppMetadata(packageID: h.packageID, draftGeneration: h.draft)
         switch fault {
         case "duplicate": ids[1] = ids[0]
@@ -51,8 +51,8 @@ struct SharedMediaNativePhotoReadbackTests {
 
     @Test(arguments: [false, true])
     func preparedAndReceivedSlotsCannotUseMutableReadback(_ received: Bool) async throws {
-        let (h, owner, request) = try await SharedMediaNativeAppReceivingTests().fixture()
-        let ids = try SharedMediaNativeReceivingStagingTests().pairIDs(request)
+        let (h, owner, request) = try await SharedMediaNativeAppReceivingSupport().fixture()
+        let ids = try SharedMediaNativeReceivingStagingSupport().pairIDs(request)
         let metadata = try await owner.currentAppMetadata(packageID: h.packageID, draftGeneration: h.draft)
         let prepared = try await owner.stageAppReceiving(packageID: h.packageID, draftGeneration: h.draft, pairIDs: ids)
         if received { _ = try await owner.receiveAppPrepared(prepared) }
@@ -65,8 +65,8 @@ struct SharedMediaNativePhotoReadbackTests {
 
     @Test(arguments: ["missing", "tampered", "replacement", "earlierReplacement", "metadata", "cancel", "account"])
     func finalReadSealRejectsRacesAndRevocation(_ fault: String) async throws {
-        let (h, owner, request) = try await SharedMediaNativeAppReceivingTests().fixture(count: 2)
-        let ids = try SharedMediaNativeReceivingStagingTests().pairIDs(request)
+        let (h, owner, request) = try await SharedMediaNativeAppReceivingSupport().fixture(count: 2)
+        let ids = try SharedMediaNativeReceivingStagingSupport().pairIDs(request)
         let metadata = try await owner.currentAppMetadata(packageID: h.packageID, draftGeneration: h.draft)
         let intent = try SharedMediaNativeDerivativeIntent.decode(try #require(SharedMediaNativeDraftEnvelope.decode(metadata.envelope).intents.first).bytes)
         let file = h.parent.appendingPathComponent("photo/PhotoPreparation")
@@ -100,8 +100,8 @@ struct SharedMediaNativePhotoReadbackTests {
 
     @Test(arguments: ["package", "inventory", "member"])
     func logicalChangeAfterPhysicalSealCannotReturn(_ target: String) async throws {
-        let (h, owner, request) = try await SharedMediaNativeAppReceivingTests().fixture()
-        let ids = try SharedMediaNativeReceivingStagingTests().pairIDs(request)
+        let (h, owner, request) = try await SharedMediaNativeAppReceivingSupport().fixture()
+        let ids = try SharedMediaNativeReceivingStagingSupport().pairIDs(request)
         let metadata = try await owner.currentAppMetadata(packageID: h.packageID, draftGeneration: h.draft)
         var reached = false
         try owner.setPreparationFault { point in

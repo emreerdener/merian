@@ -19,7 +19,7 @@ struct SharedMediaNativePhotoRoleTransportTests {
     }
     @Test(arguments: ["fresh", "ambiguousSave", "lostReply"])
     func durableReservationPrecedesWireAndColdRecoveryNeverCreates(mode: String) async throws {
-        let (h, owner, p) = try await SharedMediaNativePhotoAllocationTests().fixture()
+        let (h, owner, p) = try await SharedMediaNativePhotoAllocationSupport().fixture()
         let f = Wire.Fixture(ownerID: p.profile.ownerID); defer { f.close() }
         if mode == "ambiguousSave" {
             var fail = true
@@ -48,7 +48,7 @@ struct SharedMediaNativePhotoRoleTransportTests {
         #expect(sent == 1)
         let held = try saved(h)
         #expect(await owner.invalidateAndAwaitForAccountTransition())
-        let cold = try await SharedMediaNativeReceivingStagingTests().reopen(h)
+        let cold = try await SharedMediaNativeReceivingStagingSupport().reopen(h)
         let recovered = try await cold.allocateAppPhotoRoles(p, authorizeCreate: { _, _ in
             Issue.record("Recovery requested create authorization"); throw SharedMediaStorageFailure.closed
         }) { request, validate, settle in
@@ -66,7 +66,7 @@ struct SharedMediaNativePhotoRoleTransportTests {
     }
     @Test(arguments: [false, true])
     func legacyClaimAndReceiptUpgradeOnlyToStatus(settled: Bool) async throws {
-        let (h, owner, p) = try await SharedMediaNativePhotoAllocationTests().fixture()
+        let (h, owner, p) = try await SharedMediaNativePhotoAllocationSupport().fixture()
         let receipt = Allocation.Receipt(assignmentDigest: String(repeating: "a", count: 64), createdAtMilliseconds: 1, expiresAtMilliseconds: 1_800_001)
         let legacy = try await owner.allocateAppPhoto(p, authorizeCreate: { value, _ in try authorize(value) }) { _, _, _ in
             settled ? .allocated(receipt) : .held(.notFound)

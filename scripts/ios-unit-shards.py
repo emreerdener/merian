@@ -31,7 +31,7 @@ MAX_JSON = 64 * 1024 * 1024
 SEPARATE_INTEGRATIONS = ["merianTests/SharedMediaNativeLiteralRecoveryTests/"
                          "nativeCandidateAndSQLRepliesRemainLiteralThroughDurableRecovery"]
 REQUALIFICATION_SUITES = {"merianTests/" + name for name in (
-    "PinnedPhotoUploadTaskTests", "CaptureNativePhotoRoleAllocationTests", "AppleFoundationVisualCueProviderTests")}
+    "PinnedPhotoUploadTaskTests", "AppleFoundationVisualCueProviderTests")}
 FOUNDATION_METHODS = {"merianTests/AppleFoundationVisualCueProviderTests/" + name for name in (
     "schemaCanBeConstructed", "detailPresenceDoesNotPublishAnUnfinishedObject",
     "completedCuePublishesWhileTheNextCueIsStillStreaming", "malformedEntriesDoNotShiftLaterCueIndices",
@@ -41,8 +41,6 @@ FOUNDATION_METHODS = {"merianTests/AppleFoundationVisualCueProviderTests/" + nam
 # General compiled enumeration identifies methods, not dynamic argument values.
 REQUALIFICATION_ARGUMENT_COUNTS = {
     "merianTests/PinnedPhotoUploadTaskTests/maximumOriginalStreamResources(cancelHalfway:)": 2,
-    "merianTests/CaptureNativePhotoRoleAllocationTests/freshCaptureSendsOneFrozenSourceAndFencesChanges(duringTicket:)": 7,
-    "merianTests/CaptureNativePhotoRoleAllocationTests/firstOriginalPutChecksExactProgressOnce(_:)": 3,
 }
 
 

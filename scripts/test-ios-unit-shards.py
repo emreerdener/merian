@@ -33,8 +33,6 @@ EXPECTED_FOUNDATION = {"merianTests/AppleFoundationVisualCueProviderTests/" + na
     "emptyOrUnrelatedContentProducesNoCues")}
 EXPECTED_ARGUMENTS = {
     "merianTests/PinnedPhotoUploadTaskTests/maximumOriginalStreamResources(cancelHalfway:)": 2,
-    "merianTests/CaptureNativePhotoRoleAllocationTests/freshCaptureSendsOneFrozenSourceAndFencesChanges(duringTicket:)": 7,
-    "merianTests/CaptureNativePhotoRoleAllocationTests/firstOriginalPutChecksExactProgressOnce(_:)": 3,
 }
 EXPECTED_EMPTY_SUPPORT = {"merianTests/ConsentManagerTestCase", "merianTests/OfflineQueueTestCase"}
 EXPECTED_INTEGRATIONS = ["merianTests/SharedMediaNativeLiteralRecoveryTests/"
@@ -203,8 +201,8 @@ class ShardTests(unittest.TestCase):
         directory = self.requalification_evidence()
         receipt = shards.requalification(directory)
         self.assertFalse(receipt["release_eligible"])
-        self.assertEqual(receipt["parameter_leaves"], 12)
-        self.assertEqual(len(receipt["methods"]), 10)
+        self.assertEqual(receipt["parameter_leaves"], 2)
+        self.assertEqual(len(receipt["methods"]), 8)
         self.assertEqual(len(receipt["files"]), 6)
         self.assertEqual(receipt["products_sha256"], shards.digest(self.products))
         self.assertEqual(receipt["plan_sha256"], shards.digest(self.plan_file))
@@ -399,7 +397,7 @@ class ShardTests(unittest.TestCase):
     def test_native_methods_and_parameter_leaves_are_counted_separately(self):
         methods, leaves = shards.result_methods(summary_for(self.methods), tree_for(self.methods), qualification())
         self.assertEqual(methods, sorted(self.methods))
-        self.assertEqual(leaves, 14)
+        self.assertEqual(leaves, 4)
 
     def test_opaque_parameter_ids_preserve_short_hosted_values_and_boundaries(self):
         methods = ["merianTests/Alpha/parameter(value:)"]
@@ -513,7 +511,7 @@ class ShardTests(unittest.TestCase):
         raw = shards.read_json(output / "tests.json")["shards"]
         self.assertEqual(raw, [shards.read_json(evidence / f"ios-unit-shard-1234-build-1-attempt-1-{i}" / "tests.json")
                                for i in range(len(self.plan["shards"]))])
-        self.assertEqual(shards.read_json(output / "coverage.json")["parameter_leaves"], 14)
+        self.assertEqual(shards.read_json(output / "coverage.json")["parameter_leaves"], 4)
         coverage = shards.read_json(output / "coverage.json")
         self.assertFalse(coverage["complete_target"])
         self.assertFalse(coverage["release_eligible"])

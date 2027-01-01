@@ -37,7 +37,7 @@ struct NativePhotoStatusRecoveryTests {
             "object_id": transfer.selection.objectID.uuidString.lowercased(), "attempt": attempt], options: [.sortedKeys])
     }
     private func fixture(_ phase: Int, role: Role = .source) async throws -> Fixture {
-        let reservedFixture = try await SharedMediaNativePhotoTransferReadbackTests().fixture(role, boundBackend: phase >= 8)
+        let reservedFixture = try await SharedMediaNativePhotoTransferReadbackSupport().fixture(role, boundBackend: phase >= 8)
         let store = reservedFixture.store
         let owner = reservedFixture.owner
         let prepared = reservedFixture.prepared
@@ -65,7 +65,7 @@ struct NativePhotoStatusRecoveryTests {
 
     @Test(arguments: [false, true])
     func unreservedStatusCannotDispatch(boundBackend: Bool) async throws {
-        let reservedFixture = try await SharedMediaNativePhotoTransferReadbackTests().fixture(boundBackend: boundBackend)
+        let reservedFixture = try await SharedMediaNativePhotoTransferReadbackSupport().fixture(boundBackend: boundBackend)
         let store = reservedFixture.store
         let owner = reservedFixture.owner
         let prepared = reservedFixture.prepared
@@ -117,7 +117,7 @@ struct NativePhotoStatusRecoveryTests {
                 let immutable = try row(f.store)
                 #expect(immutable.preparedData == before.preparedData && immutable.resultData == before.resultData)
                 #expect(await owner.invalidateAndAwaitForAccountTransition())
-                owner = try await SharedMediaNativeReceivingStagingTests().reopen(f.store)
+                owner = try await SharedMediaNativeReceivingStagingSupport().reopen(f.store)
                 #expect(try await owner.discoverAppReceivedCandidates() == candidates)
                 try owner.setMetadataFault { if $0 == .beforeSave { Issue.record("Unchanged cold status saved") } }
                 #expect(try await owner.recoverAppPhotoTransferStatus(f.prepared, send: network.transport.performTransfer) == current)
@@ -209,7 +209,7 @@ struct NativePhotoStatusRecoveryTests {
             }
             try f.owner.setMetadataFault(nil)
             #expect(await f.owner.invalidateAndAwaitForAccountTransition())
-            let cold = try await SharedMediaNativeReceivingStagingTests().reopen(f.store)
+            let cold = try await SharedMediaNativeReceivingStagingSupport().reopen(f.store)
             do {
                 var saves = 0
                 try cold.setMetadataFault { if $0 == .beforeSave { saves += 1 } }

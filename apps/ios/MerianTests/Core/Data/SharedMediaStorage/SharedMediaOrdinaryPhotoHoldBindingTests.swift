@@ -9,7 +9,7 @@ struct SharedMediaOrdinaryPhotoHoldBindingTests {
 
     @Test(arguments: [1, 2])
     func exactExistingSubmissionBytesPreserveMediaOrderAndPerSourceRecipes(_ count: Int) async throws {
-        let (store, owner, request) = try await SharedMediaNativeAppReceivingTests().fixture(count: count)
+        let (store, owner, request) = try await SharedMediaNativeAppReceivingSupport().fixture(count: count)
         let fixture = try Fixture.capture(store, request: request)
         #expect(await owner.invalidateAndAwaitForAccountTransition())
         let submission = fixture.request.freeze.commit.cohort
@@ -41,12 +41,12 @@ struct SharedMediaOrdinaryPhotoHoldBindingTests {
         try decoded.validate(holds: holds)
         try SharedMediaSubmissionReceiptTests.check(binding)
         try await SharedMediaOrdinaryAccountingTests.check(binding, container: store.container, detachedFixtureID: store.ordinaryID) {
-            let cold = try await SharedMediaNativeReceivingStagingTests().reopen(store)
+            let cold = try await SharedMediaNativeReceivingStagingSupport().reopen(store)
             #expect(try await cold.inspectApp().pendingPackages == 1)
             await #expect(throws: (any Error).self) { _ = try await cold.prepareAppOriginalRemoval(requests[0].source) }
             #expect(await cold.invalidateAndAwaitForAccountTransition())
-            try SharedMediaNativeAppReceivingTests().seedLegacyReceived(store, request)
-            let received = try await SharedMediaNativeReceivingStagingTests().reopen(store)
+            try SharedMediaNativeAppReceivingSupport().seedLegacyReceived(store, request)
+            let received = try await SharedMediaNativeReceivingStagingSupport().reopen(store)
             #expect(try await received.inspectApp().consumers == 1)
             await #expect(throws: (any Error).self) { _ = try await received.prepareAppOriginalRemoval(requests[0].source) }
             #expect(await received.invalidateAndAwaitForAccountTransition())

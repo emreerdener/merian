@@ -97,7 +97,7 @@ def validate(workflow):
               "Identity observation does not bind actual compiled product before inventory")
         retained = step(job, "Retain simulator identity evidence")
         check(retained["if"] == "always()" and retained["timeout-minutes"] == 10, "Identity evidence retention changed")
-    suites = ("PinnedPhotoUploadTaskTests", "CaptureNativePhotoRoleAllocationTests", "AppleFoundationVisualCueProviderTests")
+    suites = ("PinnedPhotoUploadTaskTests", "AppleFoundationVisualCueProviderTests")
     focused_enumeration = "Enumerate transport and Foundation requalification suites"
     selected = step(build, focused_enumeration)
     check(selected["timeout-minutes"] == 5 and selected["env"] ==

@@ -338,14 +338,6 @@
       "owner": "apps/ios/MerianTests/Core/Data/AnalysisHistory/ObservationVideoHistoryJourneyTests.swift"
     },
     {
-      "selector": "merianTests/SharedMediaNativeAppReceivingTests",
-      "suite_names": [
-        "SharedMediaNativeAppReceivingTests",
-        "Atomic inactive native photo receiving"
-      ],
-      "owner": "apps/ios/MerianTests/Core/Data/SharedMediaStorage/SharedMediaNativeAppReceivingTests.swift"
-    },
-    {
       "selector": "merianUITests/InitialMediaHistoryUITests/testInitialPhotoWithoutTextCompletesIntoResultAndHistoryAcrossRelaunch",
       "suite_names": [
         "InitialMediaHistoryUITests"

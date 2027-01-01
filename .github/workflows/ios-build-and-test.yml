@@ -322,7 +322,6 @@ jobs:
             -destination "${{ steps.ios-test-simulator.outputs.destination }}" \
             -parallel-testing-enabled NO \
             -only-testing:merianTests/PinnedPhotoUploadTaskTests \
-            -only-testing:merianTests/CaptureNativePhotoRoleAllocationTests \
             -only-testing:merianTests/AppleFoundationVisualCueProviderTests \
             -enumerate-tests -test-enumeration-style flat -test-enumeration-format text \
             -test-enumeration-output-path "$RUNNER_TEMP/ios-unit-requalification/enumeration.txt" \
@@ -342,7 +341,6 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/ios-unit-requalification/results.xcresult" \
             -parallel-testing-enabled NO \
             -only-testing:merianTests/PinnedPhotoUploadTaskTests \
-            -only-testing:merianTests/CaptureNativePhotoRoleAllocationTests \
             -only-testing:merianTests/AppleFoundationVisualCueProviderTests \
             2>&1 | tee "$RUNNER_TEMP/ios-unit-requalification/xcodebuild.log"
 

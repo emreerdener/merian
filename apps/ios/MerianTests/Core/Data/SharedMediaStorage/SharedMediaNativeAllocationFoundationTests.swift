@@ -15,7 +15,7 @@ struct SharedMediaNativeAllocationFoundationTests {
     }
 
     @Test func allocationLiabilityBlocksStagedStartAndColdRecovery() async throws {
-        let helper = SharedMediaNativeReleaseStartOwnerTests()
+        let helper = SharedMediaNativeReleaseStartOwnerSupport()
         let (store, owner, _, admission) = try await helper.fixture()
         let request = admission.request
         _ = try await owner.stageAppRelease(admission)
@@ -56,7 +56,7 @@ struct SharedMediaNativeAllocationFoundationTests {
     }
 
     @Test func preparedAndReceivedOwnersRejectSidecarsWithoutChangingSavedOperation() async throws {
-        let (store, owner, request) = try await SharedMediaNativeAppReceivingTests().fixture(staged: true)
+        let (store, owner, request) = try await SharedMediaNativeAppReceivingSupport().fixture(staged: true)
         let prepared = try Intent.Prepared(request), id = store.packageID, inventoryID = store.inventoryID
         for received in [false, true] {
             if received { _ = try await owner.receiveAppPrepared(prepared) }

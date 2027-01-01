@@ -23,7 +23,7 @@ struct NativePhotoUploadLifetimeTests {
         let reserved: SharedMediaNativePhotoAllocation
     }
     private func putFixture(_ role: Mapping.Role = .source, nearExpiry: Bool = false) async throws -> PutFixture {
-        let reservedFixture = try await SharedMediaNativePhotoTransferReadbackTests().fixture(role,
+        let reservedFixture = try await SharedMediaNativePhotoTransferReadbackSupport().fixture(role,
             boundBackend: true, receiptClock: { Int64(Date().timeIntervalSince1970 * 1000) - (nearExpiry ? 900_000 : 1_000) })
         let store = reservedFixture.store
         let owner = reservedFixture.owner
@@ -78,7 +78,7 @@ struct NativePhotoUploadLifetimeTests {
             Issue.record("Repeated ticket request"); return Data()
         }, makeTask: { Issue.record("Repeated PUT"); return .init(session: session) }) == nil)
         #expect(await owner.invalidateAndAwaitForAccountTransition())
-        let cold = try await SharedMediaNativeReceivingStagingTests().reopen(store)
+        let cold = try await SharedMediaNativeReceivingStagingSupport().reopen(store)
         #expect(try await cold.transferAppPhoto(prepared, catalog: catalog, send: { _, _ in
             Issue.record("Cold request recreated authority"); return Data()
         }, makeTask: { Issue.record("Cold PUT recreated authority"); return .init(session: session) }) == nil)
@@ -279,7 +279,7 @@ struct NativePhotoUploadLifetimeTests {
 
     @Test(arguments: Mapping.Role.allCases)
     func sealedRoleResponseNeverSettlesOrReleases(_ role: Mapping.Role) async throws {
-        let reservedFixture = try await SharedMediaNativePhotoTransferReadbackTests().fixture(role)
+        let reservedFixture = try await SharedMediaNativePhotoTransferReadbackSupport().fixture(role)
         let store = reservedFixture.store
         let owner = reservedFixture.owner
         let prepared = reservedFixture.prepared
@@ -301,7 +301,7 @@ struct NativePhotoUploadLifetimeTests {
     }
 
     @Test func staleAllocationCannotCreateUploadTask() async throws {
-        let reservedFixture = try await SharedMediaNativePhotoTransferReadbackTests().fixture()
+        let reservedFixture = try await SharedMediaNativePhotoTransferReadbackSupport().fixture()
         let store = reservedFixture.store
         let owner = reservedFixture.owner
         let prepared = reservedFixture.prepared
@@ -319,7 +319,7 @@ struct NativePhotoUploadLifetimeTests {
 
     @Test(arguments: ["cancel", "timeout", "account"])
     func terminationRetainsOwnerAndCoordinatorExclusion(_ mode: String) async throws {
-        let reservedFixture = try await SharedMediaNativePhotoTransferReadbackTests().fixture()
+        let reservedFixture = try await SharedMediaNativePhotoTransferReadbackSupport().fixture()
         let store = reservedFixture.store
         let owner = reservedFixture.owner
         let prepared = reservedFixture.prepared
@@ -474,7 +474,7 @@ struct NativePhotoUploadLifetimeTests {
 
     @Test(arguments: ["file", "saved"])
     func postflightFailureJoinsBeforeRejecting(_ fault: String) async throws {
-        let reservedFixture = try await SharedMediaNativePhotoTransferReadbackTests().fixture()
+        let reservedFixture = try await SharedMediaNativePhotoTransferReadbackSupport().fixture()
         let store = reservedFixture.store
         let owner = reservedFixture.owner
         let prepared = reservedFixture.prepared

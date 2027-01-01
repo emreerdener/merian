@@ -11,7 +11,7 @@ struct SharedMediaNativeCameraRecipeTests {
     @Test(arguments: [0.0, 0.25, 1.0], [1, 6, 11, 16])
     func verifiedOriginalProducesBothFramedOutputs(center: Double, configuration: Int) async throws {
         let landscape = configuration > 10, orientation = configuration % 10
-        let h = try SharedMediaNativePreparationTests.Harness(), owner = try await h.open()
+        let h = try SharedMediaNativePreparationSupport.Harness(), owner = try await h.open()
         try owner.setPreparationFault(nil, focusFactory: .qualification(.qualification(worker: { .noCandidates }, drainRegistered: {})))
         let bytes = try image(landscape: landscape, orientation: orientation)
         let request = try await owner.prepareOriginal(packageID: h.packageID, draftGeneration: h.draft, ordinal: 0, kind: .camera)
@@ -37,7 +37,7 @@ struct SharedMediaNativeCameraRecipeTests {
         let oldRecipe = Data(#"{"format":"nativeStillImageV1","isPro":false,"offsetX":0,"offsetY":0,"quarterTurns":0,"scale":1}"#.utf8)
         let decoded = try JSONDecoder().decode(SharedMediaNativePreparationRecipe.self, from: oldRecipe)
         #expect(try SharedMediaNativeDraftEnvelope.bytes(decoded) == oldRecipe)
-        let h = try SharedMediaNativePreparationTests.Harness(), owner = try await h.open(), original = try await h.acquire(owner)
+        let h = try SharedMediaNativePreparationSupport.Harness(), owner = try await h.open(), original = try await h.acquire(owner)
         try owner.setPreparationFault(nil, focusFactory: .qualification(.qualification(worker: { .noCandidates }, drainRegistered: {})))
         let output = try await owner.qualifyPhotoPreparation(original: original, recipe: decoded)
         let attemptBytes = try output.attempt.encoded(), intentBytes = try output.intent.encoded()

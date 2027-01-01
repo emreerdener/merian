@@ -28,9 +28,9 @@ final class SharedMediaStageExitProbeTests: XCTestCase {
         let process = Records.Process(ticket: ticket, pid: getpid(), processNonce: UUID(), location: initialLocation)
         // This precedes every fixture creation/save; a failed setup cannot retry.
         try Probe.create(process, name: "child-attempt.json", root: invocation.root)
-        let (h, owner, request) = try await SharedMediaNativeAppReceivingTests()
+        let (h, owner, request) = try await SharedMediaNativeAppReceivingSupport()
             .fixture(temporaryStore: true, fenceBootstrap: true)
-        let pairIDs = try SharedMediaNativeReceivingStagingTests().pairIDs(request)
+        let pairIDs = try SharedMediaNativeReceivingStagingSupport().pairIDs(request)
         let prepared = try await owner.stageAppReceiving(packageID: h.packageID, draftGeneration: h.draft, pairIDs: pairIDs)
         _ = try await owner.receiveAppPrepared(prepared)
         try owner.setMetadataFault { _ in throw Probe.Failure.invalid }

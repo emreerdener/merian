@@ -3,81 +3,15 @@ import SwiftData
 import Testing
 @testable import Merian
 
-@Suite("Inactive shared original disposition", .serialized)
 @MainActor
-struct SharedMediaNativeOriginalDispositionSharingTests {
+struct SharedMediaNativeOriginalDispositionSharingSupport {
     typealias Store = SharedMediaNativeAppMetadataTests.Store
     typealias Values = SharedMediaNativeReceivingReleaseValues
     typealias Rows = SharedMediaNativeAppOriginalRows
-    let prior = SharedMediaNativeReleasePairOwnerTests()
-    let base = SharedMediaNativeOriginalDispositionOwnerTests()
+    let prior = SharedMediaNativeReleasePairOwnerSupport()
+    let base = SharedMediaNativeOriginalDispositionOwnerSupport()
     static let recipe = SharedMediaNativePreparationRecipe(format: .stillImage, isPro: false,
         cropDisplaySize: nil, quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0)
-
-    @Test(arguments: [false, true])
-    func sharedRemovalPreservesSurvivorAndSinglePhysicalLiability(_ foreign: Bool) async throws {
-        let (h, owner, before) = try await fixture(foreign: foreign)
-        let target = before.plan.targets[0], old = try prior.snapshot(h)
-        let oldAccounting = try base.accounting(h, target.original.assetID)
-        let oldLiability = try SharedMediaNativeOriginalLiability.read(context: h.context(), inventoryID: h.inventoryID)
-        let oldProjection = try SharedMediaNativeReleaseSurvivorProjection.maximum(old)
-        let bytes = try base.originalBytes(h, before)
-        var saves = 0
-        try owner.setMetadataFault { if $0 == .beforeSave { saves += 1 } }
-        let after = try await owner.disposeAppReleaseOriginal(before)
-        #expect(after.targets[0].stage == .removed && after.targets[0].original?.disposition == .shared)
-        #expect(after.targets[0].pair == before.targets[0].pair && after.plan == before.plan)
-        #expect(after.targets[0].original?.retirementID == nil)
-        let now = try base.accounting(h, target.original.assetID)
-        #expect(now.liveCount == oldAccounting.liveCount - 1 && now.liveCount == 1)
-        #expect(now.countRevision == oldAccounting.countRevision + 1 && now.retirement == nil)
-        try Rows.absentReference(h.context(), target.original.referenceID)
-        let saved = try prior.snapshot(h)
-        #expect(saved.release.state.package.allocated == old.release.state.package.allocated - oldAccounting.byteCount)
-        let projection = try SharedMediaNativeReleaseSurvivorProjection.maximum(saved)
-        #expect(projection.maximumIdentityExcludedBytes <= oldProjection.maximumIdentityExcludedBytes)
-        let liability = try SharedMediaNativeOriginalLiability.read(context: h.context(), inventoryID: h.inventoryID)
-        if foreign {
-            #expect(liability.entries[target.original.assetID] == nil)
-            #expect(liability.retainedTargets.contains(target.original.assetID))
-        } else {
-            #expect(liability.entries[target.original.assetID] == oldLiability.entries[target.original.assetID])
-            #expect(!liability.retainedTargets.contains(target.original.assetID))
-        }
-        #expect(try base.originalBytes(h, before) == bytes)
-        #expect(try await owner.disposeAppReleaseOriginal(before) == after && saves == 1)
-        #expect(await owner.invalidateAndAwaitForAccountTransition())
-        let cold = try await SharedMediaNativeReceivingStagingTests().reopen(h)
-        #expect(try await cold.disposeAppReleaseOriginal(before) == after)
-        #expect(try base.originalBytes(h, before) == bytes)
-        #expect(await cold.invalidateAndAwaitForAccountTransition())
-    }
-
-    @Test(arguments: ["zeroCount", "wrongCount", "missingSurvivor", "invalidConsumer"])
-    func coldSharedSuccessRequiresSurvivingOwnership(_ fault: String) async throws {
-        let (h, owner, before) = try await fixture(foreign: true)
-        _ = try await owner.disposeAppReleaseOriginal(before)
-        #expect(await owner.invalidateAndAwaitForAccountTransition())
-        let c = h.context(), asset = before.plan.targets[0].original.assetID
-        let count = try Rows.one(c, FetchDescriptor<SharedMediaAssetReferenceCountRecord>(predicate: #Predicate { $0.id == asset }))
-        let ref = try Rows.one(c, FetchDescriptor<PhotoPreparationReference>(predicate: #Predicate { $0.assetID == asset }))
-        let packageID = ref.packageID
-        let consumer = try #require(try SharedMediaConsumerLookup.one(c, packageID: packageID))
-        switch fault {
-        case "zeroCount": count.liveCount = 0
-        case "wrongCount": count.liveCount += 1
-        case "missingSurvivor": c.delete(ref)
-        default: consumer.kindRaw = "queue"
-        }
-        try c.save()
-        #expect(throws: (any Error).self) { _ = try prior.snapshot(h) }
-        // Test the actual cold API too: opening may itself reject corrupt storage.
-        do {
-            let cold = try await SharedMediaNativeReceivingStagingTests().reopen(h)
-            await #expect(throws: (any Error).self) { _ = try await cold.disposeAppReleaseOriginal(before) }
-            #expect(await cold.invalidateAndAwaitForAccountTransition())
-        } catch { /* The registered owner rejects the corrupted persisted graph. */ }
-    }
 
     func fixture(foreign: Bool, count: Int = 1) async throws -> (Store, SharedMediaNativeOriginalOwner, Values.Progress) {
         let h = try Store(receiving: true, fenceBootstrap: true), owner = try await h.open()

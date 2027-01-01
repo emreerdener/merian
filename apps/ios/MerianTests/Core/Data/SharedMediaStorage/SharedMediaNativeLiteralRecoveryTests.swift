@@ -11,7 +11,7 @@ import Testing
 struct SharedMediaNativeLiteralRecoveryTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["MERIAN_LITERAL_BRIDGE_ENABLED"] == "1"))
     func nativeCandidateAndSQLRepliesRemainLiteralThroughDurableRecovery() async throws {
-        let fixture = try await CaptureNativePhotoSubmissionTests().fixture(count: 2)
+        let fixture = try await CaptureNativePhotoSubmissionSupport().fixture(count: 2)
         let owner = fixture.owner, store = fixture.store
         let network = InitialPhotoAllocationTransportTests.Fixture(ownerID: store.ownerID)
         defer { network.close() }
@@ -90,7 +90,7 @@ struct SharedMediaNativeLiteralRecoveryTests {
         #expect(applied.phase == .applied && applied.baseline == nil)
         #expect(try applied.prepared.encoded() == prepared.encoded())
         #expect(await owner.invalidateAndAwaitForAccountTransition())
-        let cold = try await SharedMediaNativeReceivingStagingTests().reopen(store)
+        let cold = try await SharedMediaNativeReceivingStagingSupport().reopen(store)
         var enrollments = 0
         let pendingCompletion = try await CaptureNativeRecoveryModel.completeInitialHistory(candidate, owner: cold,
             isCurrent: { true }, readAdmission: { _, _ in Issue.record("Restart fetched admission"); return nil },

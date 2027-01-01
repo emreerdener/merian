@@ -7,62 +7,6 @@ import Testing
 @Suite("Scoped native existing-profile inspection", .serialized)
 @MainActor
 struct SharedMediaNativeScopedInspectionTests {
-    @Test func exactExistingProfileOpensWithoutDispatchOrAdoptingOrdinaryDrafts() async throws {
-        let h = try Store()
-        try h.ordinaryDraft()
-        let owner = try h.owner(), before = try h.markerBytes()
-        let result = try await h.open(owner)
-        #expect(result.pendingPackages == 0 && result.receipts == 0 && result.allocations == 0)
-        #expect(try await owner.inspectScoped() == result)
-        await #expect(throws: (any Error).self) { _ = try await owner.snapshot() }
-        await #expect(throws: (any Error).self) {
-            _ = try await owner.prepareOriginal(packageID: UUID(), draftGeneration: UUID(), ordinal: 0, kind: .picker)
-        }
-        #expect(try h.markerBytes() == before)
-        #expect(try ModelContext(h.container).fetchCount(FetchDescriptor<PhotoPreparationRecord>()) == 1)
-        #expect(await h.drain.shutdown())
-    }
-
-    @Test(arguments: ["authority", "photo", "inbox", "fence", "namespace", "backup", "profile", "bootstrap"])
-    func missingPrerequisiteIsNeverInitializedOrRepaired(_ missing: String) async throws {
-        let h = try Store()
-        if let entry = h.markers.first(where: { $0.0 == missing }) {
-            #expect(removexattr(entry.1.path, entry.2, 0) == 0)
-        } else if missing == "fence" { try FileManager.default.removeItem(at: h.fence) }
-        else if missing == "namespace" { try FileManager.default.removeItem(at: h.photo.appendingPathComponent("PhotoPreparation")) }
-        else if missing == "backup" {
-            var url = h.photo, values = URLResourceValues(); values.isExcludedFromBackup = false; try url.setResourceValues(values)
-        } else {
-            let context = ModelContext(h.container); context.autosaveEnabled = false
-            if missing == "profile" {
-                let row = try #require(try context.fetch(FetchDescriptor<SharedMediaInventoryRecord>()).first)
-                row.modeRaw = "nativeQualificationV1"
-            } else {
-                let row = try #require(try context.fetch(FetchDescriptor<SharedMediaMembershipBootstrapRecord>()).first)
-                context.delete(row)
-            }
-            try context.save()
-        }
-        let before = try h.markerBytes(), owner = try h.owner()
-        await #expect(throws: (any Error).self) { _ = try await h.open(owner) }
-        await #expect(throws: (any Error).self) { _ = try await owner.inspectScoped() }
-        #expect(try h.markerBytes() == before)
-        if missing == "fence" { #expect(!FileManager.default.fileExists(atPath: h.fence.path)) }
-        if missing == "namespace" { #expect(!FileManager.default.fileExists(atPath: h.photo.appendingPathComponent("PhotoPreparation").path)) }
-        #expect(await h.drain.shutdown())
-    }
-
-    @Test func qualificationCannotOpenOrConvertScopedRoots() async throws {
-        let h = try Store(), before = try h.markerBytes()
-        let owner = try SharedMediaNativeOriginalOwner.qualification(account: h.account, drain: .init())
-        await #expect(throws: (any Error).self) {
-            _ = try await owner.open(container: h.container, authorityRoot: h.authority, photoRoot: h.photo,
-                inboxRoot: h.inbox, inventoryID: h.inventoryID)
-        }
-        #expect(try h.markerBytes() == before)
-        #expect(await owner.invalidateAndAwaitForAccountTransition())
-    }
-
     @Test func accountDrainRetainsFenceUntilPausedInspectionActuallyReturns() async throws {
         let h = try Store(), gate = Gate(), owner = try h.owner()
         let opening = Task { @MainActor in

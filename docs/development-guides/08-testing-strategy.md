@@ -1,3 +1,17 @@
+## Retired tests for inactive photo features — January 2027
+
+590 unit tests were removed because they only exercised native photo features
+that the shipped app never starts: native receiving, role transfer, paired-file
+release and the recovery screen behind them. They took most of the iOS unit test
+time. Suites for the live import, capture, storage, erasure and analysis paths
+stay, as do the few methods in those files that check live code.
+
+Helpers that other suites still borrow moved to files ending in `Support.swift`
+in the same folders. Dated entries below and in the RFCs may still name a
+retired suite as historical evidence; those names are not current coverage. To
+read or restore a retired suite, use commit `2d3637e`. If one of these features
+is switched on later, add tests for its real entry point first.
+
 ## Private capture live-handler checks — November 20
 
 `privateCaptureRetentionDb.test.ts` combines actual-byte staging, audio DSP,
@@ -217,16 +231,13 @@ populated-store, device, hosted, resource or real-wiring acceptance.
 
 ## Native pending original-photo preview checks
 
-`SharedMediaNativeReceivedPhotoReadbackTests` covers bounded indexed original
-preview, cold reopening, held-work nonmutation, whole-cohort file replacement
-and account/cancellation fences. `CaptureNativeRecoveryModelTests` covers late
-preview publication and joining scope checks on closure. Run these with the
-existing native receiving and Capture architecture checks for completion279;
-native02 passed 46 methods/109 cases with zero failures/skips and 4,183
-unchanged inputs, independently verified. The first lint failure remains
-retained. The preview uses one 2048-pixel raster and existing native original
-limits; decoder peak memory and physical-device/accessibility qualification
-remain separate open acceptance.
+`CaptureNativeRecoveryModelTests` covers late preview publication and joining
+scope checks on closure. Run these with the existing native receiving and
+Capture architecture checks for completion279; native02 passed 46 methods/109
+cases with zero failures/skips and 4,183 unchanged inputs, independently
+verified. The first lint failure remains retained. The preview uses one
+2048-pixel raster and existing native original limits; decoder peak memory and
+physical-device/accessibility qualification remain separate open acceptance.
 
 ## Normal OAuth History configuration verification
 
@@ -1988,13 +1999,11 @@ HTTP request is dispatched. See the
    Foundation parser methods, packs the product and records its SHA-256 in an
    immutable plan. It then verifies and unpacks that same archive into a fresh
    directory for focused requalification. Every compiled method in
-   `PinnedPhotoUploadTaskTests`, `CaptureNativePhotoRoleAllocationTests` and
-   `AppleFoundationVisualCueProviderTests` must pass. The resource success and
-   cancellation method must have two argument leaves; the frozen-capture
-   transition method seven; the first-original-PUT method three. These exact
-   counts, unique argument identities and zero skips are also enforced when
-   those methods execute in the full shards. Resource assertions and the
-   session-drain fence remain unchanged.
+   `PinnedPhotoUploadTaskTests` and `AppleFoundationVisualCueProviderTests` must
+   pass. The resource success and cancellation method must have two argument
+   leaves. This exact count, unique argument identities and zero skips are also
+   enforced when those methods execute in the full shards. Resource assertions
+   and the session-drain fence remain unchanged.
 
    Focused evidence includes the full and selected inventories, native summary
    and tree, identity receipt, plan and product digests. Only after the focused
@@ -5603,8 +5612,7 @@ before release.
   Media's `ImageFocusRegionResolverTests` owns deterministic Vision candidate,
   geometry, padding, area, and ambiguity resolution coverage.
   `ImageFocusEngineTests` covers cancellation, request installation, immutable
-  outcomes and actual worker drain; `SharedMediaNativePreparationTests` covers
-  the native account-owner transition while a focus worker remains blocked.
+  outcomes and actual worker drain.
 - **`apps/ios/MerianTests/Features/Capture/Describe/`**: Mirrors typed/dictated
   observation presentation. `DescribePromptViewModelTests` locks standard,
   funnel, Insight, and reanalysis prompt state plus taxonomy-to-subject mapping.
@@ -14608,25 +14616,6 @@ and shared-checkout limitations, are recorded in the
 [NCO-1 agreement](../rfcs/client-prepared-media-native-ownership-agreement-2026-10-15.md).
 Normal access remains nil; no hosted/provider calls are authorized by these
 local tests.
-
-### Empty-profile native photo receiving acceptance
-
-The runtime audit selects `SharedMediaNativeAppReceivingTests` through its
-existing `acceptance` manifest. Its empty-profile journey begins with a new
-disk-backed container and control parent, without fixture-seeded drafts or
-inventory rows. Existing native owners initialize the inventory, acquire two
-original photos, prepare derivatives, freeze the ordered cohort and optional
-supporting text, and create held receiving work. The two argument cases cover
-absent text and exact text including whitespace.
-
-After joined owner shutdown, a distinct ModelContainer opens the same store. The
-test decodes the saved received slot, verifies the original prepared identity
-and cohort, and checks that prepared-only discovery still refuses received work.
-Exact receiving replay succeeds with saves blocked, preserving the slot,
-accounting snapshot, supporting envelope and original bytes. This qualifies an
-inactive owner path only when its execution passes; it is not OS process
-relaunch, live Capture/Auth composition, audio/video or reanalysis acceptance.
-The complete native target and other outstanding acceptance remain separate.
 
 ## Observation-only queued and native recovery checks
 

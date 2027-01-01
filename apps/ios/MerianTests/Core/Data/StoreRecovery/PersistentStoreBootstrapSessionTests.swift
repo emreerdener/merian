@@ -316,8 +316,8 @@ final class PersistentStoreBootstrapSessionTests: XCTestCase {
     }
 
     func testDeniedRetryCanRecoverReceivedP2AndLaterCleanOpenCanQualify() async throws {
-        let (store, owner, request) = try await SharedMediaNativeAppReceivingTests().fixture(receiving: true)
-        let checks = SharedMediaNativeReceivingStagingTests()
+        let (store, owner, request) = try await SharedMediaNativeAppReceivingSupport().fixture(receiving: true)
+        let checks = SharedMediaNativeReceivingStagingSupport()
         let prepared = try await owner.stageAppReceiving(
             packageID: store.packageID, draftGeneration: store.draft, pairIDs: checks.pairIDs(request)
         )

@@ -45,7 +45,7 @@ struct NativeAllocationStatusRecoveryTests {
         request.projection == .legacy ? .legacy(.held(.notFound)) : .roles(.held(.notFound))
     }
     private func fixture(_ version: Int, settled: Bool = false) async throws -> Fixture {
-        let (store, owner, prepared) = try await SharedMediaNativePhotoAllocationTests().fixture()
+        let (store, owner, prepared) = try await SharedMediaNativePhotoAllocationSupport().fixture()
         do {
             let authorize: Access.Authorize = { _, check in try check(); return .init(recipient: .gemini, validate: {}) }
             if version == 1 {
@@ -67,7 +67,7 @@ struct NativeAllocationStatusRecoveryTests {
 
     @Test(arguments: [1, 2, 6])
     func missingClaimCannotAuthorizeSaveOrDispatch(_ version: Int) async throws {
-        let (store, owner, prepared) = try await SharedMediaNativePhotoAllocationTests().fixture()
+        let (store, owner, prepared) = try await SharedMediaNativePhotoAllocationSupport().fixture()
         do {
             let before = try NativePhotoStatusRecoveryTests().row(store)
             let caller = access(version) { _, _, _ in Issue.record("Missing claim dispatched"); throw SharedMediaStorageFailure.closed }
@@ -102,7 +102,7 @@ struct NativeAllocationStatusRecoveryTests {
             #expect(after.preparedData == before.preparedData && after.resultData == before.resultData && after.revision == before.revision)
             #expect(try await owner.discoverAppReceivedCandidates() == identity)
             #expect(await owner.invalidateAndAwaitForAccountTransition())
-            let cold = try await SharedMediaNativeReceivingStagingTests().reopen(store)
+            let cold = try await SharedMediaNativeReceivingStagingSupport().reopen(store)
             do {
                 try cold.setMetadataFault { if $0 == .beforeSave { Issue.record("Exact cold status replay saved") } }
                 let replay = try await caller.recover(owner: cold, prepared: prepared, validate: {})
@@ -145,7 +145,7 @@ struct NativeAllocationStatusRecoveryTests {
 
     @Test(arguments: [false, true])
     func transferStateUsesItsSeparateRecoveryOwner(_ bound: Bool) async throws {
-        let reservedFixture = try await SharedMediaNativePhotoTransferReadbackTests().fixture(boundBackend: bound)
+        let reservedFixture = try await SharedMediaNativePhotoTransferReadbackSupport().fixture(boundBackend: bound)
         let store = reservedFixture.store
         let owner = reservedFixture.owner
         let prepared = reservedFixture.prepared
@@ -473,7 +473,7 @@ struct NativeAllocationStatusRecoveryTests {
             if fault == "afterSave" { _ = try await caller.recover(owner: owner, prepared: prepared, validate: {}) } else { await #expect(throws: (any Error).self) { _ = try await caller.recover(owner: owner, prepared: prepared, validate: {}) } }
             try owner.setMetadataFault(nil)
             #expect(await owner.invalidateAndAwaitForAccountTransition())
-            let cold = try await SharedMediaNativeReceivingStagingTests().reopen(store)
+            let cold = try await SharedMediaNativeReceivingStagingSupport().reopen(store)
             do {
                 var saves = 0
                 try cold.setMetadataFault { if $0 == .beforeSave { saves += 1 } }

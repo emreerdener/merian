@@ -8,7 +8,7 @@ import Testing
 @Suite("Scoped native graph joins", .serialized)
 @MainActor
 struct SharedMediaNativeScopedGraphTests {
-    typealias Harness = SharedMediaNativePreparationTests.Harness
+    typealias Harness = SharedMediaNativePreparationSupport.Harness
 
     @Test func fourPendingSharesCountOncePhysicallyAndRejectFifthAnchor() async throws {
         let h = try Harness(), owner = try await h.open(), original = try await h.acquire(owner)

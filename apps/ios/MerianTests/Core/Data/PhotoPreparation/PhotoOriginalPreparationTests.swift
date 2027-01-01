@@ -38,66 +38,6 @@ struct PhotoPreparationTestHarness {
 @Suite("P1 original ownership", .serialized)
 @MainActor
 struct PhotoOriginalPreparationTests {
-    @Test(arguments: [false, true])
-    func revokedDispatchAfterReservationNeverInvokesLoader(cancel: Bool) async throws {
-        let h = try PhotoPreparationTestHarness(); defer { h.cleanup() }
-        let base = PhotoOriginalPreparationOwner.syntheticAccount(ownerID: h.ownerID, runtime: h.runtime)
-        var current = true
-        let account = PhotoOriginalPreparationOwner.AccountAccess(ownerID: h.ownerID,
-            begin: base.begin, isCurrent: { current && base.isCurrent($0) }, finish: base.finish)
-        let owner = try PhotoOriginalPreparationOwner.qualification(container: h.container, root: h.root, account: account)
-        owner.beforeOriginalLoadForTesting = {
-            if cancel { withUnsafeCurrentTask { $0?.cancel() } }
-            else { current = false }
-        }
-        let package = UUID()
-        do {
-            _ = try await owner.acquire(packageID: package, draftGeneration: UUID(), sourceKind: "picker", load: {
-                Issue.record("Revoked dispatch invoked loader")
-                return Data()
-            })
-            Issue.record("Revoked dispatch was accepted")
-        } catch {
-            if cancel { #expect(error is CancellationError) }
-            else { #expect(error as? PhotoPreparationFailure == .accountChanged) }
-        }
-        let context = ModelContext(h.container)
-        let work = try #require(context.fetch(FetchDescriptor<PhotoPreparationLease>()).first)
-        #expect(work.packageID == package && work.reservedByteCount == PhotoPreparationPolicy.original)
-        #expect(try context.fetchCount(FetchDescriptor<PhotoPreparationAsset>()) == 0)
-        #expect(try context.fetch(FetchDescriptor<PhotoPreparationRecord>()).first?.phaseRaw == "needsAttention")
-        current = true
-        owner.beforeOriginalLoadForTesting = nil
-        #expect(try await owner.recover().first?.needsAttention == true)
-    }
-
-    @Test func automaticPositionUsesDurableSlotsAndRejectsUnfinishedAcquisitionBeforeLoader() async throws {
-        let h = try PhotoPreparationTestHarness(); defer { h.cleanup() }
-        let owner = try h.owner(), package = UUID(), generation = UUID()
-        let bytes = PhotoPreparationTestHarness.image()
-        // A surviving slot need not equal a UI-local count.
-        let survivor = try await owner.acquire(packageID: package, draftGeneration: generation,
-            ordinal: 1, sourceKind: "picker", load: { bytes })
-        let added = try await owner.acquire(packageID: package, draftGeneration: generation,
-            sourceKind: "camera", load: { bytes })
-        let refs = try ModelContext(h.container).fetch(FetchDescriptor<PhotoPreparationReference>())
-        #expect(refs.first { $0.id == survivor.referenceID }?.ordinal == 1)
-        #expect(refs.first { $0.id == added.referenceID }?.ordinal == 0)
-        await #expect(throws: PhotoPreparationFailure.sizeLimit) {
-            try await owner.acquire(packageID: package, draftGeneration: generation,
-                sourceKind: "camera", load: { Issue.record("Full package invoked loader"); return bytes })
-        }
-        let pending = UUID(), pendingGeneration = UUID()
-        await #expect(throws: CancellationError.self) {
-            try await owner.acquire(packageID: pending, draftGeneration: pendingGeneration,
-                sourceKind: "picker", load: { throw CancellationError() })
-        }
-        await #expect(throws: PhotoPreparationFailure.cleanupPending) {
-            try await owner.acquire(packageID: pending, draftGeneration: pendingGeneration,
-                sourceKind: "picker", load: { Issue.record("Unfinished acquisition invoked loader"); return bytes })
-        }
-    }
-
     @Test func exact32MiBCohortAndCapPlusOneUseUnchangedLimits() async throws {
         let h = try PhotoPreparationTestHarness(); defer { h.cleanup() }
         let owner = try h.owner(), package = UUID(), generation = UUID()
@@ -126,103 +66,6 @@ struct PhotoOriginalPreparationTests {
         let draft = try #require(try await owner.recover().first)
         try await owner.discard(packageID: package, revision: draft.revision)
         #expect(try !PhotoPreparationRepository.hasLiabilities(in: ModelContext(h.container)))
-    }
-
-    @Test func exactOriginalAndIndependentDerivativesSurviveReopenAndFreeze() async throws {
-        let h = try PhotoPreparationTestHarness(); defer { h.cleanup() }
-        let owner = try h.owner(), bytes = PhotoPreparationTestHarness.image()
-        let id = UUID(), generation = UUID()
-        let handle = try await owner.acquire(packageID: id, draftGeneration: generation, ordinal: 0,
-            sourceKind: "picker", load: { bytes })
-        #expect(try await owner.originalData(handle) == bytes)
-        try await owner.updateDerivatives(for: handle, ai: bytes, display: bytes)
-        let resumed = try h.owner()
-        let draft = try #require(try await resumed.recover().first)
-        let contexts = [ObservationContext(freeText: "  Retain exactly.  ")]
-        let revision = try await resumed.saveContexts(packageID: id, revision: draft.revision, contexts: contexts)
-        let receipt = try await resumed.freeze(PhotoPreparationSnapshot(originals: [handle],
-            expectedPackageRevision: revision, supportingContexts: contexts))
-        #expect(receipt.packageID == id)
-        #expect(try await resumed.recover().first?.phase == "preparedHeld")
-        #expect(try await resumed.originalData(handle) == bytes)
-        let context = ModelContext(h.container)
-        #expect(try context.fetchCount(FetchDescriptor<PhotoPreparationAsset>()) == 3)
-        #expect(try context.fetchCount(FetchDescriptor<OfflineQueuedScan>()) == 0)
-        #expect(try context.fetchCount(FetchDescriptor<OfflineJobRecord>()) == 0)
-        await #expect(throws: PhotoPreparationFailure.self) {
-            try await resumed.saveContexts(packageID: id, revision: receipt.revision, contexts: [])
-        }
-    }
-
-    @Test func sharedOriginalSurvivesFirstOwnerDeletion() async throws {
-        let h = try PhotoPreparationTestHarness(); defer { h.cleanup() }
-        let owner = try h.owner(), bytes = PhotoPreparationTestHarness.image()
-        let handle = try await owner.acquire(packageID: UUID(), draftGeneration: UUID(), ordinal: 0,
-            sourceKind: "picker", load: { bytes })
-        let shared = try await owner.shareOriginal(handle, packageID: UUID(), draftGeneration: UUID())
-        let original = try #require(try await owner.recover().first { $0.packageID == handle.packageID })
-        try await owner.discard(packageID: original.packageID, revision: original.revision)
-        #expect(try await owner.originalData(shared) == bytes)
-        await #expect(throws: PhotoPreparationFailure.self) { try await owner.originalData(handle) }
-        let survivor = try #require(try await owner.recover().first)
-        try await owner.discard(packageID: survivor.packageID, revision: survivor.revision)
-        #expect(try ModelContext(h.container).fetchCount(FetchDescriptor<PhotoPreparationAsset>()) == 0)
-    }
-
-    @Test func interruptedCallbackRetainsReservationUntilExplicitDiscard() async throws {
-        let h = try PhotoPreparationTestHarness(); defer { h.cleanup() }
-        let owner = try h.owner(), id = UUID()
-        await #expect(throws: CancellationError.self) {
-            try await owner.acquire(packageID: id, draftGeneration: UUID(), ordinal: 0,
-                sourceKind: "inbox", sourceByteLiability: PhotoPreparationPolicy.original, sourceIdentity: "synthetic-inbox",
-                load: { throw CancellationError() })
-        }
-        let context = ModelContext(h.container)
-        let lease = try #require(context.fetch(FetchDescriptor<PhotoPreparationLease>()).first)
-        #expect(lease.reservedByteCount == PhotoPreparationPolicy.original)
-        #expect(lease.allocatedByteCount == PhotoPreparationPolicy.original)
-        let restored = try #require(try await h.owner().recover().first)
-        #expect(restored.needsAttention)
-        await #expect(throws: PhotoPreparationFailure.self) {
-            try await owner.acquire(packageID: UUID(), draftGeneration: UUID(), ordinal: 0,
-                sourceKind: "picker", load: { Data() })
-        }
-        await #expect(throws: PhotoPreparationFailure.self) {
-            try await owner.discard(packageID: id, revision: restored.revision)
-        }
-        #expect(try ModelContext(h.container).fetchCount(FetchDescriptor<PhotoPreparationLease>()) == 1)
-        try await owner.returnSource(packageID: id, identity: "synthetic-inbox") {}
-        try await owner.discard(packageID: id, revision: restored.revision)
-        #expect(try ModelContext(h.container).fetchCount(FetchDescriptor<PhotoPreparationLease>()) == 0)
-    }
-
-    @Test func forgedHandleAndStaleRevisionCannotFreeze() async throws {
-        let h = try PhotoPreparationTestHarness(); defer { h.cleanup() }
-        let owner = try h.owner(), bytes = PhotoPreparationTestHarness.image()
-        let handle = try await owner.acquire(packageID: UUID(), draftGeneration: UUID(), ordinal: 0,
-            sourceKind: "camera", load: { bytes })
-        let forged = PhotoOriginalReference(ownerID: UUID(), packageID: handle.packageID,
-            referenceID: handle.referenceID, assetID: handle.assetID, assetGeneration: handle.assetGeneration,
-            draftGeneration: handle.draftGeneration, referenceRevision: 0)
-        await #expect(throws: PhotoPreparationFailure.self) { try await owner.originalData(forged) }
-        try await owner.updateDerivatives(for: handle, ai: bytes, display: bytes)
-        await #expect(throws: PhotoPreparationFailure.self) {
-            try await owner.freeze(PhotoPreparationSnapshot(originals: [handle], expectedPackageRevision: 0, supportingContexts: []))
-        }
-    }
-
-    @Test func missingAndUnknownFilesBlockRecoveryWithoutReleasingOwnership() async throws {
-        let h = try PhotoPreparationTestHarness(); defer { h.cleanup() }
-        let owner = try h.owner(), bytes = PhotoPreparationTestHarness.image()
-        let handle = try await owner.acquire(packageID: UUID(), draftGeneration: UUID(), ordinal: 0,
-            sourceKind: "picker", load: { bytes })
-        let asset = try #require(ModelContext(h.container).fetch(FetchDescriptor<PhotoPreparationAsset>()).first)
-        try FileManager.default.removeItem(at: h.root.appendingPathComponent("PhotoPreparation/" + asset.fileToken))
-        await #expect(throws: PhotoPreparationFailure.self) { try await owner.originalData(handle) }
-        #expect(try ModelContext(h.container).fetchCount(FetchDescriptor<PhotoPreparationAsset>()) == 1)
-        try bytes.write(to: h.root.appendingPathComponent("PhotoPreparation/unknown"))
-        await #expect(throws: PhotoPreparationFailure.self) { try await owner.recover() }
-        #expect(try ModelContext(h.container).fetchCount(FetchDescriptor<PhotoPreparationAsset>()) == 1)
     }
 
     @Test func limitsRejectBeforeProviderCallbackAndUnsupportedComposition() async throws {
@@ -572,7 +415,6 @@ struct CapturePhotoPreparationTests {
             prewarmHeadersOnInit: false
         )
     }
-
 }
 
 @MainActor

@@ -29,7 +29,7 @@ struct NativeErasureAuditTests {
 
     @Test(arguments: [false, true])
     func initialAuditAcceptsActualReceivingStagesWithoutRelaxingOrdinaryReaders(received: Bool) async throws {
-        let (store, owner, request) = try await SharedMediaNativeAppReceivingTests().fixture(count: 1, staged: true)
+        let (store, owner, request) = try await SharedMediaNativeAppReceivingSupport().fixture(count: 1, staged: true)
         if received { _ = try await owner.receiveAppPhotos(request) }
         #expect(await owner.invalidateAndAwaitForAccountTransition())
         let profile = request.profile, container = store.container

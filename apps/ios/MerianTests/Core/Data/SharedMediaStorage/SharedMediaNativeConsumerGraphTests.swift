@@ -8,7 +8,7 @@ import Testing
 @Suite("Native receiving frozen facts", .serialized)
 @MainActor
 struct SharedMediaNativeConsumerGraphTests {
-    typealias Harness = SharedMediaNativePreparationTests.Harness
+    typealias Harness = SharedMediaNativePreparationSupport.Harness
     private static let recipe = SharedMediaNativePreparationRecipe(format: .stillImage, isPro: false,
         cropDisplaySize: nil, quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0)
 

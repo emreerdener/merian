@@ -26,7 +26,7 @@ struct SharedMediaOrdinaryAcceptanceTests {
         try verify(fixture)
         #expect(try fixture.store.package().supportingContextData == before)
         #expect(await fixture.owner.invalidateAndAwaitForAccountTransition())
-        let cold = try await SharedMediaNativeReceivingStagingTests().reopen(fixture.store)
+        let cold = try await SharedMediaNativeReceivingStagingSupport().reopen(fixture.store)
         try cold.setLifecycleFault { if $0 == .beforeSave { throw SharedMediaStorageFailure.closed } }
         #expect(try await cold.acceptAppOrdinary(fixture.admission, holds: fixture.holds) == accepted)
         #expect(try await cold.inspectApp().pendingPackages == 1)
@@ -56,7 +56,7 @@ struct SharedMediaOrdinaryAcceptanceTests {
         } else { try verify(fixture) }
         #expect(await fixture.owner.invalidateAndAwaitForAccountTransition())
         if point != "before" {
-            let cold = try await SharedMediaNativeReceivingStagingTests().reopen(fixture.store)
+            let cold = try await SharedMediaNativeReceivingStagingSupport().reopen(fixture.store)
             _ = try await cold.acceptAppOrdinary(fixture.admission, holds: fixture.holds)
             #expect(await cold.invalidateAndAwaitForAccountTransition())
         }
@@ -100,7 +100,7 @@ struct SharedMediaOrdinaryAcceptanceTests {
     }
 
     private func fixture(count: Int) async throws -> Fixture {
-        let (store, owner, receiving) = try await SharedMediaNativeAppReceivingTests().fixture(count: count)
+        let (store, owner, receiving) = try await SharedMediaNativeAppReceivingSupport().fixture(count: count)
         let scan = UUID(), generation = UUID(), event = UUID()
         let binding = try await owner.appOriginalLifecycle {
             try $0.describeOrdinaryPhotoHolds(submission: receiving.freeze.commit.cohort,

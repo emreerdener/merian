@@ -6,7 +6,7 @@ import Testing
 @Suite("Native exact freeze", .serialized)
 @MainActor
 struct SharedMediaNativeFreezeTests {
-    private typealias Harness = SharedMediaNativePreparationTests.Harness
+    private typealias Harness = SharedMediaNativePreparationSupport.Harness
     private enum Fault: Error { case injected }
     private static let recipe = SharedMediaNativePreparationRecipe(format: .stillImage, isPro: false,
         cropDisplaySize: nil, quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0)

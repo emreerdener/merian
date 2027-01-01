@@ -194,7 +194,7 @@ struct SharedMediaNativeAppMetadataTests {
 
     @Test func receivedPresentationFactsRejectPeerDriftDuringIndependentEdits() async throws {
         typealias Facts = SharedMediaNativeAppMetadataFacts
-        let (h, owner, receiving) = try await SharedMediaNativeAppReceivingTests().fixture(count: 1, staged: true)
+        let (h, owner, receiving) = try await SharedMediaNativeAppReceivingSupport().fixture(count: 1, staged: true)
         _ = try await owner.receiveAppPhotos(receiving)
         let second = UUID(), draft = UUID()
         let acquisition = try await owner.prepareAppOriginal(packageID: second, draftGeneration: draft, ordinal: 0, kind: .picker)
@@ -304,7 +304,7 @@ struct SharedMediaNativeAppMetadataTests {
             for row in try context.fetch(FetchDescriptor<SharedMediaMembershipBootstrapRecord>()) { context.delete(row) }
             context.delete(inventory); try context.save()
             let databaseURL = try #require(container.configurations.first).url
-            let h = try SharedMediaNativePreparationTests.Harness(base: databaseURL.deletingLastPathComponent().deletingLastPathComponent(),
+            let h = try SharedMediaNativePreparationSupport.Harness(base: databaseURL.deletingLastPathComponent().deletingLastPathComponent(),
                 container: container, inventoryID: inventoryID, ownerID: ownerID, packageID: UUID(), draft: UUID())
             let empty = try await h.open(); #expect(await empty.invalidateAndAwaitForAccountTransition())
             let seed = self.context()
