@@ -58,7 +58,7 @@ extension CaptureWorkspaceViewModel {
                     reportExternalImageImportFailure(item, outcome: "failed_preparation")
                     return
                 }
-                offlineToastMessage = initialMediaFailureToast("The shared photo is kept. Import couldn’t finish; try again.")
+                offlineToastMessage = initialMediaFailureToast("The shared photo is kept. Import couldn’t finish; try again.", after: error)
             }
         }
         initialDraftMutationTask = work

@@ -63,7 +63,7 @@ extension CaptureWorkspaceViewModel {
             } catch {
                 SharedMediaOpeningDiagnostics.failure(error, at: failureStage)
                 guard isDraftAccountCurrent, draftSession.generation == draftGeneration else { return }
-                offlineToastMessage = initialMediaFailureToast("The video couldn’t finish staging. Retained media is kept for recovery.")
+                offlineToastMessage = initialMediaFailureToast("The video couldn’t finish staging. Retained media is kept for recovery.", after: error)
             }
         }
         initialDraftMutationTask = task

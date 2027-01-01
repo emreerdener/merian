@@ -105,7 +105,7 @@ extension CaptureWorkspaceViewModel {
                 let message = (error as? PhotoPreparationFailure) == .busy || (error as? SharedMediaStorageFailure) == .busy
                     ? "Capture is busy. Try again in a moment."
                     : "The photo couldn’t finish staging. Any retained original is kept for recovery."
-                offlineToastMessage = initialMediaFailureToast(message)
+                offlineToastMessage = initialMediaFailureToast(message, after: error)
             }
         }
         initialDraftMutationTask = task

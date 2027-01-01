@@ -19,9 +19,25 @@ extension CaptureWorkspaceViewModel {
     }
 
     /// Emit only from a failed operation, never from retained-source presence.
-    func initialMediaFailureToast(_ message: String) -> ToastPayload {
-        let canOfferRetry = hasUnpresentedInitialMedia && hasDraftInputsForRecovery
-        return .error(message, action: canOfferRetry ? .retry : nil)
+    func initialMediaFailureToast(_ message: String, after error: (any Error)? = nil) -> ToastPayload {
+        guard hasUnpresentedInitialMedia && hasDraftInputsForRecovery else { return .error(message) }
+        // Retry cannot help a new capture until another one leaves storage.
+        let isFull = (error as? SharedMediaStorageFailure) == .capacity && initialDraftSession?.journal == nil
+        return .error(isFull
+            ? "There’s no room for another unfinished capture.\nFinish or delete one in Library, then tap Retry."
+            : message, action: .retry)
+    }
+
+    /// Swiping the recovery toast away never discards media. With nothing in
+    /// the tray, the capture waits in the scan library and Capture is usable
+    /// again; otherwise the tray keeps it open with its own controls.
+    func dismissInitialMediaFailure() {
+        guard offlineToastMessage?.action?.id == .retry, !isInitialDraftWorkActive else { return }
+        offlineToastMessage = nil
+        guard stagedCapture.isEmpty, hasInitialDraftLiability else { return }
+        let description = descriptionDraft
+        invalidateInitialDraftForAccountChange()
+        descriptionDraft = description
     }
 
     /// Recover the existing original and its preview; this action never submits.
@@ -46,7 +62,7 @@ extension CaptureWorkspaceViewModel {
             } catch {
                 SharedMediaOpeningDiagnostics.failure(error, at: .retainedDraftRetry)
                 guard isDraftAccountCurrent, draftSession.generation == generation else { return }
-                offlineToastMessage = initialMediaFailureToast("Your media is kept. It couldn’t be prepared yet; try again.")
+                offlineToastMessage = initialMediaFailureToast("Your media is kept. It couldn’t be prepared yet; try again.", after: error)
             }
         }
     }

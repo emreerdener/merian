@@ -88,7 +88,7 @@ extension CaptureWorkspaceViewModel {
                 succeeded = true
             } catch {
                 guard isDraftAccountCurrent, draftSession.generation == generation else { return }
-                offlineToastMessage = initialMediaFailureToast("Photo import couldn’t finish. Any retained originals are kept for recovery.")
+                offlineToastMessage = initialMediaFailureToast("Photo import couldn’t finish. Any retained originals are kept for recovery.", after: error)
             }
         }
     }

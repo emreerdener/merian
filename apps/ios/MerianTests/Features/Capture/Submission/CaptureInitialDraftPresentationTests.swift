@@ -127,6 +127,68 @@ struct CaptureInitialDraftPresentationTests {
         #expect(model.initialDraftPendingSources.isEmpty && !model.isDraftMutationLocked)
     }
 
+    /// A photo refused for lack of room left a toast that could not be closed
+    /// and a camera that could not be used.
+    @Test func swipingAwayARefusedPhotoFreesCaptureAndKeepsTheOriginal() async throws {
+        let accountID = UUID(), model = workspace(accountID: { accountID })
+        try #require(model.bindDraftToCurrentAccount())
+        let session = CaptureInitialDraftSession(identity: .init(ownerID: accountID, scanID: UUID(), generation: UUID()),
+            requireCurrent: {}, resolveOwner: { throw SharedMediaStorageFailure.unavailable })
+        let original = CaptureInitialSourceAttempt(itemID: UUID(), bytes: PhotoPreparationTestHarness.image(), role: .sourceImage,
+            contentType: "image/png", context: .init(origin: .camera, cameraVerticalCenter: 0.5), review: nil)
+        model.initialDraftSession = session
+        model.initialDraftPendingSources = [original]
+        model.descriptionDraft = .init(freeText: "By the pond")
+
+        let transient = model.initialMediaFailureToast("Try again", after: SharedMediaStorageFailure.busy)
+        #expect(transient.title == "Try again" && transient.action == .retry)
+        let full = model.initialMediaFailureToast("Try again", after: SharedMediaStorageFailure.capacity)
+        #expect(full.title == "There’s no room for another unfinished capture." && full.action == .retry)
+        #expect(full.body == "Finish or delete one in Library, then tap Retry.")
+
+        // An ordinary toast times out by itself and never closes the capture.
+        model.offlineToastMessage = .error("Different message")
+        model.dismissInitialMediaFailure()
+        #expect(model.offlineToastMessage != nil && model.initialDraftSession === session)
+
+        model.offlineToastMessage = full
+        #expect(model.isDraftMutationLocked)
+        model.dismissInitialMediaFailure()
+        #expect(model.offlineToastMessage == nil)
+        await model.initialDraftLifecycleTask?.value
+        #expect(model.initialDraftSession == nil && !model.isDraftMutationLocked && !model.hasInitialDraftLiability)
+        #expect(model.parkedInitialDrafts[session.identity.generation]?.sources.map(\.bytes) == [original.bytes])
+        #expect(model.descriptionDraft.freeText == "By the pond")
+    }
+
+    @Test func swipingAwayAFailureKeepsPhotosAlreadyInTheTray() async throws {
+        let store = try await SharedMediaCaptureArtifactWriterTests.Store(), owner = try await store.open()
+        let accountID = store.base.ownerID, model = workspace(accountID: { accountID })
+        try #require(model.bindDraftToCurrentAccount())
+        let session = CaptureInitialDraftSession(identity: .init(ownerID: accountID, scanID: UUID(), generation: UUID()),
+            requireCurrent: {}, resolveOwner: { owner })
+        _ = try await session.retain(itemID: UUID(), bytes: PhotoPreparationTestHarness.image(), role: .sourceImage,
+            contentType: "image/png", context: .init(origin: .imported, cameraVerticalCenter: nil),
+            review: .photo(.init(format: .stillImage, isPro: false, cropDisplaySize: 1,
+                quarterTurns: 0, scale: 1, offsetX: 0, offsetY: 0)))
+        let presentation = try await session.editingPresentation()
+        model.initialDraftSession = session
+        model.stagedCapture = presentation.capture
+        model.initialDraftPendingSources = [.init(itemID: UUID(), bytes: PhotoPreparationTestHarness.image(), role: .sourceImage,
+            contentType: "image/png", context: .init(origin: .camera, cameraVerticalCenter: 0.5), review: nil)]
+        // A capture already in storage has its slot, so this is not a full library.
+        model.offlineToastMessage = model.initialMediaFailureToast("Try again", after: SharedMediaStorageFailure.capacity)
+        #expect(model.offlineToastMessage?.title == "Try again")
+
+        model.dismissInitialMediaFailure()
+
+        #expect(model.offlineToastMessage == nil && model.initialDraftSession === session)
+        #expect(model.stagedCapture.images.count == 1 && model.initialDraftPendingSources.count == 1)
+        #expect(model.canSubmitDraft && model.canDiscardInitialDraft)
+        #expect(await presentation.discard())
+        #expect(await owner.invalidateAndAwaitForAccountTransition())
+    }
+
     /// The preview composition has no signed-in native owner, so the restore
     /// itself fails. `opened` stands in for the session it had already adopted.
     private func failToOpen(_ entry: CaptureInitialDraftAccess.Entry, as opened: CaptureInitialDraftSession,

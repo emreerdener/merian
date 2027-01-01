@@ -44,10 +44,10 @@ struct CaptureWorkspacePresentationModifier: ViewModifier {
             .overlay(alignment: .top) {
                 if let toast = viewModel.offlineToastMessage, toast.action?.id == .retry {
                     let action = CaptureWorkspacePresentationBindings.retainedMediaToastAction(for: viewModel).wrappedValue
-                    ToastPayloadBanner(payload: toast, onDismiss: nil, onAction: action)
+                    RecoveryToast(toast: toast, onRetry: action) { viewModel.dismissInitialMediaFailure() }
                         .id(toast.id)
                         .padding(.top, 16)
-                        .allowsHitTesting(action != nil)
+                        .allowsHitTesting(!viewModel.isInitialDraftWorkActive)
                 }
             }
             .environment(\.composingCenter, viewModel.composingZoneVerticalCenter)
@@ -136,5 +136,34 @@ struct CaptureWorkspacePresentationModifier: ViewModifier {
                 },
                 onDismiss: onFeaturePresentationDismissed
             ))
+    }
+}
+
+/// Stays until Retry starts, the media opens in review, or it is swiped away
+/// with the same gesture as an achievement toast.
+private struct RecoveryToast: View {
+    let toast: ToastPayload
+    let onRetry: (() -> Void)?
+    let onDismiss: () -> Void
+    @State private var offset = CGSize.zero
+
+    var body: some View {
+        ToastPayloadBanner(payload: toast, onDismiss: nil, onAction: onRetry)
+            .offset(offset)
+            .gesture(
+                DragGesture(minimumDistance: 10)
+                    .onChanged { offset = $0.translation }
+                    .onEnded { value in
+                        if MilestoneToastDismissalGesture.shouldDismiss(
+                            translation: value.translation,
+                            predictedEndTranslation: value.predictedEndTranslation
+                        ) {
+                            onDismiss()
+                        } else {
+                            withAnimation(.snappy) { offset = .zero }
+                        }
+                    }
+            )
+            .accessibilityAction(named: "Dismiss notification", onDismiss)
     }
 }

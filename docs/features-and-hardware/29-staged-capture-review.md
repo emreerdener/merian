@@ -195,11 +195,16 @@ Actual staging/restoration failures use the existing top toast. When the same
 retained initial media can be recovered, its Retry action prepares the existing
 sources for review without submitting or recapturing. The action is bound to the
 current toast, session, generation and account and becomes unavailable during
-work. An actionable recovery toast stays visible until Retry starts or the
-retained original opens in review. A capture that fails to reopen from the scan
-library has no Retry action; its tile is the retry. Failure feedback is emitted
-by failed operations, never inferred from retained-source presence. Originals
-and companion membership stay intact.
+work. An actionable recovery toast stays visible until Retry starts, the
+retained original opens in review, or the user swipes it away. Swiping it away
+discards nothing. If the tray is empty, the capture returns to its tile in the
+scan library and Capture is usable again; otherwise the tray stays open and its
+own controls retry or discard it. An original that was never saved lasts only as
+long as the app process. When a new capture is refused because storage is full,
+the toast says to finish or delete one in Library. A capture that fails to
+reopen from the scan library has no Retry action; its tile is the retry. Failure
+feedback is emitted by failed operations, never inferred from retained-source
+presence. Originals and companion membership stay intact.
 
 Video staging, presentation and explicit recovery failures emit fixed local
 `media-opening` stage/category diagnostics without media paths or account data.
