@@ -290,6 +290,10 @@ existing scan retries and synchronization. It does not silently discard
 permanent failures. Deletion/discard continues through the existing separate
 confirmation.
 
+The review reads the live library database. It lists every unsent scan and every
+unfinished job, including a scan job whose queue row is gone. A finished scan
+that is only waiting for its originals to be released is not listed as pending.
+
 ## Private detail API
 
 `set_owned_scan_library_details(p_scan_id uuid, p_operation_id uuid,

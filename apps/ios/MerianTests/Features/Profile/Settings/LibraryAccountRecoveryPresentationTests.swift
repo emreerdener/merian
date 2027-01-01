@@ -1,4 +1,5 @@
 @testable import Merian
+import SwiftData
 import Testing
 
 @Suite("Library account startup presentation")
@@ -45,6 +46,37 @@ struct LibraryAccountRecoveryPresentationTests {
         #expect(presentation(required: true, generation: 2) == .recoveryRequired)
         // Later runtime uncertainty must not hide an already confirmed recovery.
         #expect(presentation(required: true, generation: 2, awaitingRefresh: true) == .recoveryRequired)
+    }
+
+    /// Outside that database the review sheet's queries stay empty, so it says
+    /// nothing is pending while the account change is still refused.
+    @Test func reviewSheetIsAttachedInsideTheLibraryDatabase() throws {
+        let app = try DatabaseActorTestSupport.loadRepositorySource(at: "apps/ios/Merian/App/MerianApp.swift")
+        let review = try #require(app.range(of: ".modifier(LibraryTransitionPresentation("))
+        let database = try #require(app.range(of: ".modelContainer(container)"))
+        #expect(review.lowerBound < database.lowerBound)
+    }
+
+    @Test func reviewListsWhatHoldsTheLibraryAndLeavesOutFinishedScans() throws {
+        let schema = Schema(CurrentSchema.models)
+        let container = try ModelContainer(for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+        let context = ModelContext(container)
+        let waiting = OfflineQueuedScan(id: "waiting"), finished = OfflineQueuedScan(id: "finished")
+        let scans = [waiting, finished]
+        let jobs = [
+            OfflineJobRecord(id: "scan-ingestion:waiting", kind: .scanIngestion, subjectId: "waiting", status: .needsAttention),
+            OfflineJobRecord(id: "scan-ingestion:finished", kind: .scanIngestion, subjectId: "finished", status: .complete),
+            OfflineJobRecord(id: "scan-ingestion:orphan", kind: .scanIngestion, subjectId: "orphan", status: .needsAttention),
+            OfflineJobRecord(id: "scan-ingestion:deleted", kind: .scanIngestion, subjectId: "deleted", status: .cancelled),
+            OfflineJobRecord(id: "history", kind: .future, subjectId: "finished", status: .needsAttention)
+        ]
+        scans.forEach { context.insert($0) }
+        jobs.forEach { context.insert($0) }
+        try context.save()
+
+        #expect(LibraryPendingChangesView.unsentScans(scans, jobs: jobs).map(\.id) == ["waiting"])
+        #expect(LibraryPendingChangesView.otherChanges(jobs, scans: scans).map(\.id) == ["scan-ingestion:orphan", "history"])
     }
 
     private func presentation(

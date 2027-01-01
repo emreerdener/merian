@@ -182,7 +182,7 @@ struct LibraryPendingChangesView: View {
                     }
                 }
                 Section("Pending scans") {
-                    ForEach(scans) { scan in
+                    ForEach(Self.unsentScans(scans, jobs: jobs)) { scan in
                         VStack(alignment: .leading) {
                             Text(scan.timestamp, style: .date)
                             Text(scan.queueNeedsAttention ? "Needs attention" : "Waiting to sync")
@@ -195,7 +195,7 @@ struct LibraryPendingChangesView: View {
                     }
                 }
                 Section("Other changes") {
-                    ForEach(jobs.filter { $0.kind != .scanIngestion && $0.status != .complete && $0.status != .cancelled }) { job in
+                    ForEach(Self.otherChanges(jobs, scans: scans)) { job in
                         VStack(alignment: .leading) {
                             Text(label(for: job.kind))
                             Button("Review affected item") {
@@ -221,6 +221,23 @@ struct LibraryPendingChangesView: View {
             }
             .navigationTitle("Pending changes")
             .toolbar { Button("Done") { dismiss() } }
+        }
+    }
+
+    /// A finished scan keeps its queue row until its originals are released.
+    /// Its completed job tells it apart from one that still has to be sent.
+    static func unsentScans(_ scans: [OfflineQueuedScan], jobs: [OfflineJobRecord]) -> [OfflineQueuedScan] {
+        let finished = Set(jobs.filter { $0.kind == .scanIngestion && $0.status == .complete }.compactMap(\.subjectId))
+        return scans.filter { !finished.contains($0.id) }
+    }
+
+    /// A scan's own job is listed with its scan, unless that scan left the
+    /// queue: the job still holds the account and nothing else would show it.
+    static func otherChanges(_ jobs: [OfflineJobRecord], scans: [OfflineQueuedScan]) -> [OfflineJobRecord] {
+        let queued = Set(scans.map(\.id))
+        return jobs.filter { job in
+            guard job.status != .complete, job.status != .cancelled else { return false }
+            return job.kind != .scanIngestion || !(job.subjectId.map(queued.contains) ?? false)
         }
     }
 

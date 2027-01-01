@@ -270,9 +270,10 @@ struct MerianApp: App {
                     .modifier(InitialMediaHistoryUITestPresentation())
                     .modifier(PhotoSelectionUITestPresentation())
                     #endif
+                    // Inside the library database: its review sheet reads that store.
+                    .modifier(LibraryTransitionPresentation(supabase: diContainer.supabaseManager))
                     .modelContainer(container)
                     .injectAppDependencies(container: diContainer)
-                    .modifier(LibraryTransitionPresentation(supabase: diContainer.supabaseManager))
                     .environment(\.startupStoreState, startupStoreState)
                     .environment(\.startupRecoveryNotice, startupRecoveryNotice)
                 } else {
