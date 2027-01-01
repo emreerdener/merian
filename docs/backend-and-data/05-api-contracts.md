@@ -11760,29 +11760,37 @@ without explicit network confirmation. See the
 
 ```json
 {
-  "scanId": "A1B2C3D4-E5F6-7890-ABCD-EF1234567890"
+  "scanId": "A1B2C3D4-E5F6-7890-ABCD-EF1234567890",
+  "includesHistory": true
 }
 ```
+
+`includesHistory` is an optional Boolean that defaults to `false`; any other
+type returns `400`. It states that the owner asked to delete the whole
+observation with its identification history. The app sends it only for an
+`explicitUserDeletion` intent. A server that predates the field ignores it and
+keeps refusing enrolled observations, so the app retries that explicit request
+with ordinary backoff.
 
 ### Authentication Enforcement
 
 1. Extracts the verified user identity from the GoTrue JWT via the native
    `withEdgeHandler` middleware.
-2. Calls the service-only `request_scan_deletion(scanId, userId)` transaction.
-   It verifies exact ownership under the per-scan generation lock and persists
-   the private deletion tombstone before external work. Foreign ownership
-   returns `403`; a genuinely absent or already-completed owner generation
-   returns idempotent `200`. An observation enrolled in versioned identification
+2. Calls the service-only `request_scan_deletion(scanId, userId)` transaction,
+   or `request_observation_deletion(scanId, userId)` when `includesHistory` is
+   true. Both share one body. It verifies exact ownership under the per-scan
+   generation lock and persists the private deletion tombstone before external
+   work. Foreign ownership returns `403`; a genuinely absent or
+   already-completed owner generation returns idempotent `200`. Without
+   `includesHistory`, an observation enrolled in versioned identification
    history instead returns `409` with code
    `legacy_observation_delete_requires_upgrade`, before any tombstone or
-   external erasure. Legacy replacement-deletion intent cannot authorize
-   deleting its full history. Native source now stores this exact HTTP/code pair
-   as a durable held task without retrying or acknowledging erasure. Other
-   failures retain their existing retry behavior. Enrollment stays disabled
-   pending reconciliation of ambiguous legacy intent and explicit history
-   deletion; new native requests retain account/origin metadata locally, bind
-   transport to that account, and keep the same `{scanId}` wire body; the
-   rejection is not a success acknowledgement.
+   external erasure. Replacement and retention deletions cannot authorize
+   deleting a full history; the app stores this exact HTTP/code pair for them as
+   a durable held task without retrying or acknowledging erasure. Other failures
+   retain their existing retry behavior. Native requests retain account/origin
+   metadata locally and bind transport to that account; the rejection is not a
+   success acknowledgement.
 3. Reads the fenced canonical scan, normalized media assets, and post-derived
    thumbnails. A database read error is a sanitized `5xx`, never not-found.
 4. Deletes only exact

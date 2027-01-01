@@ -1608,6 +1608,41 @@ Deno.test({
             [scan, 18],
           )).rows[0].value;
           assert(enrolled);
+
+          // The finished scan now has history. An old request still cannot
+          // remove it; the owner's explicit one leaves only the scan fence.
+          const ask = async (routine: string) =>
+            (await db.queryObject<{ value: string | boolean }>(
+              `SELECT public.${routine}($1,$2) value`,
+              [scan, owner],
+            )).rows[0].value;
+          assertEquals(
+            await ask("request_scan_deletion"),
+            "legacy_observation_delete_requires_upgrade",
+          );
+          assertEquals(await ask("request_observation_deletion"), "accepted");
+          assertEquals(await ask("request_observation_deletion"), "accepted");
+          assertEquals(await ask("complete_scan_deletion"), true);
+          assertEquals(
+            await ask("request_observation_deletion"),
+            // The completed fence no longer names an owner.
+            "not_found",
+          );
+          assertEquals(
+            (await db.queryObject(
+              `SELECT (SELECT count(*)::int FROM public.scans WHERE id=$1) scans,
+                (SELECT count(*)::int FROM internal.observation_histories WHERE observation_id=$1) histories,
+                (SELECT count(*)::int FROM internal.observation_analysis_results WHERE observation_id=$1) results,
+                (SELECT count(*)::int FROM internal.ordinary_initial_evidence WHERE scan_id=$1 AND retired_at IS NULL) evidence,
+                (SELECT count(*)::int FROM internal.scan_deletion_tombstones WHERE scan_id=$1 AND user_id IS NULL AND completed_at IS NOT NULL) fences`,
+              [scan],
+            )).rows[0],
+            { scans: 0, histories: 0, results: 0, evidence: 0, fences: 1 },
+          );
+          assert(
+            (await identify()).status !== 200,
+            "a deleted scan cannot be recreated by its original request",
+          );
         } finally {
           await db.queryArray("ROLLBACK");
           await db.end();

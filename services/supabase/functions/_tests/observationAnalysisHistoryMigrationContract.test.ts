@@ -28,10 +28,16 @@ Deno.test("legacy deletion refusal precedes the irreversible generation fence", 
   const route = await Deno.readTextFile(
     new URL("../delete-scan/index.ts", import.meta.url),
   );
-  assertStringIncludes(
-    route,
-    "handleScanDeletion(scanId, user.id, supabaseAdmin)",
+  assertStringIncludes(route, "includesHistory = false } = requestBody");
+  assertStringIncludes(route, 'typeof includesHistory !== "boolean"');
+  const explicit = await migration(
+    "20270101161525_delete_finished_scan_with_history",
   );
+  assertStringIncludes(
+    explicit,
+    "RETURN internal.request_scan_deletion(p_scan_id, p_user_id, FALSE);",
+  );
+  assertEqualsCount(explicit, "PERFORM internal.require_service_role();", 2);
   const sql = await migration(
     "20261002215330_protect_enrolled_observation_retention",
   );

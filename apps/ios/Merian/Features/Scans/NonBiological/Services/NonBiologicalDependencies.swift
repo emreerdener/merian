@@ -69,6 +69,9 @@ struct NonBiologicalDependencies {
                     payloads: payloads, requestingAccountID: lease?.session.userID
                 )
                 await container.offlineQueueManager.finishReanalysisErasure(result.childIDs, in: modelContainer)
+                for capture in result.captureIDs {
+                    _ = await container.offlineQueueManager.finishedCaptureRemoval?(capture)
+                }
                 return result.localMediaPaths
             },
             deleteFiles: { paths in

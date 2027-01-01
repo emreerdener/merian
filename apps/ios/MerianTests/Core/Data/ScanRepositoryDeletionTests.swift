@@ -30,6 +30,28 @@ extension ScanRepositoryTests {
         #expect(!context.hasChanges)
     }
 
+    @Test func finishedCaptureIsHandedToItsNativeOwnerOnlyByThePerson() async throws {
+        let queue = OfflineQueueManager.shared, original = queue.finishedCaptureRemoval
+        defer { queue.finishedCaptureRemoval = original }
+        let context = try ScanRepositoryTestSupport.makeContext()
+        let record = LocalScanRecord(speciesId: "fixture", scientificName: "Fixture", commonName: "Fixture")
+        record.mediaAuthorityRaw = SharedMediaCaptureAcceptance.mediaAuthority
+        context.insert(record); try context.save()
+        var removed: [UUID] = []
+        queue.finishedCaptureRemoval = { removed.append($0); return true }
+        #expect(ScanRepository.shared.eradicateScan(record: record, modelContext: context,
+            origin: .reanalysisReplacement, allowsMutation: { true }) == nil)
+        #expect(ScanRepository.shared.eradicateScan(record: record, modelContext: context, allowsMutation: { false }) == nil)
+        let removal = try #require(ScanRepository.shared.eradicateScan(record: record, modelContext: context, allowsMutation: { true }))
+        await removal.value
+        #expect(removed.map(\.uuidString) == [record.id.uppercased()])
+        queue.finishedCaptureRemoval = nil
+        #expect(ScanRepository.shared.eradicateScan(record: record, modelContext: context, allowsMutation: { true }) == nil)
+        // The repository itself never takes a captured scan apart.
+        #expect(try context.fetchCount(FetchDescriptor<LocalScanRecord>()) == 1)
+        #expect(try context.fetchCount(FetchDescriptor<PendingCloudDeletionTask>()) == 0)
+    }
+
     @Test func staleLegacyRecordCannotDeleteSavedNativeScan() throws {
         let context = try ScanRepositoryTestSupport.makeContext()
         let stale = LocalScanRecord(speciesId: "fixture", scientificName: "Fixture", commonName: "Fixture")

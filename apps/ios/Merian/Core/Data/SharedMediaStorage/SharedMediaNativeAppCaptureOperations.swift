@@ -230,9 +230,9 @@ final class SharedMediaNativeAppCaptureOperations {
                 })
         }
     }
-    func removeAppCapture(scanID: UUID, now: Date) async throws {
+    func removeAppCapture(scanID: UUID, finished: Bool, now: Date) async throws -> [String] {
         try await withFiles { scope, capture, authority in
-            try await SharedMediaCaptureRemoval.remove(scanID: scanID, now: now, container: scope.container,
+            try await SharedMediaCaptureRemoval.remove(scanID: scanID, finished: finished, now: now, container: scope.container,
                 authority: authority, files: capture, boundary: { point in
                     #if DEBUG
                     try scope.debug?.captureSubmissionWriteFault?(point)

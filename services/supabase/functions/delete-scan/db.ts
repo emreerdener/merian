@@ -87,15 +87,18 @@ export type ScanDeletionRequestResult =
   | "forbidden"
   | "legacy_observation_delete_requires_upgrade";
 
+/** `includesHistory` is the owner's explicit request to delete the scan with
+ * every saved identification. Without it, retained history is refused. */
 export async function requestScanDeletion(
   scanId: string,
   userId: string,
   supabaseAdmin: SupabaseClient,
+  includesHistory = false,
 ): Promise<ScanDeletionRequestResult> {
-  const { data, error } = await supabaseAdmin.rpc("request_scan_deletion", {
-    p_scan_id: scanId,
-    p_user_id: userId,
-  });
+  const { data, error } = await supabaseAdmin.rpc(
+    includesHistory ? "request_observation_deletion" : "request_scan_deletion",
+    { p_scan_id: scanId, p_user_id: userId },
+  );
   if (error) {
     throw new Error(`Failed to persist scan deletion: ${error.message}`);
   }
@@ -104,7 +107,7 @@ export async function requestScanDeletion(
     data !== "already_deleted" &&
     data !== "not_found" &&
     data !== "forbidden" &&
-    data !== "legacy_observation_delete_requires_upgrade"
+    (includesHistory || data !== "legacy_observation_delete_requires_upgrade")
   ) {
     throw new Error("Scan deletion returned an invalid state.");
   }

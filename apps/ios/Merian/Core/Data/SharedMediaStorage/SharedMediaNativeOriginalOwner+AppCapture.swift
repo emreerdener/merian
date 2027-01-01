@@ -186,11 +186,13 @@ extension SharedMediaNativeOriginalOwner {
             }
         }
     }
-    func removeAppCapture(scanID: UUID, now: Date = Date()) async throws {
+    /// Returns the private follow-up analyses that left with a finished scan.
+    @discardableResult
+    func removeAppCapture(scanID: UUID, finished: Bool = false, now: Date = Date()) async throws -> [String] {
         guard captureNetwork.activeScanID != scanID else { throw SharedMediaStorageFailure.busy }
-        try await withCapturePersistence(scanID: scanID) { [self] in
+        return try await withCapturePersistence(scanID: scanID) { [self] in
             try await captureRootWorkflow(requalify: true, waitForDraftSlot: true) { operations in
-                try await operations.removeAppCapture(scanID: scanID, now: now)
+                try await operations.removeAppCapture(scanID: scanID, finished: finished, now: now)
             }
         }
     }

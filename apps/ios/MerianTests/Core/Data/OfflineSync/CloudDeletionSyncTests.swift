@@ -143,9 +143,9 @@ struct CloudDeletionSyncTests {
             let context = ModelContext(container)
             context.autosaveEnabled = false
             manager.modelContext = context
-            try context.ensurePendingCloudDeletionTask(scanId: scanID, requestingAccountID: CloudDeletionTestSupport.accountID, origin: .explicitUserDeletion)
+            try context.ensurePendingCloudDeletionTask(scanId: scanID, requestingAccountID: CloudDeletionTestSupport.accountID, origin: .reanalysisReplacement)
             try context.save()
-            await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { _, _ in
+            await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { _, _, _ in
                 calls.withLock { $0 += 1 }
                 throw MerianError.httpError(statusCode: 409, message:
                     #"{"error":"Update Merian to review and delete this saved scan.","code":"legacy_observation_delete_requires_upgrade"}"#)
@@ -165,16 +165,58 @@ struct CloudDeletionSyncTests {
         #expect(try read.fetchCount(FetchDescriptor<PendingCloudDeletionTask>()) == 1)
         #expect(scheduler.nextPersistedWakeDate(using: manager) == nil)
 
-        // An idempotent enqueue and a new drain cannot upgrade old intent.
+        // A later explicit enqueue and a new drain cannot upgrade old intent.
         try read.ensurePendingCloudDeletionTask(scanId: scanID, requestingAccountID: CloudDeletionTestSupport.accountID, origin: .explicitUserDeletion)
         try read.save()
-        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { _, _ in calls.withLock { $0 += 1 } }
+        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { _, _, _ in calls.withLock { $0 += 1 } }
         #expect(calls.withLock { $0 } == 1)
         #expect(job.status == .needsAttention)
         #expect(try read.fetchCount(FetchDescriptor<PendingCloudDeletionTask>()) == 1)
         let events = try read.fetch(FetchDescriptor<OfflineQueueEvent>())
         #expect(events.filter { $0.kind == .needsAttention }.count == 1)
         #expect(!events.contains { $0.kind == .completed || $0.kind == .retryScheduled })
+    }
+
+    @Test func personsOwnDeletionTakesHistoryAndOutlastsAnOlderServer() async throws {
+        let manager = OfflineQueueManager.shared
+        let scheduler = CloudDeletionTestSupport.scheduler()
+        let originalContext = manager.modelContext
+        let originalOnline = manager.isOnline
+        let originalSyncing = manager.isCloudDeletionSyncing
+        defer {
+            scheduler.cancelScheduledWake(using: manager)
+            manager.modelContext = originalContext
+            manager.isOnline = originalOnline
+            manager.isCloudDeletionSyncing = originalSyncing
+        }
+        let context = try OfflineSyncTestSupport.makeIsolatedContext()
+        context.autosaveEnabled = false
+        manager.modelContext = context
+        manager.isOnline = true
+        manager.isCloudDeletionSyncing = false
+        let ownID = UUID().uuidString.lowercased(), replacedID = UUID().uuidString.lowercased()
+        try context.ensurePendingCloudDeletionTask(scanId: ownID, requestingAccountID: CloudDeletionTestSupport.accountID, origin: .explicitUserDeletion)
+        try context.ensurePendingCloudDeletionTask(scanId: replacedID, requestingAccountID: CloudDeletionTestSupport.accountID, origin: .reanalysisReplacement)
+        // An earlier app held this deletion. It must resume without being asked again.
+        let own = try #require(try context.fetchOfflineJob(id: "cloud-deletion:\(ownID)"))
+        own.status = .needsAttention
+        own.lastErrorCode = OfflineQueueManager.cloudDeletionHistoryHoldCode
+        try context.save()
+        #expect(!OfflineQueueManager.cloudDeletionIsHeld(own))
+        let asked = OSAllocatedUnfairLock(initialState: [String: Bool]())
+        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { scanID, _, includesHistory in
+            asked.withLock { $0[scanID] = includesHistory }
+            throw MerianError.httpError(statusCode: 409, message: #"{"code":"legacy_observation_delete_requires_upgrade"}"#)
+        }
+        #expect(asked.withLock { $0 } == [ownID: true, replacedID: false])
+        #expect(own.status == .waiting && own.nextRunAt != nil)
+        let replaced = try #require(try context.fetchOfflineJob(id: "cloud-deletion:\(replacedID)"))
+        #expect(OfflineQueueManager.cloudDeletionIsHeld(replaced) && replaced.status == .needsAttention)
+        own.nextRunAt = .distantPast
+        try context.save()
+        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { _, _, _ in }
+        #expect(own.status == .complete)
+        #expect(try context.fetch(FetchDescriptor<PendingCloudDeletionTask>()).map(\.scanId) == [replacedID])
     }
 
     @Test func heldPrefixDoesNotStarveUnrelatedDeletion() async throws {
@@ -196,7 +238,7 @@ struct CloudDeletionSyncTests {
         manager.isCloudDeletionSyncing = false
         for _ in 0..<201 {
             let scanID = UUID().uuidString.lowercased()
-            try context.ensurePendingCloudDeletionTask(scanId: scanID, timestamp: .distantPast, requestingAccountID: CloudDeletionTestSupport.accountID, origin: .explicitUserDeletion)
+            try context.ensurePendingCloudDeletionTask(scanId: scanID, timestamp: .distantPast, requestingAccountID: CloudDeletionTestSupport.accountID, origin: .reanalysisReplacement)
             let job = try #require(try context.fetchOfflineJob(id: "cloud-deletion:\(scanID)"))
             // A generic status repair must not revive a held task either.
             job.status = .complete
@@ -206,7 +248,7 @@ struct CloudDeletionSyncTests {
         try context.ensurePendingCloudDeletionTask(scanId: runnableID, requestingAccountID: CloudDeletionTestSupport.accountID, origin: .explicitUserDeletion)
         try context.save()
         let dispatched = OSAllocatedUnfairLock(initialState: [String]())
-        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { scanID, _ in dispatched.withLock { $0.append(scanID) } }
+        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { scanID, _, _ in dispatched.withLock { $0.append(scanID) } }
         #expect(dispatched.withLock { $0 } == [runnableID])
         #expect(try context.fetchCount(FetchDescriptor<PendingCloudDeletionTask>()) == 201)
         #expect(try context.fetchOfflineJob(id: "cloud-deletion:\(runnableID)")?.status == .complete)
@@ -234,7 +276,7 @@ struct CloudDeletionSyncTests {
         let scanID = UUID().uuidString.lowercased()
         try context.ensurePendingCloudDeletionTask(scanId: scanID, requestingAccountID: CloudDeletionTestSupport.accountID, origin: .explicitUserDeletion)
         try context.save()
-        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { _, _ in
+        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { _, _, _ in
             throw MerianError.httpError(statusCode: status, message: #"{"code":"temporary_failure"}"#)
         }
         let job = try #require(try context.fetchOfflineJob(id: "cloud-deletion:\(scanID)"))
@@ -245,7 +287,7 @@ struct CloudDeletionSyncTests {
         #expect(try context.fetchCount(FetchDescriptor<PendingCloudDeletionTask>()) == 1)
         job.nextRunAt = .distantPast
         try context.save()
-        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { _, _ in }
+        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { _, _, _ in }
         #expect(job.status == .complete)
         #expect(try context.fetchCount(FetchDescriptor<PendingCloudDeletionTask>()) == 0)
     }
@@ -272,7 +314,7 @@ struct CloudDeletionSyncTests {
         // localized comparator. Every timestamp ties to exercise the keyset.
         for index in 0..<801 {
             let scanID = String(format: "%08x-0000-4000-8000-00000000d204", index)
-            try context.ensurePendingCloudDeletionTask(scanId: scanID, timestamp: .distantPast, requestingAccountID: CloudDeletionTestSupport.accountID, origin: .explicitUserDeletion)
+            try context.ensurePendingCloudDeletionTask(scanId: scanID, timestamp: .distantPast, requestingAccountID: CloudDeletionTestSupport.accountID, origin: .reanalysisReplacement)
             let job = try #require(try context.fetchOfflineJob(id: "cloud-deletion:\(scanID)"))
             job.status = .needsAttention
             job.lastErrorCode = OfflineQueueManager.cloudDeletionHistoryHoldCode
@@ -282,7 +324,7 @@ struct CloudDeletionSyncTests {
         try context.save()
         let dispatched = OSAllocatedUnfairLock(initialState: [String]())
         for _ in 0..<2 {
-            await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { id, _ in dispatched.withLock { $0.append(id) } }
+            await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { id, _, _ in dispatched.withLock { $0.append(id) } }
             #expect(dispatched.withLock { $0.isEmpty })
             #expect(scheduler.nextPersistedWakeDate(using: manager) != nil)
             scheduler.cancelScheduledWake(using: manager)
@@ -291,7 +333,7 @@ struct CloudDeletionSyncTests {
             fresh.autosaveEnabled = false
             manager.modelContext = fresh
         }
-        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { id, _ in dispatched.withLock { $0.append(id) } }
+        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { id, _, _ in dispatched.withLock { $0.append(id) } }
         #expect(dispatched.withLock { $0 } == [runnableID])
         #expect(scheduler.nextPersistedWakeDate(using: manager) == nil)
         let fresh = ModelContext(context.container)
@@ -329,7 +371,7 @@ struct CloudDeletionSyncTests {
         ))
         try context.save()
         let calls = OSAllocatedUnfairLock(initialState: 0)
-        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { _, _ in
+        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { _, _, _ in
             let first = calls.withLock { count in
                 count += 1
                 return count == 1
@@ -390,12 +432,12 @@ struct CloudDeletionSyncTests {
         try context.save()
         manager.modelContext = ModelContext(context.container)
         let sent = OSAllocatedUnfairLock(initialState: [String]())
-        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { id, _ in sent.withLock { $0.append(id) } }
+        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { id, _, _ in sent.withLock { $0.append(id) } }
         #expect(sent.withLock { $0 } == [tailID])
         #expect(scheduler.nextPersistedWakeDate(using: manager) != nil)
         scheduler.cancelScheduledWake(using: manager)
         manager.modelContext = ModelContext(context.container)
-        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { id, _ in sent.withLock { $0.append(id) } }
+        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { id, _, _ in sent.withLock { $0.append(id) } }
         #expect(sent.withLock { $0 } == [tailID, interruptedID])
         let fresh = ModelContext(context.container)
         #expect(try fresh.fetchCount(FetchDescriptor<PendingCloudDeletionTask>()) == 0)

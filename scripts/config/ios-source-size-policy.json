@@ -15,7 +15,6 @@
     "Core/Hardware/AudioCaptureManager.swift",
     "Core/Security/EntitlementManager.swift",
     "Core/Network/MerianNetworkClient.swift",
-    "Core/Data/Database/ScanRepository.swift",
     "Core/Data/SharedMediaStorage/SharedMediaNativeOriginalOwner.swift",
     "Core/Data/SharedMediaStorage/SharedMediaNativeBootstrapFiles.swift",
     "Core/Data/PhotoPreparation/PhotoPreparationFileStore.swift",
@@ -30,7 +29,6 @@
     "Core/Hardware/AudioCaptureManager.swift": 626,
     "Core/Security/EntitlementManager.swift": 620,
     "Core/Network/MerianNetworkClient.swift": 604,
-    "Core/Data/Database/ScanRepository.swift": 603,
     "Core/Data/SharedMediaStorage/SharedMediaNativeBootstrapFiles.swift": 1434,
     "Core/Data/PhotoPreparation/PhotoPreparationFileStore.swift": 606,
     "Core/Data/StoreRecovery/Services/ModelContainerFactory+Persistent.swift": 611
@@ -304,7 +302,7 @@
     },
     "apps/ios/Merian/Core/Data/Database/ScanRepository.swift": {
       "counter": "physical",
-      "ceiling": 603
+      "ceiling": 600
     },
     "apps/ios/Merian/Core/Data/Database/BackgroundDatabaseActor+NonBiologicalRetention.swift": {
       "counter": "physical",

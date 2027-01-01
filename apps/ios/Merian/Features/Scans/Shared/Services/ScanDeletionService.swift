@@ -66,7 +66,8 @@ struct ScanDeletionService {
             return .alreadyAbsent
         }
 
-        guard SharedMediaConsumerAuthority.permitsLegacyScanRemoval(raw: record.mediaAuthorityRaw, consumerID: record.sharedMediaConsumerID),
+        guard SharedMediaConsumerAuthority.permitsLegacyScanRemoval(raw: record.mediaAuthorityRaw, consumerID: record.sharedMediaConsumerID)
+                || SharedMediaConsumerAuthority.isFinishedCapture(raw: record.mediaAuthorityRaw, consumerID: record.sharedMediaConsumerID),
               (try? SharedMediaConsumerLookup.hasScanOwner(record.id, in: modelContext)) == false else { return .ownershipHeld }
         dependencies.triggerDestructiveFeedback()
         guard dependencies.eradicateRecord(record, modelContext) else { return .ownershipHeld }

@@ -2527,15 +2527,17 @@ another simulator or device session is not revoked.
 
 Individual scan deletion severs the record from both Supabase and Cloudflare R2:
 
-Prepared history enrollment is an exception to this legacy route: an owned
-enrolled observation returns `409 legacy_observation_delete_requires_upgrade`
-before tombstone creation, media lookup or erasure. Native source now retains
-that refusal as a durable hold. New native requests retain local account/origin
-provenance and unknown legacy requests are quarantined. History reconciliation
-and explicit history deletion remain unimplemented, so enrollment stays closed.
-See the
+An observation enrolled in identification history, which includes every finished
+private capture, is deleted only when the request says so with
+`includesHistory: true`. The service-only
+`request_observation_deletion(scan_id, user_id)` then runs the steps below and
+the history leaves with the scan. Without that field the route returns
+`409 legacy_observation_delete_requires_upgrade` before tombstone creation,
+media lookup or erasure. The app sends the field only for the person's own
+deletion; it holds other refused deletions durably and quarantines requests of
+unknown origin. Reconciling those held requests remains unimplemented. See the
 [activation hold](./06-supabase-deployment-runbook.md#observation-analysis-history-activation-hold).
-Accepted legacy deletion proceeds as follows:
+Accepted deletion proceeds as follows:
 
 1. **Auth**: `withEdgeHandler` verifies the session; the handler receives its
    verified owner. Deletion is locked to the scan's `user_id`.

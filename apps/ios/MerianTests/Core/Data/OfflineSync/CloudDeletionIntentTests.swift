@@ -53,7 +53,7 @@ struct CloudDeletionIntentTests {
             try context.ensurePendingCloudDeletionTask(scanId: id,
                 requestingAccountID: CloudDeletionTestSupport.accountID, origin: .explicitUserDeletion)
             try context.save()
-            await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { _, _ in
+            await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { _, _, _ in
                 Issue.record("Unproven deletion must never dispatch")
             }
             manager.modelContext = nil
@@ -92,7 +92,7 @@ struct CloudDeletionIntentTests {
         let job = try #require(try context.fetchOfflineJob(id: "cloud-deletion:\(id)"))
         job.nextRunAt = .distantPast
         try context.save()
-        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(owner: CloudDeletionTestSupport.otherAccountID), scheduler: scheduler) { _, _ in
+        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(owner: CloudDeletionTestSupport.otherAccountID), scheduler: scheduler) { _, _, _ in
             Issue.record("Another account must not dispatch this deletion")
         }
         #expect(job.status == .pending)
@@ -101,7 +101,7 @@ struct CloudDeletionIntentTests {
         let calls = OSAllocatedUnfairLock(initialState: 0)
         let auth = AuthSessionLifecycleCoordinatorHarness(userID: CloudDeletionTestSupport.accountID)
         auth.resumeCloudDeletions = {
-            await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: ownerScheduler) { scanID, owner in
+            await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: ownerScheduler) { scanID, owner, _ in
                 #expect(scanID == id)
                 #expect(owner == CloudDeletionTestSupport.accountID)
                 calls.withLock { $0 += 1 }
@@ -140,7 +140,7 @@ struct CloudDeletionIntentTests {
         }
         try context.save()
         // The other account consumes a whole discovery budget without offering work.
-        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(owner: CloudDeletionTestSupport.otherAccountID), scheduler: otherScheduler) { _, _ in
+        await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(owner: CloudDeletionTestSupport.otherAccountID), scheduler: otherScheduler) { _, _, _ in
             Issue.record("Foreign work must remain private")
         }
         let cursor = try #require(try context.fetchOfflineJob(id: OfflineQueueManager.cloudDeletionDiscoveryJobID))
@@ -150,7 +150,7 @@ struct CloudDeletionIntentTests {
         let sent = OSAllocatedUnfairLock(initialState: [String]())
         let auth = AuthSessionLifecycleCoordinatorHarness(userID: CloudDeletionTestSupport.accountID)
         auth.resumeCloudDeletions = {
-            await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { id, _ in
+            await manager.syncPendingDeletions(accountWork: CloudDeletionTestSupport.accountWork(), scheduler: scheduler) { id, _, _ in
                 sent.withLock { $0.append(id) }
             }
         }
@@ -183,7 +183,7 @@ struct CloudDeletionIntentTests {
         var work = CloudDeletionTestSupport.accountWork()
         work.isCurrent = { _ in current.withLock { $0 } }
         work.finish = { _ in finished = true }
-        await manager.syncPendingDeletions(accountWork: work, scheduler: scheduler) { _, _ in
+        await manager.syncPendingDeletions(accountWork: work, scheduler: scheduler) { _, _, _ in
             current.withLock { $0 = false }
         }
         #expect(finished)

@@ -24,15 +24,23 @@ An observation enrolled in versioned identification history rejects this legacy
 request with HTTP `409` and code `legacy_observation_delete_requires_upgrade`.
 The rejection creates no tombstone and performs no media lookup, external
 erasure, or deletion completion. An old request may be a queued replacement
-deletion and is not authorization to erase all retained analyses. The storage
-enrollment gate remains closed; a separate explicit observation-deletion
-contract and native history reconciliation are still required before activation.
-This response is neither confirmed erasure nor a transport failure. Native
-source now retains the task as a durable hold using the exact HTTP status and
-stable code; older builds still retry. Local optimistic erasure may already have
-occurred. New native requests now retain local requesting-account/origin
-provenance; missing legacy provenance is quarantined before dispatch.
-Reconciliation and a new explicit history-deletion action remain required by the
+deletion and is not authorization to erase all retained analyses.
+
+Every finished private capture is enrolled, so a person deleting one sends the
+optional Boolean `includesHistory: true`. `db.ts` then calls
+`request_observation_deletion`, which applies the same ownership check, terminal
+settlement and permanent tombstone as `request_scan_deletion` without the
+history refusal. Completing the deletion removes the observation, its
+identification history and its private evidence rows. A missing or false field
+keeps the refusal, and a non-Boolean value is rejected with HTTP `400`. The
+refusal is never returned for an explicit request; `db.ts` treats it there as an
+invalid state.
+
+The app sends the field only for a pending deletion whose saved intent is
+`explicitUserDeletion` for the current account. Replacement and
+automatic-retention deletions still omit it, and the app holds them durably when
+the server refuses. Missing legacy provenance is quarantined before dispatch.
+Reconciling those held requests remains required by the
 [activation hold](../../../../docs/backend-and-data/06-supabase-deployment-runbook.md#observation-analysis-history-activation-hold).
 
 The

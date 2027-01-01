@@ -210,7 +210,7 @@ struct OfflineQueueSyncArchitectureTests {
             range: runningClaim.upperBound ..< cloudDeletion.endIndex
         ))
         let deletionDispatch = try #require(cloudDeletion.range(
-            of: "let allResults = await dispatchDeleteBatches(scanIds: scanIds, accountID: lease.session.userID, deleteScan: deleteScan)",
+            of: "let allResults = await dispatchDeleteBatches(scanIds: scanIds, explicit: explicit, accountID: lease.session.userID, deleteScan: deleteScan)",
             range: claimSave.upperBound ..< cloudDeletion.endIndex
         ))
         let successfulJobMutation = try #require(cloudDeletion.range(

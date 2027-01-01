@@ -23,6 +23,8 @@ extension BackgroundDatabaseActor {
         let deletedRecordCount: Int
         let localMediaPaths: [String]
         var childIDs: [String] = []
+        /// Finished captures the person chose. Only their native owner can delete them.
+        var captureIDs: [UUID] = []
     }
 
     /// Deletes non-biological scans and queues their cloud erasure atomically.
@@ -65,6 +67,7 @@ extension BackgroundDatabaseActor {
         var deletedRecordCount = 0
         var localMediaPathsToDelete: [String] = []
         var childIDs: [String] = []
+        var captureIDs: [UUID] = []
 
         do {
             for payload in payloads {
@@ -77,6 +80,11 @@ extension BackgroundDatabaseActor {
                 descriptor.fetchLimit = 1
                 let record = try context.fetch(descriptor).first
 
+                if origin == .explicitUserDeletion, let record, !record.isBiological, let capture = UUID(uuidString: record.id),
+                   SharedMediaConsumerAuthority.isFinishedCapture(raw: record.mediaAuthorityRaw, consumerID: record.sharedMediaConsumerID) {
+                    captureIDs.append(capture)
+                    continue
+                }
                 // Recheck both the row marker and reverse ledger ownership.
                 // A missing/downgraded scan cannot expose native paths from a
                 // stale UI payload to generic cleanup or cloud deletion.
@@ -120,7 +128,7 @@ extension BackgroundDatabaseActor {
             return NonBiologicalDeletionCommit(
                 committedErasureCount: committedErasureCount,
                 deletedRecordCount: deletedRecordCount,
-                localMediaPaths: localMediaPathsToDelete, childIDs: childIDs
+                localMediaPaths: localMediaPathsToDelete, childIDs: childIDs, captureIDs: captureIDs
             )
         } catch {
             context.rollback()

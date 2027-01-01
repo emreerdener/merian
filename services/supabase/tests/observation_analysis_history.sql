@@ -1,7 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT extensions.plan(30);
+SELECT extensions.plan(34);
 
 SELECT extensions.ok(
     NOT (SELECT enrollment_enabled FROM internal.observation_history_rollout WHERE singleton),
@@ -173,7 +173,46 @@ SELECT extensions.throws_ok(
     'UPDATE internal.observation_histories SET state_revision=state_revision+1 WHERE observation_id=(SELECT second_observation_id FROM history_fixture)',
     'P0002','analysis_history_deleted','parent deletion fence prevents later history writes');
 
-DELETE FROM public.scans WHERE id=(SELECT observation_id FROM history_fixture);
+-- The owner's explicit request names the whole observation, so retained history
+-- does not refuse it. Every other rule of the older request still applies.
+SELECT extensions.ok(
+    NOT pg_catalog.HAS_FUNCTION_PRIVILEGE('anon','public.request_observation_deletion(uuid,uuid)','EXECUTE')
+    AND NOT pg_catalog.HAS_FUNCTION_PRIVILEGE('authenticated','public.request_observation_deletion(uuid,uuid)','EXECUTE')
+    AND NOT pg_catalog.HAS_FUNCTION_PRIVILEGE('service_role','internal.request_scan_deletion(uuid,uuid,boolean)','EXECUTE'),
+    'explicit observation deletion is reachable only through the service wrapper');
+DO $$ DECLARE f history_fixture%ROWTYPE; stranger UUID := '00000000-0000-4000-8000-00000000d102'; answer TEXT; BEGIN
+    SELECT * INTO f FROM history_fixture;
+    INSERT INTO auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
+    VALUES(stranger,'authenticated','authenticated','history-stranger@example.invalid','{}','{}',NOW(),NOW());
+    SET LOCAL ROLE service_role;
+    answer := public.request_observation_deletion(f.observation_id, stranger);
+    RESET ROLE;
+    IF answer IS DISTINCT FROM 'forbidden' OR EXISTS (
+        SELECT 1 FROM internal.scan_deletion_tombstones WHERE scan_id = f.observation_id
+    ) THEN RAISE EXCEPTION 'another account fenced retained history: %', answer; END IF;
+END $$;
+SELECT extensions.pass('another account cannot delete a retained observation');
+DO $$ DECLARE f history_fixture%ROWTYPE; first_answer TEXT; replay TEXT; BEGIN
+    SELECT * INTO f FROM history_fixture;
+    SET LOCAL ROLE service_role;
+    first_answer := public.request_observation_deletion(f.observation_id, f.owner_id);
+    replay := public.request_observation_deletion(f.observation_id, f.owner_id);
+    RESET ROLE;
+    IF first_answer IS DISTINCT FROM 'accepted' OR replay IS DISTINCT FROM 'accepted' THEN
+        RAISE EXCEPTION 'explicit deletion was not accepted: % %', first_answer, replay; END IF;
+END $$;
+SELECT extensions.ok(EXISTS(SELECT 1 FROM internal.scan_deletion_tombstones t JOIN history_fixture f
+    ON t.scan_id=f.observation_id AND t.user_id=f.owner_id AND t.completed_at IS NULL),
+    'an accepted and replayed explicit deletion holds one pending owner fence');
+DO $$ DECLARE f history_fixture%ROWTYPE; done BOOLEAN; BEGIN
+    SELECT * INTO f FROM history_fixture;
+    SET LOCAL ROLE service_role;
+    done := public.complete_scan_deletion(f.observation_id, f.owner_id);
+    RESET ROLE;
+    IF done IS DISTINCT FROM TRUE THEN RAISE EXCEPTION 'explicit deletion did not complete'; END IF;
+END $$;
+SELECT extensions.ok(NOT EXISTS(SELECT 1 FROM public.scans WHERE id=(SELECT observation_id FROM history_fixture)),
+    'completion removes the observation itself');
 SELECT extensions.ok(NOT EXISTS(SELECT 1 FROM internal.observation_analysis_results),
     'individual scan erasure cascades retained analyses and authority');
 

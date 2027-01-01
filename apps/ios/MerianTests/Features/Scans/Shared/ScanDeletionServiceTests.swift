@@ -102,10 +102,13 @@ struct ScanDeletionServiceTests {
         let native = service.delete(scanID: record.id, in: context)
         #expect(native == .ownershipHeld && !native.shouldCompletePresentation)
         #expect(erasures == 0 && feedback == 0)
-        record.mediaAuthorityRaw = "legacy"; record.sharedMediaConsumerID = nil
-        let rejected = service.delete(scanID: record.id, in: context)
-        #expect(rejected == .ownershipHeld && !rejected.shouldCompletePresentation)
-        #expect(erasures == 1 && feedback == 1)
+        // A finished capture may be deleted by the person, like an older scan.
+        for (index, authority) in ["legacy", SharedMediaCaptureAcceptance.mediaAuthority].enumerated() {
+            record.mediaAuthorityRaw = authority; record.sharedMediaConsumerID = nil
+            let rejected = service.delete(scanID: record.id, in: context)
+            #expect(rejected == .ownershipHeld && !rejected.shouldCompletePresentation)
+            #expect(erasures == index + 1 && feedback == index + 1)
+        }
     }
 
     private func makeContext() throws -> ModelContext {

@@ -36,6 +36,31 @@ struct NonBiologicalRetentionPersistenceTests {
         #expect(try fresh.fetchCount(FetchDescriptor<SharedMediaConsumerRecord>()) == (state == "native" ? 0 : 1))
     }
 
+    @Test func finishedCapturesGoToTheirOwnerOnlyWhenThePersonAsks() async throws {
+        let container = try DatabaseActorTestSupport.makeIsolatedContainer()
+        let context = ModelContext(container)
+        let old = Date(timeIntervalSince1970: 1_700_000_000)
+        func capture(isBiological: Bool) -> LocalScanRecord {
+            let scan = LocalScanRecord(id: UUID().uuidString.lowercased(), speciesId: "fixture", scientificName: "Fixture",
+                commonName: "Fixture", timestamp: old, isBiological: isBiological)
+            scan.mediaAuthorityRaw = SharedMediaCaptureAcceptance.mediaAuthority
+            context.insert(scan)
+            return scan
+        }
+        let chosen = capture(isBiological: false), reclassified = capture(isBiological: true)
+        try context.save()
+        let payloads = [chosen, reclassified].map { BackgroundDatabaseActor.ScanErasurePayload(id: $0.id, mediaPaths: ["held.webp"]) }
+        let actor = BackgroundDatabaseActor(modelContainer: container)
+        let result = try await actor.bulkDeleteNonBiologicalScansWithQueueCleanup(payloads: payloads)
+        #expect(result.captureIDs.map(\.uuidString) == [chosen.id.uppercased()])
+        #expect(result.localMediaPaths.isEmpty && result.deletedRecordCount == 0 && result.committedErasureCount == 0)
+        // Automatic expiry never takes a captured scan.
+        #expect(try await actor.purgeExpiredNonBiologicalScans(cutoffDate: .now).committedErasureCount == 0)
+        let fresh = ModelContext(container)
+        #expect(try fresh.fetchCount(FetchDescriptor<LocalScanRecord>()) == 2)
+        #expect(try fresh.fetchCount(FetchDescriptor<PendingCloudDeletionTask>()) == 0)
+    }
+
     @Test func purgePagesPastHeldNativeScan() async throws {
         let container = try DatabaseActorTestSupport.makeIsolatedContainer()
         let context = ModelContext(container)

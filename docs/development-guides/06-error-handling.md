@@ -245,7 +245,8 @@ Cloud deletion (PendingCloudDeletionTask)
     ├── Missing/invalid account-and-origin intent → cloud_deletion_intent_requires_review; retain task without dispatch or retry deadline
     ├── Valid intent for another account → preserve unchanged; wait for that account
     ├── Stale account lease or replaced context after transport → preserve running claim for idempotent replay
-    ├── Exact HTTP 409 + legacy_observation_delete_requires_upgrade → retain task in durable needsAttention hold; no retry deadline or generic status repair
+    ├── Exact HTTP 409 + legacy_observation_delete_requires_upgrade, replacement or retention origin → retain task in durable needsAttention hold; no retry deadline or generic status repair
+    ├── The same answer to the person's own deletion → an older server; retain the task and retry with capped backoff
     └── Other errors, including invalidResponse/auth/malformed 200 → retain the task and schedule capped-backoff retry without expiration
 
 Collection sync (OfflineJobRecord id "collection-sync")

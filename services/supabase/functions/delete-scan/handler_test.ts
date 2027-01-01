@@ -31,3 +31,42 @@ Deno.test("legacy history deletion stops before media lookup, erasure and comple
   });
   assertEquals(calls, ["request_scan_deletion"]);
 });
+
+Deno.test("explicit history deletion fences, then completes the same scan", async () => {
+  const calls: string[] = [];
+  const client = {
+    rpc(name: string) {
+      calls.push(name);
+      return Promise.resolve({
+        data: name === "complete_scan_deletion" ? true : "accepted",
+        error: null,
+      });
+    },
+    from(table: string) {
+      calls.push(table);
+      assertEquals(table, "scans");
+      const query = {
+        select: () => query,
+        eq: () => query,
+        maybeSingle: () => Promise.resolve({ data: null, error: null }),
+      };
+      return query;
+    },
+  } as unknown as SupabaseClient;
+  const response = await handleScanDeletion(
+    "00000000-0000-4000-8000-00000000d203",
+    "00000000-0000-4000-8000-00000000d204",
+    client,
+    true,
+  );
+  assertEquals(response.status, 200);
+  assertEquals(await response.json(), {
+    success: true,
+    message: "Scan deleted.",
+  });
+  assertEquals(calls, [
+    "request_observation_deletion",
+    "scans",
+    "complete_scan_deletion",
+  ]);
+});

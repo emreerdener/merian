@@ -7,13 +7,14 @@ extension OfflineQueueManager {
     /// Drains the `PendingCloudDeletionTask` queue, calling the delete Edge function for each record.
     ///
     /// A task is removed only after an explicitly validated success response.
-    /// Ordinary failures retain the task for retry. A server-refused legacy
-    /// history deletion is held durably until explicit reconciliation exists.
+    /// Ordinary failures retain the task for retry. Only the person's own
+    /// deletion asks for saved identification history to go too; any other
+    /// deletion the server refuses for that reason is held durably.
     func syncPendingDeletions(
         accountWork: CloudDeletionAccountWork? = nil,
         scheduler: OfflineJobScheduler? = nil,
-        deleteScan: @escaping @Sendable (String, UUID) async throws -> Void = {
-            try await MerianNetworkClient.shared.deleteScan(scanId: $0, expectedOwnerID: $1)
+        deleteScan: @escaping @Sendable (String, UUID, Bool) async throws -> Void = {
+            try await MerianNetworkClient.shared.deleteScan(scanId: $0, expectedOwnerID: $1, includesHistory: $2)
         }
     ) async {
         let accountWork = accountWork ?? .live
@@ -75,7 +76,8 @@ extension OfflineQueueManager {
 
         // Fetch O(n) results using the batch dispatcher
         let scanIds = runnableTasks.map(\.task.scanId)
-        let allResults = await dispatchDeleteBatches(scanIds: scanIds, accountID: lease.session.userID, deleteScan: deleteScan)
+        let explicit = Set(runnableTasks.filter { Self.cloudDeletionIsExplicit($0.job) }.map(\.task.scanId))
+        let allResults = await dispatchDeleteBatches(scanIds: scanIds, explicit: explicit, accountID: lease.session.userID, deleteScan: deleteScan)
         guard accountWork.isCurrent(lease), modelContext === context else { return }
 
         // Build an O(1) lookup so the per-result loop below doesn't scan the full
@@ -153,9 +155,14 @@ extension OfflineQueueManager {
 
     /// Uses existing durable job fields; no SwiftData shape or historical
     /// schema changes. The code fences even a contradictory generic job status.
+    /// An explicit deletion an older server or app refused resumes by itself.
     static func cloudDeletionIsHeld(_ job: OfflineJobRecord) -> Bool {
-        job.lastErrorCode == cloudDeletionHistoryHoldCode ||
-            job.lastErrorCode == CloudDeletionIntent.legacyHoldCode
+        job.lastErrorCode == CloudDeletionIntent.legacyHoldCode ||
+            (job.lastErrorCode == cloudDeletionHistoryHoldCode && !cloudDeletionIsExplicit(job))
+    }
+
+    private static func cloudDeletionIsExplicit(_ job: OfflineJobRecord) -> Bool {
+        job.subjectId.flatMap { CloudDeletionIntent.restoring(job.metadataJSON, scanID: $0) }?.origin == .explicitUserDeletion
     }
 
     static let cloudDeletionDiscoveryJobID = "cloud-deletion-discovery"
@@ -315,8 +322,9 @@ extension OfflineQueueManager {
     /// throttling and visible UI lag during large backlog drains.
     private func dispatchDeleteBatches(
         scanIds: [String],
+        explicit: Set<String>,
         accountID: UUID,
-        deleteScan: @escaping @Sendable (String, UUID) async throws -> Void
+        deleteScan: @escaping @Sendable (String, UUID, Bool) async throws -> Void
     ) async -> [(String, Error?)] {
         let batchSize = ProcessInfo.processInfo.isLowPowerModeEnabled ? 3 : 10
         var allResults: [(String, Error?)] = []
@@ -329,7 +337,7 @@ extension OfflineQueueManager {
                     group.addTask {
                         do {
                             try Task.checkCancellation()
-                            try await deleteScan(scanId, accountID)
+                            try await deleteScan(scanId, accountID, explicit.contains(scanId))
                             return (scanId, nil)
                         } catch {
                             return (scanId, error)
@@ -372,7 +380,7 @@ extension OfflineQueueManager {
                 kind: .completed,
                 message: "Cloud deletion completed."
             ))
-        } else if let error, Self.cloudDeletionRequiresHistoryReview(error: error) {
+        } else if let error, Self.cloudDeletionRequiresHistoryReview(error: error), !Self.cloudDeletionIsExplicit(job) {
             // This is a refusal of legacy authority, not a failed erasure.
             // Keep the task and never turn it into an explicit history delete.
             job.status = .needsAttention

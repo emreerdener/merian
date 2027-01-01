@@ -12,6 +12,7 @@ export async function handleScanDeletion(
   scanId: string,
   userId: string,
   supabaseAdmin: SupabaseClient,
+  includesHistory = false,
 ): Promise<Response> {
   // Persist the owner-bound deletion fence before touching R2. This makes a
   // lost response safely retryable and prevents delayed inference/recovery
@@ -20,6 +21,7 @@ export async function handleScanDeletion(
     scanId,
     userId,
     supabaseAdmin,
+    includesHistory,
   );
 
   if (deletion === "legacy_observation_delete_requires_upgrade") {

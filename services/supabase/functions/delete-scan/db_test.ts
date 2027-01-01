@@ -59,6 +59,39 @@ Deno.test("scan deletion request fails closed on database and shape errors", asy
   );
 });
 
+Deno.test("explicit deletion names the whole observation and has no history refusal", async () => {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const scan = "00000000-0000-4000-8000-00000000d203";
+  const owner = "00000000-0000-4000-8000-00000000d204";
+  assertEquals(
+    await requestScanDeletion(
+      scan,
+      owner,
+      rpcClient({ data: "accepted", error: null }, calls),
+      true,
+    ),
+    "accepted",
+  );
+  assertEquals(calls, [{
+    name: "request_observation_deletion",
+    args: { p_scan_id: scan, p_user_id: owner },
+  }]);
+  await assertRejects(
+    () =>
+      requestScanDeletion(
+        scan,
+        owner,
+        rpcClient({
+          data: "legacy_observation_delete_requires_upgrade",
+          error: null,
+        }),
+        true,
+      ),
+    Error,
+    "invalid state",
+  );
+});
+
 Deno.test("legacy deletion rejection remains distinct from successful erasure", async () => {
   assertEquals(
     await requestScanDeletion(

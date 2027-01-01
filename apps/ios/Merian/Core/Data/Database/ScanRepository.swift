@@ -496,13 +496,19 @@ final class ScanRepository {
     // MARK: - Deletion
 
     /// Commits local removal and account/origin-bound intent before file cleanup.
-    /// Ordinary cloud failures retry; ambiguous intent and history refusals stay held.
+    /// Ordinary cloud failures retry; ambiguous intent stays held.
     /// The optional handle completes cleanup and an attempt, never proof of erasure.
     @discardableResult
     func eradicateScan(record: LocalScanRecord, modelContext: ModelContext,
                        origin: CloudDeletionIntent.Origin = .explicitUserDeletion,
                        allowsMutation: @MainActor () -> Bool = HistoricalSyncCloudClient.allowsLocalMutation) -> Task<Void, Never>? {
-        guard allowsMutation(), SharedMediaConsumerAuthority.permitsLegacyScanRemoval(raw: record.mediaAuthorityRaw, consumerID: record.sharedMediaConsumerID),
+        guard allowsMutation() else { return nil }
+        if origin == .explicitUserDeletion, SharedMediaConsumerAuthority.isFinishedCapture(raw: record.mediaAuthorityRaw, consumerID: record.sharedMediaConsumerID) {
+            // Its native owner removes the record together with the capture's own rows and files.
+            guard let capture = UUID(uuidString: record.id), let remove = offlineQueue.finishedCaptureRemoval else { return nil }
+            return Task { _ = await remove(capture) }
+        }
+        guard SharedMediaConsumerAuthority.permitsLegacyScanRemoval(raw: record.mediaAuthorityRaw, consumerID: record.sharedMediaConsumerID),
               (try? SharedMediaConsumerLookup.hasScanOwner(record.id, in: modelContext)) == false else { return nil }
         let scanID = record.id
         return ConfirmedSpeciesReviewPersistence.transaction {
@@ -525,16 +531,8 @@ final class ScanRepository {
             // Queue cloud deletion and remove the scan and private operation receipts atomically.
             var childCleanup = ObservationReanalysisErasure.Cleanup()
             do {
-                if origin == .explicitUserDeletion {
-                    try ObservationHistoryEnrollmentIntent.supersedeForExplicitDeletion(scanID, context: modelContext)
-                }
-                try modelContext.ensurePendingCloudDeletionTask(scanId: scanID,
-                    requestingAccountID: CloudDeletionAccountWork.captureRequestAccount(using: historicalCloudClient), origin: origin)
-                childCleanup = try ObservationReanalysisErasure.removeChildren(of: scanID, context: modelContext)
-                try ObservationPublicationPersistence.removeForDeletion(scanID, context: modelContext)
-                try ObservationAnalysisReviewPersistence.removeForDeletion(scanID, context: modelContext)
-                try ProtectedInsightChatPersistence.removeForDeletion(scanID, context: modelContext)
-                modelContext.delete(record)
+                childCleanup = try LocalScanErasure.stage(record, origin: origin,
+                    requestingAccountID: CloudDeletionAccountWork.captureRequestAccount(using: historicalCloudClient), context: modelContext)
                 try modelContext.save()
             } catch {
                 modelContext.rollback()

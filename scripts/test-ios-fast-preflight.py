@@ -326,11 +326,10 @@ class PolicyTests(unittest.TestCase):
             'apps/ios/Merian/Core/Network/Transport/AuthenticatedTransportDispatcher.swift',
         ]:
             actual = preflight.load_policy(ROOT)
-            # Preserve the exact checked-in baseline limits, including its two
-            # existing global-owner exceptions. No policy ceiling is raised here.
+            # Preserve the exact checked-in baseline limits, including its one
+            # existing global-owner exception. No policy ceiling is raised here.
             ceiling = {
                 'apps/ios/Merian/Core/Network/MerianNetworkClient.swift': 604,
-                'apps/ios/Merian/Core/Data/Database/ScanRepository.swift': 603,
             }.get(path, 600)
             self.assertEqual(actual['fileRules'][path], dict(counter='physical', ceiling=ceiling))
             self.assertFalse(any(preflight.within(path, directory) for directory in

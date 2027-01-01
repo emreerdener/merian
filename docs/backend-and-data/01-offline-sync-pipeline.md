@@ -1904,16 +1904,25 @@ See the
 
 The prepared server rejects legacy `/delete-scan` requests for enrolled history
 with `409 legacy_observation_delete_requires_upgrade` before creating a
-tombstone or reading media. The native queue now persists that exact refusal as
-`needsAttention` with the stable code and no retry date, retaining the pending
-task. Generic status recovery and duplicate enqueue cannot release this hold.
-Optimistic local removal may already have happened. New deletion requests now
-persist requesting-account and origin provenance; ambiguous older requests are
-held locally. Activation still requires history reconciliation of those tasks
-and an explicit versioned observation-deletion action. Never translate a queued
-legacy request into permission to delete child history. Native non-biological
-expiry now exempts held and enrolled observations at discovery and locked
-revalidation. This protection does not lift the
+tombstone or reading media. The person's own deletion instead sends
+`includesHistory: true`, which deletes the observation with its history. The
+native queue decides this from the saved intent: only `explicitUserDeletion`
+bound to the current account includes history. For every other origin it
+persists the refusal as `needsAttention` with the stable code and no retry date,
+retaining the pending task. Generic status recovery and duplicate enqueue cannot
+release this hold. Optimistic local removal may already have happened. New
+deletion requests persist requesting-account and origin provenance; ambiguous
+older requests are held locally and still need reconciliation. Never translate a
+queued legacy request into permission to delete child history.
+
+A finished capture is deleted by its native owner, `SharedMediaCaptureRemoval`.
+One save removes the library record, history, private-file rows and queued work,
+queues the explicit cloud deletion, and records which files to unlink; a crash
+on either side of that save leaves the whole scan or none of it. A scan whose
+allowance is still being settled reports busy and stays in the library. Deleting
+all non-biological scans uses the same owner. Automatic non-biological expiry
+never takes a captured scan, and exempts held and enrolled observations at
+discovery and locked revalidation. This protection does not lift the
 [activation hold](./06-supabase-deployment-runbook.md#observation-analysis-history-activation-hold).
 
 Scan permanence and user privacy require that explicitly deleted datasets are
@@ -2033,11 +2042,13 @@ app or permanently losing the deleting device cannot strand the privacy request.
 The GitHub-backed Scan Media Health Monitor separately alerts on oldest-pending
 age, backlog, and expired leases.
 
-A `409 legacy_observation_delete_requires_upgrade` is a durable refusal of
-legacy intent, not a completed deletion or retryable transport failure. It keeps
-`PendingCloudDeletionTask` and records the hold in existing `OfflineJobRecord`
-fields, without changing the SwiftData schema. No automatic reconciliation or
-hold-release action exists yet.
+A `409 legacy_observation_delete_requires_upgrade` is a durable refusal of a
+deletion that does not include history, not a completed deletion or retryable
+transport failure. It keeps `PendingCloudDeletionTask` and records the hold in
+existing `OfflineJobRecord` fields, without changing the SwiftData schema. No
+automatic reconciliation exists for those holds. An `explicitUserDeletion` is
+never held for this reason: if an older server refuses it, it retries with
+ordinary backoff, and one that an older app held resumes by itself.
 
 `CloudDeletionIntent` stores version 1, exact scan ID, requesting account UUID,
 and origin in the deletion job's existing `metadataJSON`, atomically with the
@@ -2046,7 +2057,8 @@ deletion use `explicitUserDeletion`; both inference/review replacement paths use
 `reanalysisReplacement`; automatic non-biological expiry uses
 `nonBiologicalRetention`. This is requester provenance, not proof of scan
 ownership or authorization to delete observation history. The server still
-verifies ownership. The `/delete-scan` body remains `{scanId}`.
+verifies ownership. The `/delete-scan` body is `{scanId}`, plus
+`includesHistory: true` for `explicitUserDeletion` only.
 
 An existing pending task never acquires or replaces provenance on re-enqueue.
 Missing jobs are rebuilt without inferred authority. Bounded discovery holds
@@ -2127,30 +2139,31 @@ Boolean `success: true`. `invalidResponse` is not not-found proof: it can
 represent a missing/non-HTTP response, an unresolved auth/session failure, or a
 malformed/contradictory 2xx body. Ordinary transport, HTTP and decoding failures
 retain the task for retry until the server explicitly confirms success. The
-exact `409 legacy_observation_delete_requires_upgrade` instead retains the task
-as a durable hold without automatic retry. Ordinary cloud erasure does not
-inherit the scan-analysis ten-attempt pause: its maintenance-scope exponential
-delay still caps at 15 minutes, but the privacy request never expires. A pending
-task is authoritative, so the next drain also repairs legacy `needsAttention`
-jobs and contradictory local `complete` or `cancelled` job states before
-retrying, after excluding every job carrying the history-hold code. The
-owner-bound endpoint rejects a different active account rather than confirming
-someone else's deletion; the task remains queued until its owner session can
-resume it. Server-declared already-absent scans use the same validated
-`success: true` envelope, so idempotency never requires guessing from a client
-error category. The result-processing loop builds a
-`[String: PendingCloudDeletionTask]` dictionary once before iterating results,
-making each lookup O(1) instead of the previous O(n) linear scan (was O(n²)
-overall for large batches). Before dispatch, the drain resolves every matching
-`OfflineJobRecord`, excludes held jobs, repairs contradictory legacy status, and
-commits all `.running` claims before sending a request. A job-read or claim-save
-failure sends nothing. After transport, each result must still resolve and
-update its durable job before the matching deletion task is removed; a read or
-save failure rolls back and retains the task for idempotent retry. A
-process-local single-flight latch serializes the whole drain across scheduler,
-repository, and UI wake sources. Its `defer` releases the latch and rearms
-persisted wakes; after process termination, the persisted `.running` status
-remains runnable and the owner-fenced endpoint makes replay idempotent.
+exact `409 legacy_observation_delete_requires_upgrade` instead retains a
+replacement or retention task as a durable hold without automatic retry; the
+person's own deletion keeps retrying. Ordinary cloud erasure does not inherit
+the scan-analysis ten-attempt pause: its maintenance-scope exponential delay
+still caps at 15 minutes, but the privacy request never expires. A pending task
+is authoritative, so the next drain also repairs legacy `needsAttention` jobs
+and contradictory local `complete` or `cancelled` job states before retrying,
+after excluding every job carrying the history-hold code. The owner-bound
+endpoint rejects a different active account rather than confirming someone
+else's deletion; the task remains queued until its owner session can resume it.
+Server-declared already-absent scans use the same validated `success: true`
+envelope, so idempotency never requires guessing from a client error category.
+The result-processing loop builds a `[String: PendingCloudDeletionTask]`
+dictionary once before iterating results, making each lookup O(1) instead of the
+previous O(n) linear scan (was O(n²) overall for large batches). Before
+dispatch, the drain resolves every matching `OfflineJobRecord`, excludes held
+jobs, repairs contradictory legacy status, and commits all `.running` claims
+before sending a request. A job-read or claim-save failure sends nothing. After
+transport, each result must still resolve and update its durable job before the
+matching deletion task is removed; a read or save failure rolls back and retains
+the task for idempotent retry. A process-local single-flight latch serializes
+the whole drain across scheduler, repository, and UI wake sources. Its `defer`
+releases the latch and rearms persisted wakes; after process termination, the
+persisted `.running` status remains runnable and the owner-fenced endpoint makes
+replay idempotent.
 
 ## The Collections Pipeline
 

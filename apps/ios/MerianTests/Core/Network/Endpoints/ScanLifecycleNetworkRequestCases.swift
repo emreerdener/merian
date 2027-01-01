@@ -109,6 +109,10 @@ struct ScanLifecycleNetworkRequestCase: Sendable, CustomTestStringConvertible {
             Self(name: "deletion forwards raw ID", kind: .deletion, expectedJSON: #"{"scanId":" Raw-ID "}"#) { client in
                 try await client.deleteScan(scanId: " Raw-ID ")
             },
+            Self(name: "person's deletion includes history", kind: .deletion,
+                 expectedJSON: #"{"scanId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","includesHistory":true}"#) { client in
+                try await client.deleteScan(scanId: Fixtures.scanID, includesHistory: true)
+            },
             Self(name: "deletion forwards empty ID", kind: .deletion, expectedJSON: #"{"scanId":""}"#) { client in
                 try await client.deleteScan(scanId: "")
             }

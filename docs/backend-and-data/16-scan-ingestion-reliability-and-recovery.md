@@ -3617,10 +3617,11 @@ newly completed deletion and an already-absent idempotent replay.
 retains the task and its offline job for retry. No local error category is
 treated as proof that owner data has been erased. The exact HTTP 409 plus
 `legacy_observation_delete_requires_upgrade` response instead retains a durable
-history hold without retrying or acknowledging deletion. For other failures,
-privacy erasure never exhausts an automatic retry budget: delay is bounded, not
-completion attempts. A still-present task repairs legacy paused or contradictory
-terminal job status on the next drain only after excluding that hold. The
+history hold for replacement and retention deletions, without retrying or
+acknowledging deletion. For other failures, privacy erasure never exhausts an
+automatic retry budget: delay is bounded, not completion attempts. A
+still-present task repairs legacy paused or contradictory terminal job status on
+the next drain only after excluding that hold. The
 [offline deletion contract](./01-offline-sync-pipeline.md#2-cloud-deletion-tasking-pendingclouddeletiontask)
 owns bounded continuation and recovery. A process-local single-flight latch
 serializes competing foreground drains, while persisted `.running` work remains

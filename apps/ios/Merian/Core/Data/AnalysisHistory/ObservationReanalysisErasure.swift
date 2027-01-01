@@ -45,3 +45,24 @@ enum ObservationReanalysisErasure {
         return URL.documentsDirectory.appendingPathComponent(path).path
     }
 }
+
+/// The rows a deleted scan takes with it, and the cloud request it leaves.
+/// Older and captured scans share this, so neither kind can forget one.
+/// The caller holds the shared transaction and saves.
+@MainActor
+enum LocalScanErasure {
+    static func stage(_ record: LocalScanRecord, origin: CloudDeletionIntent.Origin, requestingAccountID: UUID?,
+                      context: ModelContext) throws -> ObservationReanalysisErasure.Cleanup {
+        let scanID = record.id
+        if origin == .explicitUserDeletion {
+            try ObservationHistoryEnrollmentIntent.supersedeForExplicitDeletion(scanID, context: context)
+        }
+        try context.ensurePendingCloudDeletionTask(scanId: scanID, requestingAccountID: requestingAccountID, origin: origin)
+        let children = try ObservationReanalysisErasure.removeChildren(of: scanID, context: context)
+        try ObservationPublicationPersistence.removeForDeletion(scanID, context: context)
+        try ObservationAnalysisReviewPersistence.removeForDeletion(scanID, context: context)
+        try ProtectedInsightChatPersistence.removeForDeletion(scanID, context: context)
+        context.delete(record)
+        return children
+    }
+}

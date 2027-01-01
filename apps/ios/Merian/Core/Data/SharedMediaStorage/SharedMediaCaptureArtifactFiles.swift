@@ -312,27 +312,20 @@ final class SharedMediaCaptureArtifactFiles {
         try afterByteAudit?()
         #endif
         try current()
-        if !closesBracket {
-            guard try directoryStamp() == namespaceStamp else { throw SharedMediaStorageFailure.stale }
-            try check()
-            if !readyFiles.isEmpty { SharedMediaOpeningDiagnostics.captureReadyFile(.bytesVerifiedAfterTimestampChange) }
-            return .init(ledger: ledger, physicalBytes: physical, ambiguousEmptyPartials: ambiguous,
-                byteVerifiedReadyFiles: readyFiles)
+        if closesBracket {
+            // Re-read the bounded ledger after hashing and enumeration. This
+            // snapshot never authorizes a later step. `unchangedAudit` owns the
+            // only reuse, and it re-proves the controls, header and files first.
+            var finalPhysical: Int64 = 0, finalAmbiguous: Int64 = 0
+            let finalLedger = try audit { value in
+                let observed = try self.observe(value)
+                guard observed.timestampDrift == readyFiles[value.request.id] else { throw SharedMediaStorageFailure.stale }
+                finalPhysical = try SharedMediaStoragePolicy.add(finalPhysical, observed.bytes)
+                if observed.ambiguous { finalAmbiguous = try SharedMediaStoragePolicy.add(finalAmbiguous, 1) }
+            }
+            guard finalLedger == ledger, finalPhysical == physical, finalAmbiguous == ambiguous else { throw SharedMediaStorageFailure.stale }
         }
-        // Re-read the bounded ledger after hashing and enumeration. This
-        // snapshot never authorizes a later step. `unchangedAudit` owns the
-        // only reuse, and it re-proves the controls, header and files first.
-        var finalPhysical: Int64 = 0, finalAmbiguous: Int64 = 0
-        let finalLedger = try audit { value in
-            let observed = try self.observe(value)
-            guard observed.timestampDrift == readyFiles[value.request.id] else { throw SharedMediaStorageFailure.stale }
-            finalPhysical = try SharedMediaStoragePolicy.add(finalPhysical, observed.bytes)
-            if observed.ambiguous { finalAmbiguous = try SharedMediaStoragePolicy.add(finalAmbiguous, 1) }
-        }
-        guard finalLedger == ledger, finalPhysical == physical, finalAmbiguous == ambiguous,
-              try directoryStamp() == namespaceStamp else {
-            throw SharedMediaStorageFailure.stale
-        }
+        guard try directoryStamp() == namespaceStamp else { throw SharedMediaStorageFailure.stale }
         try check()
         if !readyFiles.isEmpty { SharedMediaOpeningDiagnostics.captureReadyFile(.bytesVerifiedAfterTimestampChange) }
         return .init(ledger: ledger, physicalBytes: physical, ambiguousEmptyPartials: ambiguous,

@@ -74,10 +74,14 @@ extension MerianNetworkClient {
         return response.status.rawValue
     }
 
-    func deleteScan(scanId: String, expectedOwnerID: UUID? = nil) async throws {
+    /// `includesHistory` is the person's own request to delete the scan with
+    /// every saved identification. Without it the server refuses retained history.
+    func deleteScan(scanId: String, expectedOwnerID: UUID? = nil, includesHistory: Bool = false) async throws {
+        var payload: [String: Any] = ["scanId": scanId]
+        if includesHistory { payload["includesHistory"] = true }
         let data = try await performAuthenticatedJSONDataPost(
             function: "delete-scan",
-            payload: ["scanId": scanId],
+            payload: payload,
             expectedAuthUserID: expectedOwnerID,
             // An account-bound queue drain holds an outer lease. Session
             // recovery must return to it, not wait on its own Auth quiescence.

@@ -1,7 +1,7 @@
 import Foundation
 
-/// The person's own actions on an unfinished Capture, and the library refresh
-/// its worker owes the screen. The native owner alone changes the saved scan.
+/// The person's own actions on a Capture, and the library refresh its worker
+/// owes the screen. The native owner alone changes the saved scan.
 extension NativeMediaLifetimeCoordinator {
     func configureCaptureActions() {
         offlineQueueManager.captureRetry = { [weak self] scanID in
@@ -10,6 +10,7 @@ extension NativeMediaLifetimeCoordinator {
             return true
         }
         offlineQueueManager.captureRemoval = { [weak self] in await self?.removeCapture($0) ?? false }
+        offlineQueueManager.finishedCaptureRemoval = { [weak self] in await self?.removeCapture($0, finished: true) ?? false }
     }
 
     /// The finished record is durable: refresh the Library and let an open
@@ -29,17 +30,25 @@ extension NativeMediaLifetimeCoordinator {
         requestCaptureExecution()
     }
 
-    private func removeCapture(_ scanID: UUID) async -> Bool {
+    private func removeCapture(_ scanID: UUID, finished: Bool = false) async -> Bool {
+        let key = scanID.uuidString.lowercased()
+        var childIDs: [String] = []
         do {
-            try await admittedNativeMediaOwner().removeAppCapture(scanID: scanID)
+            childIDs = try await admittedNativeMediaOwner().removeAppCapture(scanID: scanID, finished: finished)
         } catch {
             // The removal may be saved even when its later cleanup was not. The
             // queue row decides; remaining files are unlinked by the next audit.
             MerianLog.data.error("Capture removal did not finish: \(error, privacy: .private)")
-            guard offlineQueueManager.nativeCaptureID(scanId: scanID.uuidString.lowercased()) == nil else { return false }
+            guard offlineQueueManager.nativeCaptureID(scanId: key) == nil else { return false }
+        }
+        if finished, let container = offlineQueueManager.modelContext?.container {
+            ExploreShareStateStore.setSharedPostId(nil, for: key)
+            offlineQueueManager.historyEnrollmentOwner.cancel(scanID, in: container)
+            await offlineQueueManager.finishReanalysisErasure(childIDs, in: container)
         }
         offlineQueueManager.updateUnsyncedItemCount()
         AppDIContainer.shared.appEventPublisher.send(.scanLibraryChanged)
+        if finished { await offlineQueueManager.syncPendingDeletions() }
         return true
     }
 }

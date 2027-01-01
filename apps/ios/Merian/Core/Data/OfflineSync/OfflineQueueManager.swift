@@ -110,6 +110,8 @@ import SwiftData
     /// outside that lifetime, where both actions report that nothing changed.
     @ObservationIgnored var captureRetry: (@MainActor (UUID) -> Bool)?
     @ObservationIgnored var captureRemoval: (@MainActor (UUID) async -> Bool)?
+    /// The person's delete of a finished native Capture, record and all.
+    @ObservationIgnored var finishedCaptureRemoval: (@MainActor (UUID) async -> Bool)?
 
     static func liveCaptureLibraryAdmission(expectedOwner: UUID?) -> Bool {
         let manager = SupabaseManager.shared

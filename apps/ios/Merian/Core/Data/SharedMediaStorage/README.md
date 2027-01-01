@@ -76,7 +76,10 @@ one-way.
   `cancelled` with its funding, because another scan may still wait on it, and
   names the private files to unlink. Each complete capture audit first unlinks
   files named by an unfinished removal, so a crash after the save is finished on
-  the next open. A finished scan is refused.
+  the next open. A finished scan needs `finished: true`: its library record,
+  history and saved media leave in the same save, which also queues the person's
+  explicit cloud deletion. Until the scan's allowance is settled it reports
+  busy.
 - **Library media.** Private originals are released once History holds them.
   Before a result is saved, `SharedMediaCaptureLibraryMedia` writes ordinary
   copies of the prepared photo, recordings and playback video to Documents, and

@@ -571,18 +571,21 @@ iOS without one of these events is a release/version-skew signal.
 ## Legacy history deletion holds
 
 The exact HTTP `409` and stable code
-`legacy_observation_delete_requires_upgrade` mean the server refused a legacy
-deletion request for an observation with retained history. The refusal occurs
-before a deletion tombstone or media work. It is not an erasure confirmation or
-an accepted deletion waiting for the server reaper.
+`legacy_observation_delete_requires_upgrade` mean the server refused a deletion
+request that did not include the retained history. The refusal occurs before a
+deletion tombstone or media work. It is not an erasure confirmation or an
+accepted deletion waiting for the server reaper.
 
 Native `PendingCloudDeletionTask` remains present. Its `OfflineJobRecord`
 records `needsAttention`, the stable code, `lastHTTPStatus = 409`, a nil
 `nextRunAt`, and the message “Saved identification history needs review before
 this deletion can continue.” The queue records a `needsAttention` event rather
 than incrementing the retry count or recording completion. Re-enqueue and
-generic status recovery cannot clear this hold. Other HTTP/transport/decoding
-failures retain ordinary retry behavior.
+generic status recovery cannot clear this hold. It applies to replacement and
+automatic-retention deletions. The person's own deletion includes the history,
+so it is never held for this reason; a `409` with this code on such a task means
+the server predates `includesHistory`, and the task keeps retrying. Other
+HTTP/transport/decoding failures retain ordinary retry behavior.
 
 The local code `cloud_deletion_intent_requires_review` instead means the request
 has no valid persisted requesting-account/origin binding. It also retains the

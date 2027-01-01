@@ -21,6 +21,12 @@ enum SharedMediaConsumerAuthority: Equatable, Sendable {
         }
     }
 
+    /// A captured scan with a result. Only the person may delete one, and only
+    /// its native owner can carry that out; no legacy cleanup may touch it.
+    static func isFinishedCapture(raw: String, consumerID: UUID?) -> Bool {
+        (try? classify(raw: raw, consumerID: consumerID, record: .scan)) == .captureInitial
+    }
+
     static func classify(raw: String, consumerID: UUID?, record: RecordKind) throws -> Self {
         switch (raw, consumerID) {
         case ("legacy", nil): return .legacy

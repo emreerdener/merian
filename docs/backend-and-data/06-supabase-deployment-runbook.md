@@ -318,10 +318,19 @@ Any separately authorized backend rollout must validate the exact candidate SHA,
 apply the migrations with gates closed, and deploy the matching `delete-scan`
 handler before any future enrollment. This is preparation order, not permission
 to deploy or an activation procedure. No deployment or activation evidence is
-recorded for this slice. Older deletion requests must keep receiving
-`409 legacy_observation_delete_requires_upgrade` for enrolled observations
-before tombstone or media work; rollback must preserve that refusal and
-retention exclusion wherever history exists.
+recorded for this slice. Deletion requests without `includesHistory: true` must
+keep receiving `409 legacy_observation_delete_requires_upgrade` for enrolled
+observations before tombstone or media work; rollback must preserve that refusal
+and retention exclusion wherever history exists.
+
+Explicit history deletion ships as migration
+`20270101161525_delete_finished_scan_with_history.sql` and then the matching
+`delete-scan` bundle; the bundle calls `request_observation_deletion`, which the
+migration creates. Deploy both before, or together with, an app that sends the
+field. An app that reaches an older server stays correct but keeps the deletion
+queued until the server part arrives. No deployment of this pair is recorded
+here. Removing the private evidence copies from storage still waits for
+`private_evidence_erasure_enabled`.
 
 Activation requires the complete
 [RFC acceptance matrix](../rfcs/reversible-reanalysis-and-identification-history-2026-10-02.md),
@@ -337,7 +346,7 @@ Native source now holds the exact server refusal durably, quarantines unknown
 legacy provenance, and pages past held tasks with a bounded continuation. New
 requests carry local account/origin metadata and dispatch under a matching
 account lease. These safeguards do not identify old task owners/origins, restore
-local history, reconcile held intent, or implement explicit history deletion.
+local history, or reconcile held intent.
 
 The
 [verification matrix](../development-guides/08-testing-strategy.md#observation-analysis-history-preparation)
@@ -3067,8 +3076,8 @@ The same final migration must precede the updated `delete-scan`, all four
 scan-producing routes, `replay-scan-ingestion`, and
 `reconcile-scan-media-assets`, and must deploy `reconcile-scan-deletions` in the
 same release unit. Confirm `internal.scan_deletion_tombstones` is RLS-enabled
-and has no API-role table privileges; `request_scan_deletion(uuid,uuid)` and
-`complete_scan_deletion(uuid,uuid)`,
+and has no API-role table privileges; `request_scan_deletion(uuid,uuid)`,
+`request_observation_deletion(uuid,uuid)`, `complete_scan_deletion(uuid,uuid)`,
 `request_nonbiological_scan_retention_deletions(integer)`,
 `claim_scan_deletion_jobs(...)`, `release_scan_deletion_job(...)`, and
 `get_scan_deletion_health()` must be executable only by `service_role`. In

@@ -3626,20 +3626,24 @@ deferred. A recovery-first winner makes the next ingestion claim return
 
 `internal.scan_deletion_tombstones` closes the opposite lifecycle boundary.
 `request_scan_deletion(...)` writes this private, content-free owner/UUID fence
-before R2 erasure and terminal-marks noncomplete ingestion. Scan mutation,
-claim, finalization, replay, and recovery reject a tombstoned UUID;
-`complete_scan_deletion(...)` removes the owner row only after storage cleanup
-and records completion without deleting the tombstone. Pending rows carry
-bounded lease/retry state (`attempt_count`, `next_attempt_at`, `claim_token`,
-`lease_expires_at`, and `last_error_code`) for the independent
-`reconcile-scan-deletions` worker. `claim_scan_deletion_jobs(...)` uses
-oldest-due `FOR UPDATE SKIP LOCKED` leases; `release_scan_deletion_job(...)`
-compare-before-releases a failed generation; and `get_scan_deletion_health()`
-returns only aggregate SLA/backlog state. Successful completion immediately
-nulls the owner UUID, retaining no observation content or user linkage. Account
-detachment applies the same unlink-and-complete transition to any interrupted
-individual deletion. Thus a completed ledger cannot be used by a stale device to
-recreate a deliberately deleted scan.
+before R2 erasure and terminal-marks noncomplete ingestion. It refuses an
+observation with retained identification history;
+`request_observation_deletion(...)` is the owner's explicit request to delete
+one with that history. Both call
+`internal.request_scan_deletion(uuid, uuid, boolean)` and are executable only by
+`service_role`. Scan mutation, claim, finalization, replay, and recovery reject
+a tombstoned UUID; `complete_scan_deletion(...)` removes the owner row only
+after storage cleanup and records completion without deleting the tombstone.
+Pending rows carry bounded lease/retry state (`attempt_count`,
+`next_attempt_at`, `claim_token`, `lease_expires_at`, and `last_error_code`) for
+the independent `reconcile-scan-deletions` worker.
+`claim_scan_deletion_jobs(...)` uses oldest-due `FOR UPDATE SKIP LOCKED` leases;
+`release_scan_deletion_job(...)` compare-before-releases a failed generation;
+and `get_scan_deletion_health()` returns only aggregate SLA/backlog state.
+Successful completion immediately nulls the owner UUID, retaining no observation
+content or user linkage. Account detachment applies the same unlink-and-complete
+transition to any interrupted individual deletion. Thus a completed ledger
+cannot be used by a stale device to recreate a deliberately deleted scan.
 
 `internal.capture_source_admissions` is a private, no-FK owner/scan admission
 witness for complete staged capture observations. It retains canonical request,
@@ -7411,10 +7415,11 @@ See
   failures. Cloud deletion uses the same capped value only as a bounded backoff
   exponent; ordinary failures for a still-present `PendingCloudDeletionTask`
   retry without expiration and repair older paused or contradictory terminal job
-  state. The explicit `legacy_observation_delete_requires_upgrade` hold is
-  excluded from that repair and automatic retry. For scan ingestion this is the
-  redundant scheduler copy of `OfflineQueuedScan.queueAttemptCount`; fresh reads
-  consult both and use their monotonic maximum.
+  state. The `legacy_observation_delete_requires_upgrade` hold on a deletion the
+  person did not ask for is excluded from that repair and automatic retry. For
+  scan ingestion this is the redundant scheduler copy of
+  `OfflineQueuedScan.queueAttemptCount`; fresh reads consult both and use their
+  monotonic maximum.
 - `lastErrorCode`, `lastErrorMessage`: String? For scan ingestion,
   `server_retryable_failure` and completed-result recovery codes mirror the
   queued-scan authority. Either surviving copy repairs the other before a
