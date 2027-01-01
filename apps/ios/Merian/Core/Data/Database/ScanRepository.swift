@@ -578,7 +578,7 @@ final class ScanRepository {
         sharedMedia: SharedMediaLibraryPurgeRequest? = nil,
         resetRuntimeState: @MainActor () -> Void = { AccountScopedRuntimeState.reset() },
         validateAuthorization: @MainActor () -> Bool = { true },
-        eraseMedia: @MainActor ([String]) async -> Void = { await FileIOActor.shared.deleteFiles(at: $0) },
+        eraseMedia: @MainActor ([String]) async -> Void = ScanLibraryPurgeService.deleteNamedFiles,
         eraseReanalysis: @MainActor () async throws -> Void = {
             try ObservationReanalysisFileStore(documents: .documentsDirectory).purgeNamespace()
         }

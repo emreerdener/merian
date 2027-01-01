@@ -136,7 +136,7 @@ struct CaptureInitialPreparedRecoveryTests {
         #expect(handles.count == 1 && handle.scanID == plan.scanID && handle.generation == plan.generation)
         let recovered = try await CaptureInitialDraftSession.reopen(pending, requireCurrent: {}, resolveOwner: { cold })
         #expect(recovered.needsPreparationAbort && recovered.sources.isEmpty)
-        await #expect(throws: (any Error).self) { try recovered.freeze(plan) }
+        #expect(throws: (any Error).self) { try recovered.freeze(plan) }
         var saves = 0
         try cold.configureCaptureDraftJournalForTesting { point in
             if point == .afterSave { saves += 1 }

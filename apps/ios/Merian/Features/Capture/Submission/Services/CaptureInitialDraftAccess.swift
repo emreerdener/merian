@@ -122,7 +122,7 @@ struct CaptureInitialDraftAccess {
         return try intent.context(for: plan, journal: before) == value.frozenContext
     }
 
-    static let discardRetries: [Duration] = [.milliseconds(500), .seconds(2)]
+    nonisolated static let discardRetries: [Duration] = [.milliseconds(500), .seconds(2)]
 
     /// The person's own delete. Storage can be held for a moment by a scan that
     /// has just finished or an edit that is not saved yet, so a refusal is tried

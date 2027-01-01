@@ -26,7 +26,7 @@ enum CaptureWorkspacePresentationBindings {
 
     @MainActor
     static func retainedMediaToastAction(for viewModel: CaptureWorkspaceViewModel) -> Binding<(() -> Void)?> {
-        Binding(get: {
+        Binding(get: { [viewModel] in
             guard let toast = viewModel.offlineToastMessage, toast.action?.id == .retry,
                   viewModel.canRecoverInitialDraft, viewModel.hasUnpresentedInitialMedia,
                   let session = viewModel.initialDraftSession else { return nil }

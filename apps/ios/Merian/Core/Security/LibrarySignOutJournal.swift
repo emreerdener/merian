@@ -117,12 +117,12 @@ struct LibrarySignOutJournalStore {
 /// This is an isolation marker, never an authentication credential.
 @MainActor
 enum LibraryAccountOwnerStore {
-    static func load() throws -> UUID? {
+    nonisolated static func load() throws -> UUID? {
         guard let data = try KeychainManager.shared.dataOrThrow(forKey: KeychainKeys.libraryAccountOwner) else { return nil }
         return try JSONDecoder().decode(UUID.self, from: data)
     }
 
-    static func save(_ owner: UUID) throws {
+    nonisolated static func save(_ owner: UUID) throws {
         let data = try JSONEncoder().encode(owner)
         guard KeychainManager.shared.set(data, forKey: KeychainKeys.libraryAccountOwner, accessibility: .whenUnlockedThisDeviceOnly),
               try load() == owner else { throw KeychainManager.AccessError.verificationFailed }

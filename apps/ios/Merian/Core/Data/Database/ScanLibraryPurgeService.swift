@@ -6,6 +6,10 @@ import SwiftData
 /// composition resets projections only after the complete erasure succeeds.
 @MainActor
 enum ScanLibraryPurgeService {
+    static func deleteNamedFiles(_ paths: [String]) async {
+        await FileIOActor.shared.deleteFiles(at: paths)
+    }
+
     static func purge(
         modelContext: ModelContext,
         userDefaults: UserDefaults,
@@ -13,7 +17,7 @@ enum ScanLibraryPurgeService {
         sharedMedia: SharedMediaLibraryPurgeRequest? = nil,
         erasePhotoPreparation: (@MainActor () async throws -> Void)? = nil,
         validateAuthorization: @MainActor () -> Bool = { true },
-        eraseMedia: @MainActor ([String]) async -> Void = { await FileIOActor.shared.deleteFiles(at: $0) },
+        eraseMedia: @MainActor ([String]) async -> Void = deleteNamedFiles,
         eraseReanalysis: @MainActor () async throws -> Void = {
             try ObservationReanalysisFileStore(documents: .documentsDirectory).purgeNamespace()
         }
