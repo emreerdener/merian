@@ -53,6 +53,22 @@ struct NativeMediaSceneLifecycleTests {
         #expect(lifecycle.isReady == retrySucceeds && attempts == 2 && renewals == (retrySucceeds ? 1 : 0))
     }
 
+    @Test func inPlaceRenewalLeavesASuspendedSceneToTheForegroundPath() async {
+        let lifecycle = NativeMediaSceneLifecycle(), original = lifecycle.resumeRevision
+        #expect(await lifecycle.renewInPlace { _ in false } == false)
+        #expect(await lifecycle.renewInPlace { current in
+            lifecycle.enterBackground { Task { true } }
+            return !current()
+        } == false)
+        #expect(await lifecycle.renewInPlace { _ in Issue.record("Renewed a suspended scene"); return true } == false)
+        #expect(lifecycle.resumeRevision == original && !lifecycle.isReady)
+        lifecycle.markForeground()
+        #expect(await lifecycle.enterForeground { $0() })
+        let returned = lifecycle.resumeRevision
+        #expect(await lifecycle.renewInPlace { $0() })
+        #expect(lifecycle.resumeRevision != returned && lifecycle.isReady)
+    }
+
     @Test func backgroundDuringRenewalRejectsLateCompletion() async {
         let lifecycle = NativeMediaSceneLifecycle(), gate = Gate()
         lifecycle.enterBackground { Task { true } }

@@ -50,6 +50,16 @@ final class NativeMediaSceneLifecycle {
         resuming = task
         return await task.value
     }
+
+    /// Replaces a runtime sealed while the app stayed in the foreground. A
+    /// suspended scene is left alone; returning to the foreground renews it.
+    func renewInPlace(_ renew: @MainActor (@escaping @MainActor () -> Bool) async -> Bool) async -> Bool {
+        let expected = generation
+        let current = { [self] in isForeground && isReady && generation == expected }
+        guard current(), await renew(current), current() else { return false }
+        resumeRevision = UUID()
+        return true
+    }
 }
 
 extension NativeMediaLifetimeCoordinator {
@@ -82,5 +92,17 @@ extension NativeMediaLifetimeCoordinator {
         }
         if ready { requestPendingIdentify() }
         return ready
+    }
+
+    /// An account change seals native storage before it is checked. When it is
+    /// refused or fails, the same session stays signed in and no Auth event
+    /// follows, so nothing else would reopen storage until the next foreground.
+    func reopenAfterUnchangedSession(for manager: SupabaseManager, isCurrent: @escaping @MainActor () -> Bool) async {
+        guard nativeMediaLifetime?.isClosed == true || preparedReanalysisHostOwner.isClosed else { return }
+        let reopened = await sceneLifecycle.renewInPlace { [self] current in
+            await renewNativeMediaLifetime(for: manager) { current() && isCurrent() }
+        }
+        guard reopened else { return }
+        requestPendingIdentify(); requestCaptureExecution()
     }
 }

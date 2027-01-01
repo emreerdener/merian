@@ -766,7 +766,8 @@ struct CoreNetworkIntegrationArchitectureTests {
                 "beginAccountSession(userID: finalUserID, origin: .runtimeTransition)",
                 "ConsentManager.shared.resolveAnalyticsAccountTransition(",
                 ".scheduleCurrentSessionReconciliation(",
-                "force: token.kind == .anonymousBootstrap && finalUserID != nil"
+                "force: token.kind == .anonymousBootstrap && finalUserID != nil",
+                ".reopenAfterUnchangedSession("
             ],
             in: bootstrapFinish
         )

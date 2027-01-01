@@ -663,7 +663,9 @@ Before commitment, **Cancel** cancels only the account-change request, and
 **Keep syncing** returns to ordinary synchronization; the user starts and
 confirms sign-out again afterward. Pending-change review provides scan retry,
 affected-item/library routes and synchronization retry. It does not add an
-implicit discard action. After commitment, **Retry** resumes sign-out recovery.
+implicit discard action. A refused change reopens photo storage for the same
+account, so the listed captures can be retried or deleted straight away. After
+commitment, **Retry** resumes sign-out recovery.
 `LibraryTransitionPresentationDependencies` owns the live route, queue retry,
 synchronization and restoration-snapshot adapters; the overlay and
 pending-change view retain presentation state.

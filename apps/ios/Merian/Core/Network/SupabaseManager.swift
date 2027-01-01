@@ -590,18 +590,19 @@ import SwiftData
                 userId: finalUserID
             )
         }
-        if let finalUser = currentUser,
-           finalUser.id == finalUserID {
-            schedulePublicAuthorIdentityRefreshIfNeeded(for: finalUser)
-        }
+        let finalUser = currentUser.flatMap { $0.id == finalUserID ? $0 : nil }
+        if let finalUser { schedulePublicAuthorIdentityRefreshIfNeeded(for: finalUser) }
         guard authSessionLifecycleLiveProvider.scheduleCurrentSessionReconciliation(
                 authGeneration: authSessionGeneration,
                 force: token.kind == .anonymousBootstrap && finalUserID != nil,
                 dependencies: authSessionLifecycleLiveDependencies()
             ) else {
-            appleCredentialRevocationCoordinator.resumeDeferredIfNeeded(
-                dependencies: appleCredentialRevocationDependencies()
-            )
+            appleCredentialRevocationCoordinator.resumeDeferredIfNeeded(dependencies: appleCredentialRevocationDependencies())
+            guard let finalUser else { return }
+            let generation = authSessionGeneration
+            Task { await AppDIContainer.shared.nativeMediaLifecycle.reopenAfterUnchangedSession(for: self) { [self] in
+                hasCurrentPublishedSession(finalUser, expectedAuthGeneration: generation)
+            } }
             return
         }
     }

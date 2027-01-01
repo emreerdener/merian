@@ -489,6 +489,15 @@ and the inference engine are unchanged. Physical-device suspension remains a
 required runtime verification; this policy does not identify which lock caused
 an earlier crash.
 
+An account change also seals native storage, before its pending-change check can
+refuse it. A refused or failed change leaves the same session signed in and
+produces no Auth event, so `finishAuthTransition` calls
+`reopenAfterUnchangedSession` when no session reconciliation is scheduled. It
+renews a sealed lifetime in place with the same account, session and container
+checks, retires old Capture presentation like a foreground return, and wakes
+pending identification and uploads. A backgrounded scene is left to the
+foreground path.
+
 **Why timeout starts from background (not inactive):** The iOS scene lifecycle
 distinguishes two classes of interruption:
 

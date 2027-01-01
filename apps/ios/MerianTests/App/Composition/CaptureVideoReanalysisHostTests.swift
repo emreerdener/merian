@@ -202,6 +202,36 @@ struct CaptureVideoReanalysisHostTests {
         #expect(throws: (any Error).self) { try owner.armAccountLifetime(manager: manager) }
         #expect(!host.present())
     }
+    /// A refused sign-out once left photo storage closed, so the capture it
+    /// asked the person to delete could not be deleted until a restart.
+    @Test func refusedAccountChangeReopensStorageForTheSameSession() async throws {
+        let seed = try ObservationReanalysisLocalVideoInputTests().seed(); defer { seed.remove() }
+        let di = AppDIContainer.preview, manager = di.supabaseManager, lifecycle = di.nativeMediaLifecycle
+        di.offlineQueueManager.modelContext = ModelContext(seed.container)
+        try lifecycle.configureNativeMediaForTesting(container: seed.container, admission: seed.startup)
+        let account = PhotoOriginalPreparationOwner.syntheticAccount(ownerID: seed.source.ownerID, runtime: AuthRuntimeState())
+        func open() throws -> SharedMediaNativeOriginalDrain {
+            _ = try lifecycle.preparedInputBorrowForTesting(container: seed.container, account: account,
+                consumer: lifecycle.preparedReanalysisHostOwner, install: manager.installNativeMediaAccountTransitionDrain,
+                close: { true })
+            return try #require(lifecycle.nativeMediaLifetime)
+        }
+        let original = try open(), revision = lifecycle.sceneLifecycle.resumeRevision
+
+        await lifecycle.reopenAfterUnchangedSession(for: manager) { true }
+        #expect(lifecycle.nativeMediaLifetime === original && lifecycle.sceneLifecycle.resumeRevision == revision)
+
+        #expect(await original.shutdown())
+        #expect(throws: (any Error).self) { try open() }
+        await lifecycle.reopenAfterUnchangedSession(for: manager) { false }
+        #expect(lifecycle.nativeMediaLifetime === original && lifecycle.sceneLifecycle.resumeRevision == revision)
+
+        await lifecycle.reopenAfterUnchangedSession(for: manager) { true }
+        #expect(lifecycle.nativeMediaLifetime == nil && lifecycle.sceneLifecycle.resumeRevision != revision)
+        let reopened = try open()
+        #expect(reopened !== original && !reopened.isClosed)
+    }
+
     @Test func authDrainWaitsForActualCopyExitAndLeaseRelease() async throws {
         let current = MainActorTestValue(true)
         let seed = try ObservationReanalysisLocalVideoInputTests().seed(); defer { seed.remove() }
