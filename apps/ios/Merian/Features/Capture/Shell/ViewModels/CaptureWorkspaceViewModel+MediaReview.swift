@@ -8,6 +8,22 @@ extension CaptureWorkspaceViewModel {
             && isDraftAccountCurrent
     }
 
+    func isMediaReviewBusy(_ session: CaptureMediaReviewSession) -> Bool {
+        session.command != nil || isDraftMutationLocked || photoReviewCommit != nil
+    }
+
+    func canRetryFromMediaReview(_ session: CaptureMediaReviewSession) -> Bool {
+        session.command == nil && isCurrentMediaReview(session) && canRetryInitialDraft
+    }
+
+    func canSubmitFromMediaReview(_ session: CaptureMediaReviewSession) -> Bool {
+        if canRetryFromMediaReview(session) { return true }
+        guard !isMediaReviewBusy(session), isCurrentMediaReview(session) else { return false }
+        // A photo's pending edit commits before whole-draft readiness is checked.
+        let isPhoto = stagedCapture.images.contains { "img_\($0.original.id)" == session.selectedNodeID }
+        return isPhoto || canSubmitDraft
+    }
+
     /// Ingress resolves collection indexes before entering this stable-ID owner.
     @discardableResult
     func presentMediaReview(nodeID: String) -> Bool {
@@ -46,10 +62,10 @@ extension CaptureWorkspaceViewModel {
         imageToCrop = nil
         editingCropIndex = nil
         mediaReviewSession = nil
-        // The matching outer onDismiss owns the occupancy release.
+        // The matching fade-out completion owns the occupancy release.
     }
 
-    /// Only the dismissed outer cover can release this presentation's lifetime.
+    /// Only the faded-out review layer can release this presentation's lifetime.
     @discardableResult
     func finishMediaReviewDismissal(sessionID: UUID) -> Bool {
         guard mediaReviewPresentationID == sessionID, mediaReviewSession == nil else { return false }

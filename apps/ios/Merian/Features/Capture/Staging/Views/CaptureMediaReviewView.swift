@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// Child pages and Field notes share this presentation and its one toolbar.
+/// Review pages only. The workspace owns the observation toolbar and Field notes
+/// above this layer, and reaches it through the session's toolbar requests.
 struct CaptureMediaReviewView: View {
-    @Bindable var workspace: CaptureWorkspaceViewModel
-    @Bindable var session: CaptureMediaReviewSession
+    let workspace: CaptureWorkspaceViewModel
+    let session: CaptureMediaReviewSession
+    let toolbarHeight: CGFloat
     let onSubmit: () async -> Void
 
     @State private var previewLifetime: MediaPlaybackLifetime?
@@ -13,22 +15,12 @@ struct CaptureMediaReviewView: View {
     @State private var videoLoadFailed = false
     @State private var showsCommitError = false
     @State private var showsRemovalOptions = false
-    @State private var command: Task<Void, Never>?
-    @State private var reviewToolbarHeight: CGFloat = CaptureStagingToolbarMetrics.compactHeight
 
     private var selectedNode: StagedCaptureNode? {
         workspace.stagedCapture.orderedNodes.first { $0.id == session.selectedNodeID }
     }
     private var isBusy: Bool {
-        command != nil || workspace.isDraftMutationLocked || workspace.photoReviewCommit != nil
-    }
-    private var isPrimaryReady: Bool {
-        if command == nil, workspace.isCurrentMediaReview(session), workspace.canRetryInitialDraft { return true }
-        guard !isBusy, workspace.isCurrentMediaReview(session) else { return false }
-        if case .image(_, let image) = selectedNode {
-            return editor?.original.id == image.original.id
-        }
-        return workspace.canSubmitDraft
+        workspace.isMediaReviewBusy(session)
     }
 
     var body: some View {
@@ -40,25 +32,27 @@ struct CaptureMediaReviewView: View {
                     Color.black
                 } else { page }
             }
+                // Match the capture chrome's top row so trash stays put.
+                .padding(.top, 16)
                 .disabled(isBusy || workspace.isFieldNotesOccupied)
                 .accessibilityHidden(workspace.isFieldNotesOccupied)
                 .safeAreaInset(edge: .bottom) {
-                    // The persistent overlay owns glass; reserve its unchanged footprint.
-                    Color.clear.frame(height: reviewToolbarHeight + CaptureStagingToolbarMetrics.bottomInset + 16).accessibilityHidden(true)
+                    // The workspace overlay owns glass; reserve its unchanged footprint.
+                    Color.clear.frame(height: max(toolbarHeight, CaptureStagingToolbarMetrics.compactHeight)
+                        + CaptureStagingToolbarMetrics.bottomInset + 16).accessibilityHidden(true)
                 }
                 .ignoresSafeArea(.keyboard, edges: .bottom)
-            CaptureFieldNotesOverlay(workspace: workspace,
-                speechManager: workspace.diContainer.speechManager, toolbarBottomPadding: 8,
-                onNavigation: perform, onOpenNotes: { perform(.fieldNotes) },
-                onToolbarHeightChange: { reviewToolbarHeight = $0 }) { toolbar }
         }
         .sheet(isPresented: Binding(get: { session.historicalDescriptionID != nil }, set: {
             if !$0 { session.historicalDescriptionID = nil }
         })) { historicalDescription }
-        .preferredColorScheme(.dark)
-        .task(id: "\(session.selectedNodeID)-\(workspace.initialDraftResources?.id.uuidString ?? "legacy")") {
-            updateEditor()
-            await loadVideoEditor()
+        // Scope dark mode to this layer; a preference would retheme the whole app.
+        .environment(\.colorScheme, .dark)
+        // Prepare the photo before the first frame so it fades in with the page.
+        .onChange(of: contentID, initial: true) { _, _ in updateEditor() }
+        .task(id: contentID) { await loadVideoEditor() }
+        .onChange(of: session.toolbarRequest) { _, request in
+            if let request { perform(request.action) }
         }
         .onChange(of: workspace.stagedCapture.physicalItemCount) { _, _ in workspace.reconcileMediaReviewSelection() }
         .onChange(of: workspace.isDraftMutationLocked) { _, locked in
@@ -67,7 +61,7 @@ struct CaptureMediaReviewView: View {
         .onChange(of: workspace.draftSession.generation) { _, _ in
             if !workspace.isCurrentMediaReview(session) { workspace.dismissMediaReview(sessionID: session.id) }
         }
-        .onDisappear { command?.cancel() }
+        .onDisappear { session.command?.cancel() }
         .confirmationDialog("Remove media", isPresented: $showsRemovalOptions, titleVisibility: .hidden) {
             Button("Remove \(mediaName)", role: .destructive) { removeAfterPlayback() }
             Button(workspace.isReanalyzing ? "Discard reanalysis…" : "Discard observation…", role: .destructive) {
@@ -81,8 +75,8 @@ struct CaptureMediaReviewView: View {
             }), presenting: workspace.discardConfirmationGeneration) { generation in
                 Button("Keep editing", role: .cancel) { workspace.discardConfirmationGeneration = nil }
                 Button("Discard", role: .destructive) {
-                    command = Task { @MainActor in
-                        defer { command = nil; previewGeneration = UUID() }
+                    session.command = Task { @MainActor in
+                        defer { finishCommand() }
                         await closePreview()
                         guard !Task.isCancelled, workspace.isCurrentMediaReview(session) else { return }
                         _ = workspace.confirmDraftDiscard(generation: generation)
@@ -119,7 +113,8 @@ struct CaptureMediaReviewView: View {
                 }.padding()
             } else { ProgressView("Preparing preview…") }
         case .description, .none:
-            ProgressView()
+            // A discarded draft is already empty while this layer fades out.
+            if workspace.isCurrentMediaReview(session) { ProgressView() } else { Color.clear }
         }
     }
 
@@ -160,46 +155,12 @@ struct CaptureMediaReviewView: View {
     }
 
     private func removeAfterPlayback() {
-        command = Task { @MainActor in
-            defer { command = nil; previewGeneration = UUID() }
+        session.command = Task { @MainActor in
+            defer { finishCommand() }
             await closePreview()
             guard !Task.isCancelled, workspace.isCurrentMediaReview(session) else { return }
             workspace.removeReviewedMedia(session: session)
         }
-    }
-
-    private var toolbar: some View {
-        ActiveScanToolbar(
-            stagedCapture: workspace.stagedCapture, isRefining: workspace.isReanalyzing,
-            stagedCaptureLimit: workspace.stagedCaptureLimit, isSubmissionReady: isPrimaryReady,
-            isMutationLocked: isBusy || workspace.fieldNotesSession?.isSubmitting == true, isNotesPresented: workspace.isFieldNotesOccupied,
-            allowsFrozenRequestActions: command == nil && workspace.canRetryInitialDraft,
-            selectedNodeID: session.selectedNodeID,
-            primaryActionTitle: workspace.isReanalyzing ? "Reanalyze" : "Identify",
-            onAddMore: { perform(.addMore) },
-            onNoteTap: {
-                if let notes = workspace.fieldNotesSession { workspace.closeFieldNotes(sessionID: notes.id) } else { perform(.fieldNotes) }
-            },
-            onUpgradeTap: { perform(.addMore) },
-            selectedPhotoItems: $workspace.selectedPhotoItems,
-            onRequestPhotoPickerPresentation: { _ in false },
-            onThumbnailTap: { index in
-                guard workspace.stagedCapture.images.indices.contains(index) else { return }
-                perform(.selectMedia("img_\(workspace.stagedCapture.images[index].original.id)"))
-            },
-            onCancel: { workspace.requestDraftDiscard() }, onSubmit: { perform(.identify) },
-            onDescriptionTap: { index in
-                guard workspace.stagedCapture.observationContexts.indices.contains(index) else { return }
-                perform(.historicalDescription(workspace.stagedCapture.observationContexts[index].id))
-            },
-            onAudioTap: { index in
-                guard workspace.stagedCapture.audios.indices.contains(index) else { return }
-                perform(.selectMedia("audio_\(workspace.stagedCapture.audios[index].id)"))
-            },
-            onVideoTap: { index in
-                guard workspace.stagedCapture.videos.indices.contains(index) else { return }
-                perform(.selectMedia("video_\(workspace.stagedCapture.videos[index].id)"))
-            }, dependencies: workspace.dependencies.stagingToolbar)
     }
 
     @ViewBuilder private var historicalDescription: some View {
@@ -221,6 +182,16 @@ struct CaptureMediaReviewView: View {
                 session.historicalDescriptionID = nil
             })
         }
+    }
+
+    private var contentID: String {
+        "\(session.selectedNodeID)-\(workspace.initialDraftResources?.id.uuidString ?? "legacy")"
+    }
+
+    /// Remounts the preview for continued review, never while it is fading out.
+    private func finishCommand() {
+        session.command = nil
+        if workspace.isCurrentMediaReview(session) { previewGeneration = UUID() }
     }
 
     private func updateEditor() {
@@ -253,9 +224,9 @@ struct CaptureMediaReviewView: View {
     }
 
     private func perform(_ action: CapturePhotoReviewAction) {
-        if action == .identify, command == nil, workspace.isCurrentMediaReview(session), workspace.canRetryInitialDraft {
-            command = Task { @MainActor in
-                defer { command = nil; previewGeneration = UUID() }
+        if action == .identify, workspace.canRetryFromMediaReview(session) {
+            session.command = Task { @MainActor in
+                defer { finishCommand() }
                 await closePreview()
                 guard !Task.isCancelled, workspace.isCurrentMediaReview(session), workspace.canRetryInitialDraft else { return }
                 await onSubmit()
@@ -268,9 +239,11 @@ struct CaptureMediaReviewView: View {
             return
         }
         if case .selectMedia(let nodeID) = action, nodeID == session.selectedNodeID { return }
+        if action == .identify, case .image(_, let image) = selectedNode,
+           editor?.original.id != image.original.id { return }
         if action == .fieldNotes {
-            command = Task { @MainActor in
-                defer { command = nil; previewGeneration = UUID() }
+            session.command = Task { @MainActor in
+                defer { finishCommand() }
                 await closePreview()
                 guard !Task.isCancelled, workspace.isCurrentMediaReview(session) else { return }
                 _ = workspace.openFieldNotes(inReview: session)
@@ -287,8 +260,8 @@ struct CaptureMediaReviewView: View {
             notes.isSubmitting = true
             notes.errorMessage = nil
         }
-        command = Task { @MainActor in
-            defer { command = nil; notes?.isSubmitting = false; previewGeneration = UUID() }
+        session.command = Task { @MainActor in
+            defer { notes?.isSubmitting = false; finishCommand() }
             await closePreview()
             guard !Task.isCancelled, workspace.isCurrentMediaReview(session) else { return }
             if let notes {
@@ -360,6 +333,6 @@ struct CaptureMediaReviewView: View {
                 workspace.imageToCrop = image.original
             }
         }
-        if let command { workspace.replaceActiveCropTask(with: command) }
+        if let command = session.command { workspace.replaceActiveCropTask(with: command) }
     }
 }

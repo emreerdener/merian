@@ -27,13 +27,7 @@ struct StagedVideoPreviewModal: View {
             let side = max(0, min(geometry.size.width, geometry.size.height - 210))
             VStack(spacing: 16) {
                 HStack {
-                    Button("Remove video", systemImage: "trash", role: .destructive) {
-                        onRemove()
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.circle)
-                    .controlSize(.large)
+                    CaptureStagingCancelButton(action: onRemove).accessibilityLabel("Remove video")
                     Spacer()
                     if let editor {
                         HStack(spacing: 20) {
@@ -43,10 +37,10 @@ struct StagedVideoPreviewModal: View {
                         .padding(.horizontal, 12)
                         .modifier(CaptureTrayGlass())
                         Spacer()
-                        Color.clear.frame(width: 48, height: 48).accessibilityHidden(true)
+                        Color.clear.frame(width: 52, height: 52).accessibilityHidden(true)
                     }
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, 20)
                 VStack(spacing: 8) {
                     Text("Review video").font(.title2.bold())
                     if let editor {
@@ -194,16 +188,10 @@ struct StagedAudioPreviewModal: View {
             let side = max(0, min(geometry.size.width, geometry.size.height - 150))
             VStack(spacing: 16) {
                 HStack {
-                    Button("Remove audio recording", systemImage: "trash", role: .destructive) {
-                        onRemove()
-                    }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.circle)
-                        .controlSize(.large)
+                    CaptureStagingCancelButton(action: onRemove).accessibilityLabel("Remove audio recording")
                     Spacer()
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, 20)
                 VStack(spacing: 8) {
                     Text("Review audio").font(.title2.bold())
                     Text("Listen back before identifying.").font(.caption).foregroundStyle(.secondary)

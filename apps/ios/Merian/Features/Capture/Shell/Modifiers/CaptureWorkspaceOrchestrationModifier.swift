@@ -61,6 +61,11 @@ struct CaptureWorkspaceOrchestrationModifier: ViewModifier {
             .onChange(of: isFeaturePresentationAwaitingCallback, initial: true) { _, occupied in
                 if occupied { viewModel.isFeaturePresentationAwaitingDismissal = true }
             }
+            .onChange(of: viewModel.mediaReviewPresentationID) { old, new in
+                // The inline review layer has no onDismiss; its fade-out completion
+                // releases this ID.
+                if old != nil, new == nil { handleFeaturePresentationDismissed() }
+            }
             .onChange(of: viewModel.fieldNotesSession?.id) { old, new in
                 if old != nil, new == nil, viewModel.mediaReviewPresentationID == nil {
                     handleFeaturePresentationDismissed()
@@ -97,8 +102,8 @@ struct CaptureWorkspaceOrchestrationModifier: ViewModifier {
         isFeaturePresentationAwaitingCallback || viewModel.isFieldNotesOccupied
     }
 
-    // Inline notes owns its lifetime through animation and persistence. Only
-    // sheets/covers need the separate latch released by their onDismiss callback.
+    // Inline notes owns its lifetime through animation and persistence. Sheets and
+    // inline review need the separate latch released when their dismissal finishes.
     private var isFeaturePresentationAwaitingCallback: Bool {
         stagedDescriptionEditIndex != nil
             || isDescribeQuestionsSheetPresented
@@ -126,7 +131,6 @@ struct CaptureWorkspaceOrchestrationModifier: ViewModifier {
                 stagedAudioReviewIndex: $stagedAudioReviewIndex,
                 stagedVideoReviewIndex: $stagedVideoReviewIndex,
                 showFeedbackSurvey: $showFeedbackSurvey,
-                preferredFieldTripGoal: preferredFieldTripGoal,
                 onArmFeedbackSurveyPrompt: armFeedbackSurveyPromptIfEligible,
                 onFeedbackSurveyDismissal: handleFeedbackSurveyDismissal,
                 onFeaturePresentationDismissed:

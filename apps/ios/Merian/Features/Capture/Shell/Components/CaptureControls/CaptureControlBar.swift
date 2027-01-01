@@ -10,6 +10,8 @@ struct CaptureControlBar: View {
     let captureMode: CaptureMode
     @Binding var observationContext: ObservationContext
     let isSuppressed: Bool
+    /// An opaque review layer fades over the bar; keep it drawn underneath.
+    var isCoveredByReview = false
     let coordinator: CaptureActionCoordinator
 
     @Environment(CameraManager.self) private var cameraManager
@@ -133,7 +135,7 @@ struct CaptureControlBar: View {
             .spring(response: 0.35, dampingFraction: 0.8),
             value: viewModel.stagedCapture.videos.count
         )
-        .opacity(isSuppressed ? 0 : 1)
+        .opacity(isSuppressed && !isCoveredByReview ? 0 : 1)
         .allowsHitTesting(!isSuppressed)
         .accessibilityHidden(isSuppressed)
     }

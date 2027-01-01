@@ -9416,7 +9416,7 @@ admission recovery can reveal the retained staged media, and staged-review
 capture continues to present **Identify** normally.
 `requiredCropStateFencesCaptureChromeBeforePresentation` locks the distinct
 pre-crop boundary: a required crop suppresses capture chrome even before
-`imageToCrop` mounts the full-screen cover. The workflow source guard requires
+`imageToCrop` mounts the review layer. The workflow source guard requires
 `ImageCropperView` to keep Close and Delete in native `.topBarLeading` and
 `.topBarTrailing` toolbar placements, with deterministic accessibility IDs, and
 forbids manual top positioning from `GeometryProxy.safeAreaInsets.top` or

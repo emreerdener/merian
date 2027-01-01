@@ -42,20 +42,22 @@ visibility, auto-submit behavior, and reanalysis capacity remain unchanged.
   private modality badges, tooltip, whole-node wrapping in
   `CaptureStagingMediaFlowLayout`, and complete `ActiveScanToolbar` composition.
   These components resolve no singleton or platform effect.
-- `Views/CropSheetModifier.swift` presents the Shell-owned stable-ID media
-  review session. `CaptureMediaReviewView` hosts photo/audio/video pages,
-  historical description navigation, nested Field notes and one shared toolbar.
-  Review occupancy ends only at its matching outer dismissal.
-  `CapturePhotoEditorState` retains original-based crop geometry;
-  `CapturePhotoReviewPage` supplies square preview, pinch/pan and quarter-turn
-  controls. Photo review reuses the capture toolbar's glass trash control and
-  mode-selector dimensions for its rotation group and icons. Its heading and
-  paragraph are centered between the toolbar and square preview; instructions
-  sit 16 points below the preview. Text is measured before sizing the square to
-  accommodate Dynamic Type. The photo and video editor states retain UIKit image
-  previews alongside `StagedImage`; these three explicit model owners are the
-  UIKit import allowlist. This does not permit service resolution in staging
-  models.
+- `Views/CropSheetModifier.swift` crossfades the Shell-owned stable-ID media
+  review session over the capture workspace, in the same view hierarchy.
+  `CaptureMediaReviewView` hosts photo/audio/video pages and historical
+  description navigation. The workspace's single observation toolbar and Field
+  notes overlay stay mounted above it; toolbar actions reach review through
+  `CaptureMediaReviewSession.request`. Review occupancy ends only when its
+  matching fade-out completes. `CapturePhotoEditorState` retains original-based
+  crop geometry; `CapturePhotoReviewPage` supplies square preview, pinch/pan and
+  quarter-turn controls. Photo review reuses the capture toolbar's glass trash
+  control and mode-selector dimensions for its rotation group and icons. Its
+  heading and paragraph are centered between the toolbar and square preview;
+  instructions sit 16 points below the preview. Text is measured before sizing
+  the square to accommodate Dynamic Type. The photo and video editor states
+  retain UIKit image previews alongside `StagedImage`; these three explicit
+  model owners are the UIKit import allowlist. This does not permit service
+  resolution in staging models.
 - Shell's `CapturePhotoReviewCommit` barrier waits for recipe/image preparation
   and persistence before whole-observation Identify/Reanalyze. Individual item
   review is optional; no Next action or per-item confirmation gate exists.

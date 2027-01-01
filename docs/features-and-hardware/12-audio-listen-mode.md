@@ -670,11 +670,11 @@ playmarker at a parent snapshot.
 to a selected staged-audio index. `CaptureWorkspaceView` presents that clip in
 `StagedAudioPreviewModal`, which reuses `AudioPlaybackCarouselPage` for bounded
 local-source resolution, spectrogram decoding, playback, and seeking. Closing
-the full-screen cover leaves the clip staged. **Remove** calls
-`removeStagedAudio(at:)`, updates the ordered mixed-media timeline, and deletes
-the temporary recording through `FileIOActor`. The cover is included in the
-workspace presentation-occupancy fence, so camera or route restoration cannot
-race its dismissal.
+review leaves the clip staged. **Remove** calls `removeStagedAudio(at:)`,
+updates the ordered mixed-media timeline, and deletes the temporary recording
+through `FileIOActor`. Review is included in the workspace
+presentation-occupancy fence, so camera or route restoration cannot race its
+dismissal.
 
 Both staged audio and staged video with companion audio offer **Boost audio**
 inside their full-screen previews. Preparation shows **Boosting…**, and the

@@ -91,6 +91,8 @@ awaits final dictation before freezing; errors retain the editable draft.
 `CaptureMediaReviewSession` now owns one stable-ID outer photo/audio/video
 review presentation. Its retained presentation ID blocks competing ingress until
 matching dismissal, including pre-mount retirement and queued hardware events.
+Review is an inline layer, not a full-screen cover: it crossfades between the
+capture content and the one `CaptureObservationToolbar`, which never unmounts.
 Nested notes have their own lifetime; closing them preserves the selected
 review. Photo changes pass through the identity-fenced commit barrier before
 navigation or submission. Retained frozen admission returns to its existing root
@@ -505,11 +507,12 @@ This preview is read-only, so whole-observation submission still performs the
 normal admission recheck to catch a concurrent account/quota change. Once an
 import is allowed, `shouldSuppressCaptureChromeForCrop` owns the visual handoff
 from the staged commit through the optional review presentation's dismissal.
-Both the capture row and bottom navigation/Identify tray remain hidden while
-that fence is active. `CropSheetModifier` is the only full-screen presentation
-owner; the workspace does not add a transition canvas or input-blocking overlay
-during the handoff. This keeps background/foreground scene changes from
-stranding a cover above the app.
+While that fence is active the capture row and bottom navigation are inert. They
+stay drawn beneath the opaque review layer so its crossfade reveals them, and
+the observation toolbar stays visible above it. `CropSheetModifier` is the only
+review presentation owner; the workspace adds no separate transition canvas. Its
+fade-out completion releases the presentation ID, and the orchestration modifier
+then resumes deferred routes and the camera.
 
 ## Fresh-launch presentation
 
