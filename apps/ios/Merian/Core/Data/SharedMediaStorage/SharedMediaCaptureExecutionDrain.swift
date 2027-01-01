@@ -22,6 +22,10 @@ final class SharedMediaCaptureExecutionDrain {
         /// Waiting for a blocker is not an execution attempt. This dependency
         /// may resolve local funding but cannot dispatch inference.
         var prepareFunding: (Candidate, InferenceCompletionAccountScope) async throws -> Bool = { _, _ in true }
+        /// Starts a paused scan over. The next page finds it pending again.
+        var resume: (UUID, Date, InferenceCompletionAccountScope) async throws -> Void = { _, _, _ in
+            throw SharedMediaStorageFailure.unavailable
+        }
         var isCurrent: () -> Bool = { true }
         var canUseNetwork: () -> Bool = { true }
         var now: () -> Date = Date.init
@@ -101,7 +105,7 @@ final class SharedMediaCaptureExecutionDrain {
                         include(dependencies.now().addingTimeInterval(30)); continue
                     }
                     if !OfflineQueueRetryPolicy.canScheduleAutomaticRetry(currentAttempt: candidate.attemptCount) {
-                        _ = try await dependencies.postpone(candidate, dependencies.now(), account)
+                        if !(try await dependencies.postpone(candidate, dependencies.now(), account)) { includePaused() }
                         try requireCurrent(account)
                         continue
                     }
@@ -119,15 +123,30 @@ final class SharedMediaCaptureExecutionDrain {
                         try requireCurrent(account)
                     } catch {
                         try requireCurrent(account)
-                        let due = dependencies.now().addingTimeInterval(OfflineQueueRetryPolicy.delay(
-                            forAttempt: claimed?.attemptCount ?? candidate.attemptCount))
+                        let attempt = claimed?.attemptCount ?? candidate.attemptCount
+                        let due = dependencies.now().addingTimeInterval(CapturePrimaryTransport.endedWithoutResult(error)
+                            ? OfflineQueueRetryPolicy.delayAfterEndedIdentification(forAttempt: attempt,
+                                resendsAfter: SharedMediaCaptureExecutionIntent.recoveryAttemptsBeforeResend)
+                            : OfflineQueueRetryPolicy.delay(forAttempt: attempt))
                         if let claimed {
                             // A lost claim/result save is never guessed. Failed
                             // postponement leaves discovery to reread durable state.
                             do {
-                                if try await dependencies.postpone(claimed, due, account) { include(due) }
+                                if try await dependencies.postpone(claimed, due, account) { include(due) } else { includePaused() }
                             } catch { try requireCurrent(account); include(due) }
                         } else { include(due) }
+                    }
+                }
+                for paused in page.paused {
+                    try requireCurrent(account)
+                    guard dependencies.canUseNetwork() else { return nil }
+                    if paused.resumeAt > dependencies.now() { include(paused.resumeAt); continue }
+                    do {
+                        try await dependencies.resume(paused.scanID, dependencies.now(), account)
+                        include(dependencies.now().addingTimeInterval(1))
+                    } catch {
+                        try requireCurrent(account)
+                        include(dependencies.now().addingTimeInterval(30))
                     }
                 }
                 cursor = page.nextCursor
@@ -143,6 +162,10 @@ final class SharedMediaCaptureExecutionDrain {
         }
     }
 
+    /// Discovery decides the exact time; this only makes sure it looks again.
+    private func includePaused() {
+        include(dependencies.now().addingTimeInterval(OfflineQueueRetryPolicy.pausedScanRetryInterval))
+    }
     private func include(_ due: Date) { sweepDeadline = min(sweepDeadline ?? due, due) }
 
     private func schedule(_ next: Date) {

@@ -74,18 +74,61 @@ struct SharedMediaCaptureExecutionDrainTests {
         #expect(claims == 1 && released == 1)
     }
 
-    @Test func exhaustedRetriesPauseWithoutDispatchOrAnotherWake() async {
+    @Test func exhaustedRetriesPauseUntilTheNextScheduledRound() async {
         let pending = candidate(count: OfflineQueueRetryPolicy.maximumAutomaticRetryAttempts), owner = UUID()
-        var paused = false
+        var paused = false, waits: [TimeInterval] = []
+        let now = Date()
         let worker = SharedMediaCaptureExecutionDrain(dependencies: .init(begin: {
             .init(ownerID: owner, isCurrent: { true }, release: {})
         }, page: { _, _ in .init(candidates: [pending], nextCursor: nil) }, claim: { value, _, _ in
             Issue.record("Retry limit claimed another attempt"); return value
         }, execute: { _, _ in Issue.record("Retry limit dispatched") }, postpone: { value, _, _ in
             #expect(value == pending); paused = true; return false
-        }, sleep: { _ in Issue.record("Paused execution scheduled another wake") }))
+        }, now: { now }, sleep: { waits.append($0); try await Task.sleep(for: .seconds(60)) }))
         await worker.drain(); await worker.close()
-        #expect(paused)
+        #expect(paused && waits == [OfflineQueueRetryPolicy.pausedScanRetryInterval])
+    }
+
+    /// An outage outlasts one round of attempts. The scan starts over by itself
+    /// at its own time, and never earlier.
+    @Test func pausedScanStartsOverOnceItsWaitIsOver() async {
+        let scan = UUID(), owner = UUID(), start = Date()
+        var clock = start, resumed: [UUID] = [], waits: [TimeInterval] = []
+        let paused = SharedMediaCaptureExecutionRecovery.Paused(scanID: scan, resumeAt: start.addingTimeInterval(1_800))
+        func worker() -> SharedMediaCaptureExecutionDrain {
+            SharedMediaCaptureExecutionDrain(dependencies: .init(begin: {
+                .init(ownerID: owner, isCurrent: { true }, release: {})
+            }, page: { _, _ in .init(candidates: [], nextCursor: nil, paused: [paused]) }, claim: { value, _, _ in
+                Issue.record("A paused scan was claimed"); return value
+            }, execute: { _, _ in Issue.record("A paused scan was sent") }, postpone: { _, _, _ in false },
+            resume: { value, now, _ in #expect(now == clock); resumed.append(value) },
+            now: { clock }, sleep: { waits.append($0); try await Task.sleep(for: .seconds(60)) }))
+        }
+        let early = worker(); await early.drain(); await early.close()
+        #expect(resumed.isEmpty && waits == [1_800])
+        clock = start.addingTimeInterval(1_800)
+        let due = worker(); await due.drain(); await due.close()
+        #expect(resumed == [scan] && waits == [1_800, 1])
+    }
+
+    /// The server allows three attempts. A quick second one settles a single
+    /// bad answer; the last is kept for after a longer AI outage.
+    @Test func secondIdentificationWithoutAResultWaitsLonger() async {
+        let held = MerianError.httpError(statusCode: 503, message: "capture_execution_held")
+        let offline = MerianError.httpError(statusCode: 503, message: "capture_completion_unavailable")
+        let cases: [(count: Int, error: MerianError, wait: TimeInterval)] = [(1, held, 5), (5, held, 1_800), (5, offline, 30)]
+        for value in cases {
+            let pending = candidate(count: value.count - 1), owner = UUID(), now = Date()
+            var due: Date?
+            let worker = SharedMediaCaptureExecutionDrain(dependencies: .init(begin: {
+                .init(ownerID: owner, isCurrent: { true }, release: {})
+            }, page: { _, _ in .init(candidates: [pending], nextCursor: nil) }, claim: { claim, _, _ in
+                candidate(scan: claim.scanID, generation: claim.generation, status: .running, count: value.count)
+            }, execute: { _, _ in throw value.error }, postpone: { _, until, _ in due = until; return true },
+            now: { now }, sleep: { _ in try await Task.sleep(for: .seconds(60)) }))
+            await worker.drain(); await worker.close()
+            #expect(due == now.addingTimeInterval(value.wait))
+        }
     }
 
     @Test func savedDispatchCanOnlyEnterRecovery() async {

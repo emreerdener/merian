@@ -50,7 +50,24 @@ struct SharedMediaCaptureExecutionRecoveryTests {
         await #expect(throws: (any Error).self) { try await owner.beginAppCaptureExecution(pending, now: Date()) }
         let paused = try await owner.postponeAppCaptureExecution(pending, until: Date())
         #expect(paused.status == .needsAttention && paused.due == nil)
-        #expect(try await owner.captureExecutionRecoveryPage().candidates.isEmpty)
+        let rest = try await owner.captureExecutionRecoveryPage()
+        let resumeAt = job.updatedAt.addingTimeInterval(OfflineQueueRetryPolicy.pausedScanRetryInterval)
+        #expect(rest.candidates.isEmpty && rest.paused == [.init(scanID: pending.scanID, resumeAt: resumeAt)])
+        let resumed = try await owner.resumePausedAppCapture(scanID: pending.scanID, now: resumeAt)
+        #expect(resumed.status == .pending && resumed.attemptCount == 0 && resumed.generation == pending.generation)
+        let fresh = try await owner.captureExecutionRecoveryPage()
+        #expect(fresh.candidates == [resumed] && fresh.paused.isEmpty)
+        // An old scan that still cannot finish waits for the person instead.
+        let later = ModelContext(store.container); later.autosaveEnabled = false
+        let oldJob = try #require(try later.fetch(FetchDescriptor<OfflineJobRecord>()).first)
+        let oldRow = try #require(try later.fetch(FetchDescriptor<OfflineQueuedScan>()).first)
+        oldJob.status = .needsAttention; oldJob.lastErrorCode = SharedMediaCaptureExecutionRecovery.retryLimitCode
+        oldRow.queueNeedsAttention = true; oldRow.queueLastErrorCode = oldJob.lastErrorCode
+        oldJob.updatedAt = oldJob.createdAt.addingTimeInterval(OfflineQueueRetryPolicy.pausedScanRetryLifetime)
+        oldRow.queueUpdatedAt = oldJob.updatedAt
+        try later.save()
+        let old = try await owner.captureExecutionRecoveryPage()
+        #expect(old.candidates.isEmpty && old.paused.isEmpty)
         #expect(await owner.invalidateAndAwaitForAccountTransition())
     }
 

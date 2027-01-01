@@ -19,6 +19,11 @@ enum OfflineQueueRetryPolicy {
     static let maximumMaintenanceRetryDelay: TimeInterval = 15 * 60
     static let maximumServerDirectedRetryDelay: TimeInterval = 15 * 60
     static let retryJitterFraction = 0.2
+    /// A scan paused by `maximumAutomaticRetryAttempts` starts over after this
+    /// long, until it is `pausedScanRetryLifetime` old. An outage then ends by
+    /// itself, and a scan that can never succeed does not ask forever.
+    static let pausedScanRetryInterval: TimeInterval = 30 * 60
+    static let pausedScanRetryLifetime: TimeInterval = 3 * 24 * 60 * 60
 
     static func maximumDelay(for scope: Scope) -> TimeInterval {
         switch scope {
@@ -62,6 +67,13 @@ enum OfflineQueueRetryPolicy {
             jitteredDelay(forAttempt: attempt, scope: .scanAnalysis),
             boundedServerMinimum
         )
+    }
+
+    /// The server allows three identification attempts for a scan. The second
+    /// follows quickly, which settles a single bad answer. If that one also
+    /// ends without a result, the last is kept for after a longer outage.
+    static func delayAfterEndedIdentification(forAttempt attempt: Int, resendsAfter recoveries: Int) -> TimeInterval {
+        attempt > recoveries ? pausedScanRetryInterval : delay(forAttempt: attempt)
     }
 
     static func canScheduleAutomaticRetry(currentAttempt: Int) -> Bool {

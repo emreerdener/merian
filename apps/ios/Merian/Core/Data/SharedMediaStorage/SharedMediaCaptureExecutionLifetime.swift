@@ -52,6 +52,9 @@ enum SharedMediaCaptureExecutionLifetime {
             try await requireReady(owner, scope: scope)
             return try await SharedMediaCaptureDeferredFunding.prepare(candidate, owner: owner,
                 network: network, scope: scope, canUseNetwork: canUseNetwork)
+        }, resume: { scanID, now, scope in
+            try await requireReady(owner, scope: scope)
+            _ = try await owner.resumePausedAppCapture(scanID: scanID, now: now)
         }, isCurrent: isCurrent, canUseNetwork: canUseNetwork))
     }
 

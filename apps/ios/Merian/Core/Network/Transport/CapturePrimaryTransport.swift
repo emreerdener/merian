@@ -4,6 +4,7 @@ import Foundation
 /// the logical retry executor, refreshes credentials after failure or changes routes.
 struct CapturePrimaryTransport {
     static let requestSeconds: TimeInterval = 130
+    private static let endedCode = "capture_execution_held"
     private let baseURL: String
     private let dispatcher: AuthenticatedTransportDispatcher
 
@@ -34,10 +35,17 @@ struct CapturePrimaryTransport {
         // dispatch decision. The retained owner still checks the exact claim.
         guard let response = result.response as? HTTPURLResponse else { throw MerianError.invalidResponse }
         guard response.statusCode == 200 else {
-            throw MerianError.httpError(statusCode: response.statusCode, message: "capture_completion_unavailable")
+            throw MerianError.httpError(statusCode: response.statusCode,
+                message: EdgeFunctionErrorPolicy.stableCode(responseData: result.data) ?? "capture_completion_unavailable")
         }
         guard response.mimeType?.lowercased() == "application/json",
               result.data.count <= OrdinaryInferenceCompletion.maximumBytes else { throw MerianError.invalidResponse }
         return result.data
+    }
+
+    /// The server finished this identification attempt and has no result for it.
+    static func endedWithoutResult(_ error: any Error) -> Bool {
+        guard case let MerianError.httpError(statusCode, code) = error else { return false }
+        return statusCode == 503 && code == endedCode
     }
 }

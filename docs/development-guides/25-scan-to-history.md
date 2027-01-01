@@ -116,12 +116,13 @@ Account erasure cannot compose appV2 Capture cleanup with the P1-only
 must cover all native photo, inbox, Capture and ownership/receipt liabilities
 under the accepted outer cleanup scope, then supply a distinct typed completion
 to `ScanLibraryPurgeService`. Required order is: close admission and join native
-and History borrowers; prove native cleanup; commit generic library/queue row
-deletion; erase `ReanalysisQueue` and `ReanalysisInputs`; clear preferences and
-runtime state; acknowledge library ownership cleanup. Failure retains the outer
-journal, including after child queue/job rows are gone. Inventory-mode changes,
-normal dispatch grants and Capture-only absence are not aggregate erase proof.
-The existing refusal when no qualified owner is supplied remains in force.
+and History borrowers; prove native cleanup; erase the media files those rows
+name; commit generic library/queue row deletion; erase `ReanalysisQueue` and
+`ReanalysisInputs`; clear preferences and runtime state; acknowledge library
+ownership cleanup. Failure retains the outer journal, including after child
+queue/job rows are gone. Inventory-mode changes, normal dispatch grants and
+Capture-only absence are not aggregate erase proof. The existing refusal when no
+qualified owner is supplied remains in force.
 
 ## November 21 — retained Capture editor integration candidate
 
@@ -148,6 +149,18 @@ Cold restoration reconciles the local advisory meter, including an acknowledged
 Pro resolution whose caller lost the save reply. It changes no server balance,
 provider refund or purchased-token policy. Unknown blockers remain held and
 funding waits consume no execution attempt.
+
+An accepted capture has ten automatic attempts in about three minutes, of which
+the first, fifth and ninth send it; the others only ask for a finished result.
+The server allows three identification attempts for one scan, ever. When the
+second one also ends without a result (`503 capture_execution_held`), the app
+waits 30 minutes before it sends the last, so a longer AI outage does not use
+all three at once. A scan whose ten attempts ran out is paused. The worker
+starts it over by itself after 30 minutes, for three days after the scan was
+accepted; after that, only the person's Retry does. Every round keeps the scan's
+identity and funding. Once the server has used all three attempts it refuses
+each further send, so an AI outage of more than about half an hour can still
+leave a scan without a result.
 
 Attempt 19b passed 36 focused tests, but its accepted-release and
 account-lifetime suite headers contained no executed methods. Any earlier

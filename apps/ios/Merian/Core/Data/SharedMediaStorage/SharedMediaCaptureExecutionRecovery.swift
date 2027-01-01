@@ -15,10 +15,19 @@ enum SharedMediaCaptureExecutionRecovery {
         var dispatch: SharedMediaCaptureExecutionIntent.Dispatch?
     }
 
+    /// A scan whose automatic attempts ran out. It starts over at `resumeAt`.
+    struct Paused: Equatable, Sendable {
+        let scanID: UUID
+        let resumeAt: Date
+    }
+
     struct Page: Equatable, Sendable {
         let candidates: [Candidate]
         let nextCursor: String?
+        var paused: [Paused] = []
     }
+
+    static let retryLimitCode = "automatic_retry_limit_reached"
 
     static let pageSize = 32
 
@@ -40,7 +49,7 @@ enum SharedMediaCaptureExecutionRecovery {
         }
         query.fetchLimit = pageSize + 1
         let rows = try context.fetch(query)
-        var candidates: [Candidate] = []
+        var candidates: [Candidate] = [], paused: [Paused] = []
         for row in rows.prefix(pageSize) {
             try Task.checkCancellation()
             let scanID = try uuid(row.id)
@@ -58,7 +67,13 @@ enum SharedMediaCaptureExecutionRecovery {
             let job = try SharedMediaCaptureCompletionReadback.job(saved.submission, context: context)
             guard let status = OfflineJobStatus(rawValue: job.statusRaw) else { throw SharedMediaStorageFailure.conflict }
             switch status {
-            case .complete, .needsAttention: continue
+            case .complete: continue
+            case .needsAttention:
+                let resumeAt = job.updatedAt.addingTimeInterval(OfflineQueueRetryPolicy.pausedScanRetryInterval)
+                if job.lastErrorCode == retryLimitCode,
+                   resumeAt < job.createdAt.addingTimeInterval(OfflineQueueRetryPolicy.pausedScanRetryLifetime) {
+                    paused.append(.init(scanID: scanID, resumeAt: resumeAt))
+                }
             case .cancelled: throw SharedMediaStorageFailure.conflict
             case .pending, .running, .waiting:
                 try requireQueueState(row, job: job)
@@ -67,7 +82,7 @@ enum SharedMediaCaptureExecutionRecovery {
         }
         try files.check()
         guard try authority.header(container) == before, !context.hasChanges else { throw SharedMediaStorageFailure.stale }
-        return .init(candidates: candidates, nextCursor: rows.count > pageSize ? rows[pageSize - 1].id : nil)
+        return .init(candidates: candidates, nextCursor: rows.count > pageSize ? rows[pageSize - 1].id : nil, paused: paused)
     }
 
     /// Requalify the exact claimed job and all upload acknowledgements under
@@ -173,9 +188,9 @@ enum SharedMediaCaptureExecutionRecovery {
         }
     }
 
-    /// The person's own retry of a paused scan. It starts a fresh automatic
-    /// budget under the same scan, generation and funding, as the legacy queue
-    /// does. A claimed attempt keeps its owner and is never reset here.
+    /// The person's own retry of a paused scan, or the scheduled one an outage
+    /// left behind. It starts a fresh automatic budget under the same scan,
+    /// generation and funding, as the legacy queue does. A claimed attempt keeps its owner and is never reset here.
     static func retryNow(scanID: UUID, now: Date, container: ModelContainer,
                          authority: SharedMediaNativeAppOperationAuthority,
                          files: SharedMediaCaptureArtifactFiles,
@@ -215,7 +230,7 @@ enum SharedMediaCaptureExecutionRecovery {
             let retriesRemain = OfflineQueueRetryPolicy.canScheduleAutomaticRetry(currentAttempt: claimed.attemptCount)
             job.status = retriesRemain ? .waiting : .needsAttention
             job.nextRunAt = retriesRemain ? due : nil
-            job.lastErrorCode = retriesRemain ? "capture_execution_retry" : "automatic_retry_limit_reached"
+            job.lastErrorCode = retriesRemain ? "capture_execution_retry" : retryLimitCode
             job.lastErrorMessage = nil // Never persist a response body or private transport diagnostic.
         }
     }

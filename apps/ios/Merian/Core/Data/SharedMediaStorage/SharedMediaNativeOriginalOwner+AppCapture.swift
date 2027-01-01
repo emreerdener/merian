@@ -168,6 +168,12 @@ extension SharedMediaNativeOriginalOwner {
             try await captureSettlementWorkflow { try await $0.postponeAppCaptureExecution(candidate, until: due) }
         }
     }
+    /// The worker's own restart of a scan it paused during an outage.
+    func resumePausedAppCapture(scanID: UUID, now: Date) async throws -> SharedMediaCaptureExecutionRecovery.Candidate {
+        try await withCapturePersistence(scanID: scanID) { [self] in
+            try await captureSettlementWorkflow { try await $0.retryAppCapture(scanID: scanID, now: now) }
+        }
+    }
     /// The person's own retry or delete of an unfinished scan. Neither
     /// interrupts a request that is on the network for that same scan.
     @discardableResult
