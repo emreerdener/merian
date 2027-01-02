@@ -167,8 +167,8 @@ final class LibraryMediaRestorer {
     /// Scans that failed wait behind the others, so they cannot hold up a pass.
     private var failed: Set<String> = []
 
-    init(loader: ObservationHistoryMediaLoader = .init(), documents: URL = .documentsDirectory) {
-        self.loader = loader
+    init(loader: ObservationHistoryMediaLoader? = nil, documents: URL = .documentsDirectory) {
+        self.loader = loader ?? ObservationHistoryMediaLoader()
         self.documents = documents
     }
 
