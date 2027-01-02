@@ -54,8 +54,11 @@ enum IdentificationHistoryPresentation {
         let provenance = display?.identificationProvenanceData.map(IdentificationResultProvenance.init(storedData:))
         let confidence = ConfidenceBadgePresentation.scored(confidenceScore: display?.confidenceScore,
             inferenceTier: display?.inferenceTier, provenance: provenance)
+            // Without a comparable score, a reviewed version states its decision
+            // as Identification does, never "Needs review" beside its banner.
             ?? .resolve(confidenceScore: display?.confidenceScore, inferenceTier: display?.inferenceTier,
-                provenance: provenance, hasUserOverride: false, isUserConfirmed: false, analyzingPhrase: nil)
+                provenance: provenance, hasUserOverride: false, isUserConfirmed: entry.authority?.confirmed == true,
+                analyzingPhrase: nil, review: entry.authority.map { LocalAIIdentificationReview(authority: $0.aiReview) } ?? .init())
         return IdentificationHistoryRow(id: entry.result.analysisID, title: String(title.prefix(200)),
             scientificName: scientific.map { String($0.prefix(200)) }, completedAt: entry.result.completedAt,
             confidence: confidence.isVisible ? confidence.label : nil, review: review(entry.authority, biological: biological),

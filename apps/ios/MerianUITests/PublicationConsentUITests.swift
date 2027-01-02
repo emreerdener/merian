@@ -37,6 +37,10 @@ import XCTest
         XCTAssertTrue(undo.isHittable)
         XCTAssertFalse(app.buttons[history ? "HistoryConfirmPrimary" : "IdentificationConfirm"].exists)
         XCTAssertFalse(app.buttons[history ? "HistoryReject" : "IdentificationIncorrect"].exists)
+        if history {
+            XCTAssertTrue(app.staticTexts[rejected ? "Incorrect" : "Confirmed"].exists,
+                          "A reviewed version without a percentage must not still read Needs review.")
+        }
         if rejected && history {
             XCTAssertTrue(app.buttons["IdentificationCommunityAction"].exists)
             XCTAssertTrue(app.buttons["IdentificationReanalysisAction"].exists)
