@@ -81,9 +81,9 @@ final class NativeLibraryCleanup {
             validateAuthorization: { scope.permitsLibraryPurge(in: modelContext.container) })
     }
 
-    private func purgeAcceptedLibrary(modelContext: ModelContext, authorization: SharedMediaNativeErasureAuthorization,
-                                      resetDerivedState: @MainActor () -> Void,
-                                      validateAuthorization: @MainActor @escaping () -> Bool) async -> Bool {
+    func purgeAcceptedLibrary(modelContext: ModelContext, authorization: SharedMediaNativeErasureAuthorization,
+                              resetDerivedState: @MainActor () -> Void,
+                              validateAuthorization: @MainActor @escaping () -> Bool) async -> Bool {
         guard validateAuthorization(), offlineQueueManager.modelContext?.container === modelContext.container else { return false }
         // Shipping legacy composition has no native startup admission. Its
         // existing purge still refuses every native liability before mutation.
@@ -93,8 +93,8 @@ final class NativeLibraryCleanup {
             return false
         }
         guard let startup = admitted else {
-            return await purgeGenericLibrary(modelContext: modelContext, resetDerivedState: resetDerivedState,
-                validateAuthorization: validateAuthorization)
+            return await purgeGenericLibrary(modelContext: modelContext, authorization: authorization,
+                resetDerivedState: resetDerivedState, validateAuthorization: validateAuthorization)
         }
         do {
             try startup.check()
@@ -111,7 +111,7 @@ final class NativeLibraryCleanup {
                 guard validateAuthorization() else { return false }
                 do { try startup.check(); try completion.validate(in: startup.container); return true } catch { return false }
             }
-            guard valid(), await purgeGenericLibrary(modelContext: modelContext,
+            guard valid(), await purgeGenericLibrary(modelContext: modelContext, authorization: authorization,
                 resetDerivedState: resetDerivedState, validateAuthorization: valid), valid() else { return false }
             return true
         } catch {
@@ -137,13 +137,20 @@ final class NativeLibraryCleanup {
             authorization: authorization, runtimeCheckpoint: runtimeCheckpoint)
     }
 
-    private func purgeGenericLibrary(modelContext: ModelContext, resetDerivedState: @MainActor () -> Void,
+    /// Signing out clears the library but leaves its media files: a file here can
+    /// be the only copy, and signing back in shows it again. Deleting the account
+    /// erases every media file the app saved.
+    private func purgeGenericLibrary(modelContext: ModelContext, authorization: SharedMediaNativeErasureAuthorization,
+                                     resetDerivedState: @MainActor () -> Void,
                                      validateAuthorization: @MainActor () -> Bool) async -> Bool {
+        var erasesMedia = false
+        if case .accountDeletion = authorization { erasesMedia = true }
         #if DEBUG
         if let qualification = erasureQualification {
             return await scanRepository.purgeAllData(modelContext: modelContext, userDefaults: qualification.defaults,
                 resetDerivedState: resetDerivedState, resetRuntimeState: qualification.resetRuntime,
                 validateAuthorization: validateAuthorization, eraseMedia: {
+                    guard erasesMedia else { return }
                     await FileIOActor(documents: qualification.documents, temporaryDirectory: qualification.documents)
                         .eraseLibraryMedia(named: $0)
                 }, eraseReanalysis: {
@@ -154,7 +161,7 @@ final class NativeLibraryCleanup {
         #endif
         return await scanRepository.purgeAllData(modelContext: modelContext, resetDerivedState: resetDerivedState,
             validateAuthorization: validateAuthorization,
-            eraseMedia: { await FileIOActor.shared.eraseLibraryMedia(named: $0) })
+            eraseMedia: { if erasesMedia { await FileIOActor.shared.eraseLibraryMedia(named: $0) } })
     }
 
     #if DEBUG

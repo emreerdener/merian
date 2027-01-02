@@ -159,34 +159,38 @@ native-liability rejection. See the
 The coordinator then awaits `ScanRepository.purgeAllData`, which resets derived
 state and delegates to `ScanLibraryPurgeService`. Under the existing Auth
 transition/recovery barrier, the service suspends and drains local reanalysis
-receipt cleanup and checks media liabilities. It then erases every photo, video
-and sound file that a saved or queued scan names, because those rows hold the
-only names, and deletes every supported library row. Last, it awaits erasure of
-the private `ReanalysisQueue` and `ReanalysisInputs` namespaces. In the live
-composition `FileIOActor.eraseLibraryMedia` also removes app-named media in
-Documents whose scan is already gone. A file that cannot be removed is logged
-and never blocks the account cleanup. The reanalysis file owner takes the
-exclusive Documents root lock shared by writers, recovery and child cleanup, and
-removes orphaned files without following symlinks or touching other Documents
-content. A failed reanalysis file erasure retains the account cleanup barrier;
-preferences, runtime reset and recovery-marker retirement do not advance. Retry
-repeats the idempotent purge. Only after database and file erasure succeed does
-verified `Core/Preferences/AccountScopedPreferences` cleanup run, followed by
-the injected `AccountScopedRuntimeState` reset. The schema-inventory test keeps
-row erasure exhaustive; purge tests cover file failure and ordering. This does
-not replace the SQLite store file, and files the app did not name stay in
-Documents. Scoped sign-out additionally revalidates its exact journal authority
-around cleanup suspension and at the repository completion boundary, before
-derived-state/restoration reset. The Auth composition acknowledges terminal held
-hosts only after that complete success. See the
+receipt cleanup and checks media liabilities. Account deletion then erases every
+photo, video and sound file that a saved or queued scan names, because those
+rows hold the only names. `FileIOActor.eraseLibraryMedia` also removes every
+other app-named media file in Documents, including files an earlier sign-out
+kept, whichever account saved them. A file that cannot be removed is logged and
+never blocks the account cleanup. Sign-out erases no media file: one can be the
+only copy, and nothing on screen reaches it until its account signs in again.
+Both then delete every supported library row and await erasure of the private
+`ReanalysisQueue` and `ReanalysisInputs` namespaces. The reanalysis file owner
+takes the exclusive Documents root lock shared by writers, recovery and child
+cleanup, and removes orphaned files without following symlinks or touching other
+Documents content. A failed reanalysis file erasure retains the account cleanup
+barrier; preferences, runtime reset and recovery-marker retirement do not
+advance. Retry repeats the idempotent purge. Only after database and file
+erasure succeed does verified `Core/Preferences/AccountScopedPreferences`
+cleanup run, followed by the injected `AccountScopedRuntimeState` reset. The
+schema-inventory test keeps row erasure exhaustive; purge tests cover file
+failure and ordering. This does not replace the SQLite store file, and files the
+app did not name stay in Documents. Scoped sign-out additionally revalidates its
+exact journal authority around cleanup suspension and at the repository
+completion boundary, before derived-state/restoration reset. The Auth
+composition acknowledges terminal held hosts only after that complete success.
+See the
 [guest transition contract](../../../../../docs/backend-and-data/21-guest-library-transitions.md)
 and `ScanRepositoryPurgeTests` for the scope-loss/retry regression.
-`NativeErasureParentTests` additionally exercises the public deletion adapter,
-consumer-exit blocking, native-terminal plus History-file failure, fresh
-coordinator retry, and parent changes across awaited cleanup. The repository
-forwards the file-erasure dependency to the service; its live default remains
-the real History namespace owner. Isolated adapter qualification is DEBUG and
-test-execution gated and does not enable native feature installation.
+`NativeErasureParentTests` additionally proves that only account deletion erases
+saved media and exercises the public deletion adapter, consumer-exit blocking,
+native-terminal plus History-file failure, fresh coordinator retry, and parent
+changes across awaited cleanup. The repository forwards the file-erasure
+dependency to the service; its live default remains the real History namespace
+owner. Isolated adapter qualification is DEBUG and test-execution gated and does
+not enable native feature installation.
 
 V50 introduced `OfflineQueuedScanGoalHint`, a scan-keyed companion that stores
 the optional standard-outing and checklist-item IDs selected in a qualifying

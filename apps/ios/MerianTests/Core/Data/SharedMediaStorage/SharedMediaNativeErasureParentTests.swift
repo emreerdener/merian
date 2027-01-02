@@ -91,9 +91,11 @@ struct NativeErasureParentTests {
         #expect(retry.nativeMediaLifecycle.libraryCleanup.acknowledgeDeletionPurge(for: retry.supabaseManager, scope: scope))
     }
 
-    /// The scans' own copies live in Documents, outside the private store.
-    @Test func accountDeletionErasesEveryFileTheLibrarySaved() async throws {
-        let fixture = try Fixture(deletion: true)
+    /// The scans' own copies live in Documents, outside the private store. One can
+    /// be the only copy, so signing out leaves them all where they are.
+    @Test(arguments: [true, false])
+    func onlyAccountDeletionErasesTheFilesTheLibrarySaved(deletion: Bool) async throws {
+        let fixture = try Fixture(deletion: deletion)
         _ = try await fixture.prepareSources(capture: .afterMarker)
         let suite = "merian.tests.native-erasure-media." + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
@@ -115,13 +117,13 @@ struct NativeErasureParentTests {
         record.coverImagePath = cover
         let queued = OfflineQueuedScan(); queued.inferenceImagePaths = [waiting]
         context.insert(record); context.insert(queued); try context.save()
-        let scope = try fixture.deletionScope()
         let coordinator = try fixture.coordinator(documents: documents, defaults: defaults, beforeHistory: {}, resetRuntime: {})
-        #expect(await coordinator.nativeMediaLifecycle.libraryCleanup.purgeLibraryForAccountDeletion(
-            modelContext: ModelContext(fixture.container), scope: scope, resetDerivedState: {}))
+        #expect(await coordinator.nativeMediaLifecycle.libraryCleanup.purgeAcceptedLibrary(
+            modelContext: ModelContext(fixture.container), authorization: fixture.authorization,
+            resetDerivedState: {}, validateAuthorization: { true }))
         #expect(try ModelContext(fixture.container).fetchCount(FetchDescriptor<LocalScanRecord>()) == 0)
         for name in [photo, older, video, thumbnail, sound, recording, cover, waiting] + orphans {
-            #expect(!FileManager.default.fileExists(atPath: documents.appendingPathComponent(name).path), "\(name)")
+            #expect(FileManager.default.fileExists(atPath: documents.appendingPathComponent(name).path) == !deletion, "\(name)")
         }
         #expect(FileManager.default.fileExists(atPath: documents.appendingPathComponent(other).path))
     }
@@ -669,7 +671,7 @@ struct NativeErasureParentTests {
         let deletionMarker = AccountDeletionCleanupMarker(phase: .cleanupPending, operationID: UUID())
         var scopeCurrent = true, runtimeCurrent = true
         var runtimeHook: (() throws -> Void)?
-        private var authorization: SharedMediaNativeErasureAuthorization!
+        private(set) var authorization: SharedMediaNativeErasureAuthorization!
 
         init(deletion: Bool = false, createParent: Bool = true) throws {
             self.deletion = deletion

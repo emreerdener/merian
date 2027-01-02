@@ -3,9 +3,11 @@
 Guest A persists across launches. Linking a new Apple or Google account retains
 A's identity; signing into an existing account transfers A through the existing
 provider-bound merge protocol. A completed sign-out clears the local private
-library and creates guest B. Cross-device restoration requires signing into the
-same permanent account. Guest-only device transfer and recovery through backups
-are not promised.
+library and creates guest B. It leaves the photo, video and sound files the app
+saved in Documents, where guest B cannot see them, because a file can be the
+only copy. Deleting an account erases all of them. Cross-device restoration
+requires signing into the same permanent account. Guest-only device transfer and
+recovery through backups are not promised.
 
 ## Ownership and completion inventory
 
