@@ -65,7 +65,12 @@ final class ProfileViewModel {
     var displayNameUpdateErrorMessage: String?
     var avatarUpdateErrorMessage: String?
     var isUpdatingAvatar = false
-    
+    /// True from the tap, so the account cover appears before any work starts.
+    private(set) var isSigningOut = false
+    private(set) var isAccountLoaded = false
+    /// The account the names and counts above belong to.
+    @ObservationIgnored private var loadedAccountID: String?
+
     let supabase = SupabaseManager.shared
     
     // MARK: - Auth & Profile State Map
@@ -144,7 +149,9 @@ final class ProfileViewModel {
     
     @discardableResult
     func signOut() async -> Bool {
-        await supabase.transitionToGhostSession()
+        isSigningOut = true
+        defer { isSigningOut = false }
+        return await supabase.transitionToGhostSession()
     }
 
     @discardableResult
@@ -183,6 +190,26 @@ final class ProfileViewModel {
                 }
             }
         }
+    }
+
+    /// Loads the current account. Another account's name never stays on screen.
+    func loadAccount() async {
+        let accountID = currentUserId
+        isAccountLoaded = false
+        if loadedAccountID != accountID {
+            loadedAccountID = accountID
+            publicUsername = nil
+            publicAuthorName = nil
+            publicIdentitySource = nil
+            publicAvatarUrl = nil
+            socialStats = nil
+        }
+        async let identity: Void = fetchPublicIdentity()
+        await fetchSocialStats()
+        await identity
+        // Requests are refused while the account is changing.
+        guard !Task.isCancelled, !isAuthTransitionInProgress, currentUserId == accountID else { return }
+        isAccountLoaded = true
     }
 
     func fetchPublicIdentity() async {

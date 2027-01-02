@@ -110,6 +110,9 @@ extension CaptureWorkspaceViewModel {
             ) else {
                 return .rejected(reason: .targetUnavailable)
             }
+        case .profile:
+            clearExplorePresentationRoute()
+            activeSheet = .profile
         case .nonBiologicalScans:
             handleScansLibraryRoute(showsNonBiologicalCollection: true)
         case .scansLibrary:

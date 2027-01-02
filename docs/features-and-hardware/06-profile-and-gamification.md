@@ -668,8 +668,21 @@ implicit discard action. A refused change reopens photo storage for the same
 account, so the listed captures can be retried or deleted straight away. After
 commitment, **Try again** resumes a sign-out that stopped.
 `LibraryTransitionPresentationDependencies` owns the live route, queue retry,
-synchronization and restoration-snapshot adapters; the overlay and
-pending-change view retain presentation state.
+synchronization, restoration-snapshot and profile-opening adapters; the cover
+and pending-change view retain presentation state.
+
+One account cover serves every step of signing in and signing out. It has its
+own window above all sheets, so screens that open and close while the account
+changes are never seen.
+
+| Account change | Appears                                        | Leaves                                                                                                                                                                                      |
+| -------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Signing out    | At the tap, before pending changes are checked | When sign-out ends. A refused sign-out returns to the same screen with its explanation.                                                                                                     |
+| Signing in     | When Apple or Google hands sign-in back        | On Profile, once its name, counts and library have loaded, or after eight seconds while a large library keeps loading. An account that still needs the consent page sees that page instead. |
+
+The cover never becomes the key window, because Apple and Google present their
+sign-in screens there. `ProfileViewModel.loadAccount()` clears the previous
+account's name and counts before loading the next account's.
 
 During pending transfer, **Retry transfer** resumes recovery and **Contact
 support** is available for needs-attention status. The covered library cannot be

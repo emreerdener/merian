@@ -1,6 +1,7 @@
 @testable import Merian
 import SwiftData
 import Testing
+import UIKit
 
 @Suite("Library account startup presentation")
 @MainActor
@@ -48,6 +49,55 @@ struct LibraryAccountRecoveryPresentationTests {
         #expect(presentation(required: true, generation: 2, awaitingRefresh: true) == .recoveryRequired)
     }
 
+    @Test func oneCoverRunsFromTheTapUntilSignOutEnds() {
+        #expect(cover(isSigningOut: true) == .signingOut)
+        #expect(cover(isSigningOut: true, transition: .signOut, phase: .preparing) == .signingOut)
+        #expect(cover(isSigningOut: true, transition: .recovery, phase: .finalizing) == .signingOut)
+        #expect(cover() == nil)
+    }
+
+    @Test func signInCoverWaitsForAppleOrGoogleToLeaveTheScreen() {
+        #expect(cover(transition: .oauth(.google), phase: .preparing) == nil)
+        #expect(cover(transition: .oauth(.google), phase: .awaitingProvider) == nil)
+        for phase: AuthTransitionPhase in [.installingSession, .bindingPurchases, .finalizing] {
+            #expect(cover(transition: .oauth(.apple), phase: phase) == .signingIn)
+        }
+        // The same screen stays while the profile opens behind it.
+        #expect(cover(isFinishingSignIn: true) == .signingIn)
+        #expect(cover(isFinishingSignIn: true, transferBlocks: true) == .movingLibrary(needsAttention: false))
+        #expect(cover(transferBlocks: true, needsAttention: true) == .movingLibrary(needsAttention: true))
+        // Starting a guest in the background never covers the camera.
+        #expect(cover(transition: .anonymousBootstrap, phase: .installingSession) == nil)
+    }
+
+    @Test func coverStaysAboveSheetsWithoutTakingTheSignInWindow() async throws {
+        func covers() -> [UIWindow] {
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+                .filter { $0.windowLevel > .normal && $0.windowLevel < .statusBar && !$0.isHidden }
+        }
+        let window = AccountCoverWindow()
+        let view = { (cover: AccountCover) in
+            AccountCoverView(state: .init(cover: cover, isWorking: true, owner: nil)) { }
+        }
+        #expect(covers().isEmpty)
+        window.show(view(.signingIn))
+        window.show(view(.movingLibrary(needsAttention: false)))
+        let shown = try #require(covers().first)
+        #expect(covers().count == 1)
+        #expect(!shown.isKeyWindow && !shown.canBecomeKey)
+        window.hide()
+        await LibraryTransitionPresentationDependencies.wait(until: .now + .seconds(5)) { covers().isEmpty }
+        #expect(covers().isEmpty)
+    }
+
+    @Test func finishingSignInNeverWaitsPastItsLimit() async {
+        let started = ContinuousClock.now
+        await LibraryTransitionPresentationDependencies.wait(until: started + .milliseconds(300)) { false }
+        #expect(ContinuousClock.now - started >= .milliseconds(300))
+        await LibraryTransitionPresentationDependencies.wait(until: started + .seconds(600)) { true }
+        #expect(ContinuousClock.now - started < .seconds(60))
+    }
+
     /// Outside that database the review sheet's queries stay empty, so it says
     /// nothing is pending while the account change is still refused.
     @Test func reviewSheetIsAttachedInsideTheLibraryDatabase() throws {
@@ -82,6 +132,24 @@ struct LibraryAccountRecoveryPresentationTests {
         let saved = LibraryMutationInventory.SavedWork(scanIDs: ["waiting"], jobIDs: ["scan-ingestion:waiting", "history"])
         #expect(LibraryPendingChangesView.unsentScans(scans, jobs: jobs, saved: saved).isEmpty)
         #expect(LibraryPendingChangesView.otherChanges(jobs, scans: scans, saved: saved).map(\.id) == ["scan-ingestion:orphan"])
+    }
+
+    private func cover(
+        isSigningOut: Bool = false,
+        isFinishingSignIn: Bool = false,
+        transferBlocks: Bool = false,
+        needsAttention: Bool = false,
+        transition: AuthTransitionKind? = nil,
+        phase: AuthTransitionPhase? = nil
+    ) -> AccountCover? {
+        .resolve(
+            isSigningOut: isSigningOut,
+            isFinishingSignIn: isFinishingSignIn,
+            transferBlocksLibrary: transferBlocks,
+            transferNeedsAttention: needsAttention,
+            transition: transition,
+            phase: phase
+        )
     }
 
     private func presentation(

@@ -240,8 +240,9 @@ a Close action back to Capture. Private deep links enter Scans recovery before
 reading retained records. Before the initial SDK event, during its expired-cache
 refresh, or during anonymous bootstrap, the private destination shows progress
 instead of premature sign-in instructions. Confirmed recovery offers the
-existing account providers. Committed sign-out and pending transfer keep their
-separate global barriers and also prevent private destination access.
+existing account providers. Signing in, signing out and a pending transfer share
+one account cover above every sheet. Committed sign-out and pending transfer
+also keep private destination content unmounted beneath it.
 
 `CaptureDraftSession` distinguishes unowned fresh media from an account-bound
 draft. An unowned capture may bind to its first resolved identity; account-owned

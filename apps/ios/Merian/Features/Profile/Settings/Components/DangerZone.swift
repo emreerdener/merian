@@ -15,7 +15,7 @@ struct DangerZone: View {
         _showDeleteConfirmation = showDeleteConfirmation
         _viewModel = State(
             initialValue: SettingsSignOutViewModel(
-                dependencies: .live(supabase: supabase)
+                dependencies: .live
             )
         )
     }

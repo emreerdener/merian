@@ -30,6 +30,20 @@ struct ProfileViewModelTests {
         #expect(viewModel.displayName == "Explorer")
     }
 
+    @Test("Loading an account forgets the previous one")
+    func testLoadingAccountForgetsPreviousName() async throws {
+        let viewModel = ProfileViewModel()
+        try #require(viewModel.currentUserId == nil && !viewModel.isAuthTransitionInProgress)
+        viewModel.publicAuthorName = "River Wren"
+        viewModel.publicUsername = "riverwren"
+
+        await viewModel.loadAccount()
+
+        #expect(viewModel.publicAuthorName == nil)
+        #expect(viewModel.publicUsername == nil)
+        #expect(viewModel.isAccountLoaded)
+    }
+
     @Test("Sign-out messaging distinguishes auth closure from purchase sync")
     func testSignOutPresentationPolicy() {
         #expect(

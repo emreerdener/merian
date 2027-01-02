@@ -73,13 +73,13 @@ struct SettingsSignOutDependencies {
     let isPurchaseContinuityPending: @MainActor () -> Bool
     let transitionToGhostSession: @MainActor () async -> Bool
 
-    static func live(supabase: SupabaseManager) -> Self {
+    static var live: Self {
         Self(
             isPurchaseContinuityPending: {
                 RevenueCatManager.shared.isPurchaseIdentityHandoffPending
             },
             transitionToGhostSession: {
-                await supabase.transitionToGhostSession()
+                await AppDIContainer.shared.profileViewModel.signOut()
             }
         )
     }

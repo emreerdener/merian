@@ -6,6 +6,7 @@ extension AppRoute {
         case (.proAccessRequired, .proAccessRequired),
              (.fieldTrips, .fieldTrips),
              (.recallLastFind, .recallLastFind),
+             (.profile, .profile),
              (.nonBiologicalScans, .nonBiologicalScans),
              (.scansLibrary, .scansLibrary),
              (.processExternalImageImports, .processExternalImageImports),
@@ -59,7 +60,7 @@ extension AppRoute {
         switch self {
         case .scan, .communityIdentification, .achievement, .captureGoal,
              .fieldTrips, .recallLastFind, .refinement, .historicalReanalysis, .nonBiologicalScans,
-             .scansLibrary, .scansLibraryRecovery, .proAccessRequired:
+             .profile, .scansLibrary, .scansLibraryRecovery, .proAccessRequired:
             return true
         case .explorePost, .speciesDictionary, .identifyNature, .openScanner,
              .processExternalImageImports, .externalImageImportFailed:

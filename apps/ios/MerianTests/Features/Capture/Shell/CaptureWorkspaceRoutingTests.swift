@@ -329,6 +329,20 @@ extension CaptureWorkspaceViewModelRefinementTests {
         XCTAssertNil(viewModel.pendingScansRecoveryContext)
     }
 
+    func testProfileRouteReplacesTheOpenSheet() async throws {
+        let viewModel = CaptureWorkspaceViewModel(
+            diContainer: AppDIContainer.preview,
+            preparedImageLoader: { _ in nil },
+            prewarmHeadersOnInit: false,
+            initialActiveSheet: .explore
+        )
+
+        deliverRoute(.profile, source: .internalUserAction, to: viewModel)
+        try await waitUntil { viewModel.activeSheet == .profile }
+
+        XCTAssertNotNil(viewModel.activePresentation?.routeRequestID)
+    }
+
     func testProfileRecoveryRouteRejectsMismatchedOwnerWithoutStalling() async throws {
         let context = ExploreMediaRecoveryRouteContext(
             ownerUserId: "5d8372cc-1078-49a4-af27-e32d10290bad"

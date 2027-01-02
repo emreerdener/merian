@@ -34,8 +34,7 @@ struct UserProfile: View {
             }
         }
         .task(id: profileViewModel.currentUserId) {
-            await profileViewModel.fetchPublicIdentity()
-            await profileViewModel.fetchSocialStats()
+            await profileViewModel.loadAccount()
         }
         .sheet(item: sheetPresentationBinding) { presentation in
             sheetContent(presentation)

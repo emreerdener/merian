@@ -38,7 +38,7 @@ struct LibraryAccountAccessView<Content: View>: View {
 
     private var presentation: LibraryAccountRecoveryPresentation {
         .resolve(
-            recoveryRequired: supabase.libraryAccountRecoveryRequired || transitionBlocksLibrary,
+            recoveryRequired: supabase.libraryAccountRecoveryRequired,
             authSessionGeneration: supabase.authSessionGeneration,
             hasCachedSessionAwaitingRefresh: supabase.hasCachedSessionAwaitingRefresh,
             activeTransitionKind: supabase.activeAuthTransition?.token.kind
@@ -46,12 +46,13 @@ struct LibraryAccountAccessView<Content: View>: View {
     }
 
     var body: some View {
-        if let title, presentation != .none {
+        if title != nil, transitionBlocksLibrary {
+            // The account cover is above this sheet and owns every action.
+            Color(.systemBackground).ignoresSafeArea()
+        } else if let title, presentation != .none {
             NavigationStack {
                 VStack(spacing: 16) {
-                    if transitionBlocksLibrary {
-                        ProgressView("Finishing library changes")
-                    } else if presentation == .restoringSession {
+                    if presentation == .restoringSession {
                         ProgressView("Restoring your library")
                     } else {
                         Text("Recover your library account").font(.headline)
@@ -72,26 +73,68 @@ struct LibraryAccountAccessView<Content: View>: View {
                     }
                 }
             }
-            .transformEnvironment(\.isEnabled) { [transitionBlocksLibrary] enabled in
-                enabled = enabled || transitionBlocksLibrary
-            }
         } else {
             content()
         }
     }
 }
 
+/// Signing in and signing out share one cover, from the moment the account
+/// starts to change until the next screen is ready.
+enum AccountCover: Equatable {
+    case signingIn
+    case signingOut
+    /// Signed in, while the guest library still has to move to this account.
+    case movingLibrary(needsAttention: Bool)
+
+    static func resolve(
+        isSigningOut: Bool,
+        isFinishingSignIn: Bool,
+        transferBlocksLibrary: Bool,
+        transferNeedsAttention: Bool,
+        transition: AuthTransitionKind?,
+        phase: AuthTransitionPhase?
+    ) -> Self? {
+        if isSigningOut { return .signingOut }
+        if transferBlocksLibrary { return .movingLibrary(needsAttention: transferNeedsAttention) }
+        return isFinishingSignIn || isCompletingSignIn(transition, phase: phase) ? .signingIn : nil
+    }
+
+    /// Apple or Google keeps the screen until it hands sign-in back.
+    static func isCompletingSignIn(_ transition: AuthTransitionKind?, phase: AuthTransitionPhase?) -> Bool {
+        guard case .oauth = transition, let phase else { return false }
+        return phase != .preparing && phase != .awaitingProvider
+    }
+}
+
 struct LibraryTransitionPresentation: ViewModifier {
+    @Environment(ProfileViewModel.self) private var profile
     @Bindable var supabase: SupabaseManager
     var dependencies: LibraryTransitionPresentationDependencies = .live
     @State private var reviewsPendingChanges = false
-
-    private var transferBlocksLibrary: Bool {
-        supabase.libraryTransferBlocksLibrary
-    }
+    @State private var isFinishingSignIn = false
+    @State private var coverWindow = AccountCoverWindow()
 
     private var blocksLibrary: Bool {
-        supabase.librarySignOutRecoveryPending || transferBlocksLibrary
+        supabase.librarySignOutRecoveryPending || supabase.libraryTransferBlocksLibrary
+    }
+
+    private var isCompletingSignIn: Bool {
+        AccountCover.isCompletingSignIn(supabase.activeAuthTransition?.token.kind, phase: supabase.activeAuthTransition?.phase)
+    }
+
+    private var coverState: AccountCoverState? {
+        AccountCover.resolve(
+            isSigningOut: profile.isSigningOut || supabase.librarySignOutRecoveryPending,
+            isFinishingSignIn: isFinishingSignIn,
+            transferBlocksLibrary: supabase.libraryTransferBlocksLibrary,
+            transferNeedsAttention: supabase.libraryTransferResult == .needsAttention,
+            transition: supabase.activeAuthTransition?.token.kind,
+            phase: supabase.activeAuthTransition?.phase
+        ).map {
+            .init(cover: $0, isWorking: profile.isSigningOut || isFinishingSignIn || supabase.isAuthTransitionInProgress,
+                  owner: supabase.currentUser?.id)
+        }
     }
 
     func body(content: Content) -> some View {
@@ -100,29 +143,21 @@ struct LibraryTransitionPresentation: ViewModifier {
             .allowsHitTesting(!blocksLibrary)
             .accessibilityHidden(blocksLibrary)
             .overlay {
-                if supabase.librarySignOutRecoveryPending {
-                    LibrarySignOutProgressView(isWorking: supabase.isAuthTransitionInProgress) {
-                        Task { await supabase.resumeLibrarySignOut() }
+                // Keeps the outgoing library hidden while the cover fades.
+                if blocksLibrary { Color(.systemBackground).ignoresSafeArea() }
+            }
+            .onChange(of: coverState, initial: true) { _, state in
+                guard let state else { return coverWindow.hide() }
+                coverWindow.show(AccountCoverView(state: state) {
+                    if state.cover == .signingOut {
+                        await supabase.resumeLibrarySignOut()
+                    } else {
+                        await supabase.retryLibraryTransfer()
                     }
-                } else if transferBlocksLibrary {
-                    VStack(spacing: 16) {
-                        Text("Signed in; finishing library transfer").font(.headline)
-                        Text(supabase.libraryTransferResult == .needsAttention
-                             ? "Transfer needs attention. Contact support before changing accounts. Recovery information is retained on this device."
-                             : "Your library will be available after the transfer finishes.")
-                        Button("Retry transfer") { Task { await supabase.retryLibraryTransfer() } }
-                        if let owner = supabase.currentUser?.id {
-                            DeviceResetButton(purpose: .continueWithoutTransfer(owner: owner))
-                        }
-                        if supabase.libraryTransferResult == .needsAttention,
-                           let supportURL = URL(string: "mailto:\(PublicBrand.supportEmail)") {
-                            Link("Contact support", destination: supportURL)
-                        }
-                    }
-                    .padding()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.background)
-                }
+                })
+            }
+            .onChange(of: isCompletingSignIn) { _, isCompleting in
+                if isCompleting { isFinishingSignIn = true } else { Task { await finishSignIn() } }
             }
             .task {
                 if supabase.librarySignOutRecoveryPending {
@@ -150,41 +185,95 @@ struct LibraryTransitionPresentation: ViewModifier {
                 LibraryPendingChangesView(supabase: supabase, dependencies: dependencies)
             }
     }
+
+    /// A sign-in that did not succeed returns to the screen it started from.
+    private func finishSignIn() async {
+        if let user = supabase.currentUser, !user.isAnonymous, supabase.libraryTransitionIssue == nil {
+            await dependencies.finishSignIn(user.id)
+        }
+        isFinishingSignIn = false
+    }
 }
 
-/// Covers the library while sign-out clears this device. Recovery actions wait
-/// until an attempt has stopped; they do nothing while one is running.
-struct LibrarySignOutProgressView: View {
+struct AccountCoverState: Equatable {
+    let cover: AccountCover
     let isWorking: Bool
-    let retry: () -> Void
+    let owner: UUID?
+}
+
+/// The only screen shown while the account changes. Recovery actions wait until
+/// an attempt has stopped; they do nothing while one is running.
+struct AccountCoverView: View {
+    let state: AccountCoverState
+    let retry: () async -> Void
     @State private var hasStopped = false
+    @State private var isRetrying = false
+
+    private var isWorking: Bool { state.isWorking || isRetrying }
 
     var body: some View {
-        EmptyStateView(
-            imageName: "journal-open",
-            title: hasStopped ? "Sign-out didn’t finish" : "Signing you out",
-            message: hasStopped
-                ? "Your library stays hidden until sign-out finishes."
-                : "Clearing your library from this device. Scans saved to your account stay there."
-        ) {
-            if hasStopped {
-                Button(action: retry) {
-                    Text("Try again").font(.subheadline).fontWeight(.semibold)
-                }
-                .buttonStyle(.borderedProminent)
-                DeviceResetButton(purpose: .signOutAndErase)
-                    .font(.subheadline)
-            } else {
-                ProgressView()
+        if DeviceResetPresentation.shared.isPending {
+            DeviceResetPendingView()
+        } else {
+            EmptyStateView(imageName: "journal-open", title: title, message: message) {
+                if hasStopped { recoveryActions } else { ProgressView() }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(.systemBackground).ignoresSafeArea())
+            .task(id: isWorking) {
+                // A relaunch resumes sign-out a moment after this view appears.
+                if !isWorking { try? await Task.sleep(for: .seconds(1)) }
+                if !Task.isCancelled { hasStopped = !isWorking }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.background)
-        .task(id: isWorking) {
-            // A relaunch resumes sign-out a moment after this view appears.
-            if !isWorking { try? await Task.sleep(for: .seconds(1)) }
-            if !Task.isCancelled { hasStopped = !isWorking }
+    }
+
+    private var title: String {
+        switch state.cover {
+        case .signingOut: hasStopped ? "Sign-out didn’t finish" : "Signing you out"
+        case .movingLibrary where hasStopped: "Signed in; finishing library transfer"
+        case .signingIn, .movingLibrary: "Signing you in"
         }
+    }
+
+    private var message: String {
+        switch state.cover {
+        case .signingOut:
+            hasStopped
+                ? "Your library stays hidden until sign-out finishes."
+                : "This clears your library from this device. Scans saved to your account stay there."
+        case .movingLibrary(let needsAttention) where hasStopped:
+            needsAttention
+                ? "Transfer needs attention. Contact support before changing accounts. Recovery information is retained on this device."
+                : "Your library will be available after the transfer finishes."
+        case .signingIn, .movingLibrary:
+            "Getting your profile and library ready."
+        }
+    }
+
+    @ViewBuilder private var recoveryActions: some View {
+        Button {
+            Task {
+                isRetrying = true
+                await retry()
+                isRetrying = false
+            }
+        } label: {
+            Text(state.cover == .signingOut ? "Try again" : "Retry transfer").font(.subheadline).fontWeight(.semibold)
+        }
+        .buttonStyle(.borderedProminent)
+        Group {
+            if state.cover == .signingOut {
+                DeviceResetButton(purpose: .signOutAndErase)
+            } else if let owner = state.owner {
+                DeviceResetButton(purpose: .continueWithoutTransfer(owner: owner))
+            }
+            if state.cover == .movingLibrary(needsAttention: true),
+               let supportURL = URL(string: "mailto:\(PublicBrand.supportEmail)") {
+                Link("Contact support", destination: supportURL)
+            }
+        }
+        .font(.subheadline)
     }
 }
 

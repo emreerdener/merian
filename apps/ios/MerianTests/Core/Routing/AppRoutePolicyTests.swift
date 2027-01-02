@@ -11,6 +11,7 @@ struct AppRoutePolicyTests {
             )
         )
         #expect(AppRoute.identifyNature.coalesces(with: .openScanner))
+        #expect(AppRoute.profile.coalesces(with: .profile) && AppRoute.profile.isAccountSensitive)
         #expect(
             AppRoute.refinement(
                 scanId: "SCAN-ID",

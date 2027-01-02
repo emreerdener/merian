@@ -3125,7 +3125,7 @@ maps deterministic coverage and outstanding device acceptance.
 | Account/generation restoration state                                | `Core/Data/Database/HistoricalSync/Models/LibraryRestorationState.swift`; orchestration in `ScanRepository.swift` |
 | Legacy-note precedence and promotion                                | `Core/Data/FieldNotes/FieldNotesRepository.swift`                                                                 |
 | Private-detail and reserved-collection reconciliation               | `Core/Data/Database/HistoricalSync/Persistence/HistoricalDatabaseActor.swift`                                     |
-| Recovery overlays and pending-change review                         | `Features/Profile/Settings/Components/LibraryTransitionPresentation.swift`                                        |
+| Account cover, recovery and pending-change review                   | `Features/Profile/Settings/Components/LibraryTransitionPresentation.swift`                                        |
 
 Backend ownership remains with the reviewed merge function and the
 `20261003074542_protect_guest_library_transition_boundary.sql` and

@@ -73,17 +73,21 @@ rejected, the loading state clears on completion, and retry waits for
 purchase-identity readiness. It does not initiate a purchase or restore.
 
 `LibraryTransitionPresentationDependencies` supplies pending-library routing,
-scan and synchronization retries, and an observable restoration snapshot. Both
-the app overlay and Settings route use this adapter; their views resolve no
-repository, queue, scheduler, or application-container singleton.
+scan and synchronization retries, an observable restoration snapshot, and the
+step that opens Profile after sign-in. Both the app root and Settings route use
+this adapter; their views resolve no repository, queue, scheduler, or
+application-container singleton. `AccountCoverWindow` in the same file shows the
+account cover above every sheet.
 
 `LibraryAccountAccessView` presents account recovery inside private destinations
 in `CameraSheetRouter`, including Scans and Profile. It does not mount private
-content while access is blocked, and its Close button returns to Capture.
-Initial Auth delivery/refresh shows progress there before recovery is confirmed.
-Ordinary account recovery never covers or disables the camera.
-`LibraryTransitionPresentation` retains the separate committed sign-out and
-pending-transfer barriers plus transition alerts and retries.
+content while access is blocked, and its Close button returns to Capture. While
+the account cover is up it stays empty. Initial Auth delivery/refresh shows
+progress there before recovery is confirmed. Ordinary account recovery never
+covers or disables the camera. `LibraryTransitionPresentation` decides when the
+cover is up, blocks the library during committed sign-out and pending transfer,
+and owns the transition alerts. `AccountCoverView` is the only screen shown for
+signing in, signing out and a pending transfer, including their retries.
 
 `SettingsTabView` remains the route and sheet composition owner. Detailed
 screens keep UI-only selection and presentation state locally. Account deletion

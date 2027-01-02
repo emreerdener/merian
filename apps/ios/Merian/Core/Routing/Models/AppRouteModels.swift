@@ -37,6 +37,7 @@ enum AppRoute: Sendable, Equatable {
         initialDescription: String?,
         entryPoint: RefinementEntryPoint
     )
+    case profile
     case nonBiologicalScans
     case scansLibrary
     case scansLibraryRecovery(ExploreMediaRecoveryRouteContext)
