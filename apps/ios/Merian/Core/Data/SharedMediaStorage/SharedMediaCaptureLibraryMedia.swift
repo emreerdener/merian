@@ -155,12 +155,13 @@ enum SharedMediaCaptureLibraryMedia {
 @MainActor
 final class LibraryMediaRestorer {
     private typealias Library = SharedMediaCaptureLibraryMedia
+    private struct Pass { let id: UUID, accountID: UUID, task: Task<Void, Never> }
     /// Failures in a row that end a pass. The next library sync starts another.
     private static let failureLimit = 3
 
     private let loader: ObservationHistoryMediaLoader
     private let documents: URL
-    private var pass: (id: UUID, accountID: UUID, task: Task<Void, Never>)?
+    private var pass: Pass?
     /// Scans the server holds no private originals for, so a later pass skips them.
     private var withoutOriginals: Set<String> = []
     /// Scans that failed wait behind the others, so they cannot hold up a pass.
@@ -182,7 +183,7 @@ final class LibraryMediaRestorer {
             await run(accountID: accountID, container: container, changed: changed)
             if pass?.id == id { pass = nil }
         }
-        pass = (id, accountID, task)
+        pass = Pass(id: id, accountID: accountID, task: task)
         return task
     }
 
