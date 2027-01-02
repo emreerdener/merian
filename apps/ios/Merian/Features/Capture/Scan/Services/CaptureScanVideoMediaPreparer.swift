@@ -96,7 +96,8 @@ enum CaptureScanVideoMediaPreparer {
     private static let audioExtractionTimeout: TimeInterval = 5
     #if DEBUG
     // These unit fixtures verify decoded pixels and journal identity. On a
-    // simulator, AVFoundation may need to start the software codecs first.
+    // simulator, AVFoundation may need to start the software codecs first. That
+    // has blocked the first export for over 100 seconds on a busy CI host.
     @TaskLocal static var preparingFixtureVideo = false
     private static var useFixtureDeadline: Bool {
         #if targetEnvironment(simulator)
@@ -106,8 +107,8 @@ enum CaptureScanVideoMediaPreparer {
         return false
         #endif
     }
-    static var framePreparationTimeout: TimeInterval { useFixtureDeadline ? 60 : 8 }
-    static var playbackPreparationTimeout: TimeInterval { useFixtureDeadline ? 60 : 10 }
+    static var framePreparationTimeout: TimeInterval { useFixtureDeadline ? 240 : 8 }
+    static var playbackPreparationTimeout: TimeInterval { useFixtureDeadline ? 240 : 10 }
     #else
     private static let framePreparationTimeout: TimeInterval = 8
     private static let playbackPreparationTimeout: TimeInterval = 10

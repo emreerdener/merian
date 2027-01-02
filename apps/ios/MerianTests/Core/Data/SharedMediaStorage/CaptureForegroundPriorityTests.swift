@@ -61,6 +61,13 @@ struct CaptureForegroundPriorityTests {
     func movieAndRecordingBecomeReadyWhileEarlierUploadWaits(unexplainedRevision: Bool) async throws {
         let media = try await VideoAudioFixture(channels: 2)
         defer { media.remove() }
+        // Start the simulator's codecs before the held reply's clock is running.
+        let warmUp = try await CaptureScanVideoMediaPreparer.$preparingFixtureVideo.withValue(true) {
+            try await CaptureScanVideoMediaPreparer.prepare(.init(videoURL: media.videoURL,
+                duration: 1, composingCenter: 0.5, isProActive: true))
+        }
+        try? FileManager.default.removeItem(at: warmUp.playback.fileURL)
+        if let path = warmUp.audioFilePath { try? FileManager.default.removeItem(at: URL.documentsDirectory.appendingPathComponent(path)) }
         let video = try Data(contentsOf: media.videoURL)
         let audio = try #require(await CaptureScanVideoAudioExtractor.extract(videoURL: media.videoURL))
         let companion = try await audio.readOriginal(maximumBytes: 2_700_000)
@@ -95,7 +102,9 @@ struct CaptureForegroundPriorityTests {
             ])
             let saved = try #require(fresh.journal)
             #expect(saved.value.phase == .editing && saved.value.sources.count == 3 && saved.value.sources.allSatisfy { $0.state == .ready })
-            let preview = try await fresh.editingPresentation()
+            let preview = try await CaptureScanVideoMediaPreparer.$preparingFixtureVideo.withValue(true) {
+                try await fresh.editingPresentation()
+            }
             #expect(preview.capture.videos.first?.coverImage != nil && preview.capture.audios.count == 1)
             #expect(await preview.discard())
             gate.reply()
