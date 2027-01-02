@@ -142,7 +142,7 @@ struct LibraryAccountRecoveryPresentationTests {
         transition: AuthTransitionKind? = nil,
         phase: AuthTransitionPhase? = nil
     ) -> AccountCover? {
-        .resolve(
+        AccountCover.resolve(
             isSigningOut: isSigningOut,
             isFinishingSignIn: isFinishingSignIn,
             transferBlocksLibrary: transferBlocks,
