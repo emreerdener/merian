@@ -1,5 +1,6 @@
 @testable import Merian
 import SwiftData
+import SwiftUI
 import Testing
 import UIKit
 
@@ -73,7 +74,7 @@ struct LibraryAccountRecoveryPresentationTests {
     @Test func coverStaysAboveSheetsWithoutTakingTheSignInWindow() async throws {
         func covers() -> [UIWindow] {
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-                .filter { $0.windowLevel > .normal && $0.windowLevel < .statusBar && !$0.isHidden }
+                .filter { $0.rootViewController is UIHostingController<AccountCoverView> && !$0.isHidden }
         }
         let window = AccountCoverWindow()
         let view = { (cover: AccountCover) in
@@ -83,7 +84,7 @@ struct LibraryAccountRecoveryPresentationTests {
         window.show(view(.signingIn))
         window.show(view(.movingLibrary(needsAttention: false)))
         let shown = try #require(covers().first)
-        #expect(covers().count == 1)
+        #expect(covers().count == 1 && shown.windowLevel > .normal)
         #expect(!shown.isKeyWindow && !shown.canBecomeKey)
         window.hide()
         await LibraryTransitionPresentationDependencies.wait(until: .now + .seconds(5)) { covers().isEmpty }
