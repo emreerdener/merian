@@ -818,8 +818,7 @@ final class SharedMediaNativeErasureParent {
               !container.mainContext.hasChanges else { throw SharedMediaStorageFailure.stale }
         try runtimeCheckpoint(); try admission.require(container: container, fence: fence)
         try SharedMediaNativeBootstrapDiscovery.requireStore(store, at: storeURL, identity: storeFileIdentity)
-        guard try SharedMediaNativeEligibility.storeIdentity(at: storeURL) == storeIdentity,
-              try fence.binding().parent == storeParentIdentity,
+        guard try fence.binding().parent == storeParentIdentity,
               try Files.identity(handle.fd) == controlParentIdentity,
               try SharedMediaStorageFileOwner.directoryIdentity(parent) == controlParentIdentity,
               try SharedMediaNativeControlFile.read(handle.fd, SharedMediaNativeBootstrapCodec.parentReceiptName) == parentReceipt else {
@@ -837,6 +836,12 @@ final class SharedMediaNativeErasureParent {
         guard try authorization.require(container: container) == operation else { throw SharedMediaStorageFailure.stale }
     }
 
+    /// The store ID is inside the locked file that `check` proves. Reading it
+    /// reopens the database, so only the main steps do that.
+    private func requireStoreID() throws {
+        guard try SharedMediaNativeEligibility.storeIdentity(at: storeURL) == storeIdentity else { throw SharedMediaStorageFailure.stale }
+    }
+
     func require(header: SharedMediaNativeErasureHeader, profile: SharedMediaNativeAppProfile) throws {
         try check(); try authorization.require(header: header, profile: profile, container: container)
         guard profile.storeIdentity == storeIdentity, header.storeFileIdentity == storeFileIdentity,
@@ -847,7 +852,7 @@ final class SharedMediaNativeErasureParent {
     func makeHeader(profile: SharedMediaNativeAppProfile, controlSHA256: String, sourceRevision: Int64,
                     sourceTables: [SharedMediaNativeErasureGraph.Table],
                     chain: SharedMediaNativeErasureManifest.Chain) throws -> SharedMediaNativeErasureHeader {
-        try check()
+        try check(); try requireStoreID()
         guard chain.operationID == operation.operationID, chain.profile == profile, let digest = chain.digest else {
             throw SharedMediaStorageFailure.conflict
         }
@@ -862,7 +867,7 @@ final class SharedMediaNativeErasureParent {
     }
 
     func requireOperation(_ id: UUID) throws {
-        try check()
+        try check(); try requireStoreID()
         guard operation.operationID == id else { throw SharedMediaStorageFailure.stale }
     }
 
@@ -942,7 +947,7 @@ final class SharedMediaNativeErasureParent {
     }
 
     private func transfer() throws -> SharedMediaNativeLockedRoot {
-        try check()
+        try check(); try requireStoreID()
         let copy = fcntl(handle.fd, F_DUPFD_CLOEXEC, 0)
         guard copy >= 0 else { throw SharedMediaStorageFailure.unavailable }
         return SharedMediaNativeLockedRoot(url: parent, root: copy)
@@ -1102,7 +1107,6 @@ final class SharedMediaNativeErasureSources {
                 if let child { guard try Files.names(child.fd).isEmpty else { throw SharedMediaStorageFailure.conflict } }
             }
         }
-        try validate(profile)
     }
 
     /// Bind the independently opened controls to the exact operation header.

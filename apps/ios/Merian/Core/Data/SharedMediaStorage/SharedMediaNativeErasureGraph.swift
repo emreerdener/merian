@@ -476,7 +476,6 @@ enum SharedMediaNativeErasureGraph {
         // field cannot disappear from the checkpoint merely because it is nil.
         digest.update(data: try SharedMediaAcquisitionEncoding.encode([name] + columns,
             maximum: Int(PhotoPreparationPolicy.metadata)))
-        try checkpoint()
         let expectedCount = try context.fetchCount(FetchDescriptor<T>())
         var lastID: String?
         while true {
@@ -501,7 +500,6 @@ enum SharedMediaNativeErasureGraph {
             offset = next
             if page.count < SharedMediaStoragePolicy.pageSize { break }
         }
-        try checkpoint()
         guard offset == expectedCount, try context.fetchCount(FetchDescriptor<T>()) == expectedCount else {
             throw SharedMediaStorageFailure.stale
         }

@@ -35,17 +35,22 @@ struct LibrarySignOutJournalStore {
         var read: () throws -> Data?
         var write: (Data) -> Bool
         var remove: () throws -> Void
+        /// Counts this app's own changes to the saved step. Nil means that every
+        /// scope check reads storage again.
+        var changes: (() -> Int)?
     }
 
     let dependencies: Dependencies
+    private static var liveChanges = 0
 
     static var live: Self {
         let key = KeychainKeys.librarySignOutJournal
         let keychain = KeychainManager.shared
         return Self(dependencies: Dependencies(
             read: { try keychain.dataOrThrow(forKey: key) },
-            write: { keychain.set($0, forKey: key, accessibility: .whenUnlockedThisDeviceOnly) },
-            remove: { try keychain.removeObjectVerified(forKey: key) }
+            write: { liveChanges += 1; return keychain.set($0, forKey: key, accessibility: .whenUnlockedThisDeviceOnly) },
+            remove: { liveChanges += 1; try keychain.removeObjectVerified(forKey: key) },
+            changes: { liveChanges }
         ))
     }
 
@@ -93,10 +98,19 @@ struct LibrarySignOutJournalStore {
         let journal: LibrarySignOutJournal
         fileprivate let store: LibrarySignOutJournalStore
         fileprivate let validateContext: @MainActor () -> Bool
+        fileprivate let confirmed = ConfirmedStep()
 
+        /// Erasure asks this once per file. Only this store writes the saved
+        /// step while the app runs, so a confirmed step is read again only
+        /// after a change. The context is always checked.
         var isCurrent: Bool {
             guard validateContext() else { return false }
-            do { return try store.load() == journal } catch { return false }
+            let changes = store.dependencies.changes?()
+            if let changes, confirmed.changes == changes { return true }
+            confirmed.changes = nil
+            do { guard try store.load() == journal else { return false } } catch { return false }
+            confirmed.changes = changes
+            return true
         }
         var allowsLibraryPurge: Bool { journal.phase == .sourceCleared && isCurrent }
     }
@@ -111,6 +125,8 @@ struct LibrarySignOutJournalStore {
     var isPending: Bool {
         do { return try load() != nil } catch { return true }
     }
+
+    @MainActor fileprivate final class ConfirmedStep { var changes: Int? }
 }
 
 /// Ownership of the unpartitioned local library survives session expiration.

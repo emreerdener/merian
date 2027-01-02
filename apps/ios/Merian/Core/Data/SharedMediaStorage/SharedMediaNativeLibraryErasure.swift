@@ -71,6 +71,9 @@ enum SharedMediaNativeLibraryErasure {
             }
         }
         let header = saved.header
+        // Every step below starts by proving the saved stage again, so the app
+        // may draw between them. A large library otherwise freezes the screen.
+        await Task.yield()
         try parent.require(header: header, profile: profile)
         if saved.state.stage == .preparing {
             saved = try SharedMediaNativeErasureJournal.retire(container: container, profile: profile,
@@ -82,16 +85,20 @@ enum SharedMediaNativeLibraryErasure {
             try SharedMediaNativeErasureJournal.visitManifest(container: container, profile: profile, header: header,
                 removing: removing, checkpoint: { try parent.require(header: header, profile: profile) }, body: body)
         }
+        await Task.yield()
         let absence = try saved.state.stage == .retiring ? tree.retire(boundary: treeBoundary) : tree.absence()
+        await Task.yield()
         if saved.state.stage == .retiring {
             saved = try SharedMediaNativeErasureJournal.complete(container: container, profile: profile,
                 operationID: operationID, checkpoint: { try parent.check() }, absence: absence, boundary: journalBoundary)
         }
+        await Task.yield()
         if saved.state.stage == .complete {
             saved = try SharedMediaNativeErasureJournal.clearSourceRows(container: container, profile: profile,
                 operationID: operationID, checkpoint: { try parent.check() }, absence: absence, boundary: journalBoundary)
         }
         guard saved.state.stage == .cleared else { throw SharedMediaStorageFailure.conflict }
+        await Task.yield()
         let terminal = try tree.persistTerminal(container: container)
         try SharedMediaNativeErasureJournal.retireCarrier(container: container, profile: profile, header: header,
             terminal: terminal, checkpoint: { try parent.check() }, boundary: journalBoundary)

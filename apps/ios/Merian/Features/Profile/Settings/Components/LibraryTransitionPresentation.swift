@@ -101,15 +101,9 @@ struct LibraryTransitionPresentation: ViewModifier {
             .accessibilityHidden(blocksLibrary)
             .overlay {
                 if supabase.librarySignOutRecoveryPending {
-                    VStack(spacing: 16) {
-                        Text("Finishing sign out").font(.headline)
-                        Text("Your previous library is unavailable while sign-out finishes.")
-                        Button("Retry") { Task { await supabase.resumeLibrarySignOut() } }
-                        DeviceResetButton(purpose: .signOutAndErase)
+                    LibrarySignOutProgressView(isWorking: supabase.isAuthTransitionInProgress) {
+                        Task { await supabase.resumeLibrarySignOut() }
                     }
-                    .padding()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.background)
                 } else if transferBlocksLibrary {
                     VStack(spacing: 16) {
                         Text("Signed in; finishing library transfer").font(.headline)
@@ -155,6 +149,42 @@ struct LibraryTransitionPresentation: ViewModifier {
             .sheet(isPresented: $reviewsPendingChanges) {
                 LibraryPendingChangesView(supabase: supabase, dependencies: dependencies)
             }
+    }
+}
+
+/// Covers the library while sign-out clears this device. Recovery actions wait
+/// until an attempt has stopped; they do nothing while one is running.
+struct LibrarySignOutProgressView: View {
+    let isWorking: Bool
+    let retry: () -> Void
+    @State private var hasStopped = false
+
+    var body: some View {
+        EmptyStateView(
+            imageName: "journal-open",
+            title: hasStopped ? "Sign-out didn’t finish" : "Signing you out",
+            message: hasStopped
+                ? "Your library stays hidden until sign-out finishes."
+                : "Clearing your library from this device. Scans saved to your account stay there."
+        ) {
+            if hasStopped {
+                Button(action: retry) {
+                    Text("Try again").font(.subheadline).fontWeight(.semibold)
+                }
+                .buttonStyle(.borderedProminent)
+                DeviceResetButton(purpose: .signOutAndErase)
+                    .font(.subheadline)
+            } else {
+                ProgressView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.background)
+        .task(id: isWorking) {
+            // A relaunch resumes sign-out a moment after this view appears.
+            if !isWorking { try? await Task.sleep(for: .seconds(1)) }
+            if !Task.isCancelled { hasStopped = !isWorking }
+        }
     }
 }
 

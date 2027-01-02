@@ -72,6 +72,9 @@ final class SharedMediaNativeErasureEmptyProbe {
 
     func requireCurrent() throws {
         try requirePhysicalScope()
+        // The store ID is inside the locked file proven above. Reading it
+        // reopens the database, so the row checkpoints below do not repeat it.
+        guard try SharedMediaNativeEligibility.storeIdentity(at: storeURL) == storeIdentity else { throw SharedMediaStorageFailure.stale }
         try SharedMediaNativeErasureJournal.requireNoNativeRows(container: container, checkpoint: requirePhysicalScope)
         try requirePhysicalScope()
     }
@@ -84,8 +87,7 @@ final class SharedMediaNativeErasureEmptyProbe {
               !container.mainContext.hasChanges,
               try Self.identity(supportFD, type: S_IFDIR) == supportIdentity,
               try SharedMediaStorageFileOwner.directoryIdentity(support) == supportIdentity,
-              try Self.identity(storeFD, type: S_IFREG) == storeFileIdentity,
-              try SharedMediaNativeEligibility.storeIdentity(at: storeURL) == storeIdentity else { throw SharedMediaStorageFailure.stale }
+              try Self.identity(storeFD, type: S_IFREG) == storeFileIdentity else { throw SharedMediaStorageFailure.stale }
         var store = stat(), parent = stat()
         guard lstat(storeURL.path, &store) == 0, store.st_mode & S_IFMT == S_IFREG, store.st_nlink == 1,
               "\(store.st_dev):\(store.st_ino)" == storeFileIdentity else { throw SharedMediaStorageFailure.stale }

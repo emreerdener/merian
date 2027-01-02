@@ -140,11 +140,17 @@ unfinished. The prepared-history installation guard remains disabled.
 | `destinationCreated` | Require the exact recorded anonymous destination, attempt purchase continuity once, recheck the destination, then remove the journal. Unfinished purchase continuity keeps its own durable journal, purchase fence, and retry. It does not hold sign-out open or create another guest. |
 | Journal removed      | Show the new guest's empty private library and reopen ordinary work.                                                                                                                                                                                                                   |
 
-**Finishing sign out** covers private content and capture throughout committed
-recovery. Retry resumes the journal. Before commitment, **Cancel** cancels only
-the request; it never cancels pending library changes. **Keep syncing** returns
-to ordinary synchronization. The user starts and confirms sign-out again
-afterward.
+**Signing you out** covers private content and capture throughout committed
+recovery. When an attempt stops, the cover changes to **Sign-out didn’t finish**
+and offers **Try again**, which resumes the journal, and the device reset.
+
+Erasure checks its authority before every file. To keep that cheap, a scope
+reads the saved step from the Keychain again only after this app changes it, and
+the store ID is read at the main steps only. The locked store file, its parent
+and the account context are still checked every time. Before commitment,
+**Cancel** cancels only the request; it never cancels pending library changes.
+**Keep syncing** returns to ordinary synchronization. The user starts and
+confirms sign-out again afterward.
 
 Anonymous creation has a protocol limitation: if Auth creates B but its response
 is lost before the SDK or journal records B, this client cannot discover B's

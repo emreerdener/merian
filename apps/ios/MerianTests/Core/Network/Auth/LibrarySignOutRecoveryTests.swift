@@ -191,6 +191,25 @@ final class LibrarySignOutRecoveryTests: XCTestCase {
         XCTAssertFalse(purge.isCurrent)
     }
 
+    func testConfirmedStepIsReadAgainOnlyAfterTheAppChangesIt() throws {
+        var bytes: Data?, changes = 0, reads = 0, contextIsCurrent = true
+        let store = LibrarySignOutJournalStore(dependencies: .init(
+            read: { reads += 1; return bytes }, write: { changes += 1; bytes = $0; return true },
+            remove: { changes += 1; bytes = nil }, changes: { changes }))
+        var journal = LibrarySignOutJournal(sourceUserID: UUID()); journal.phase = .sourceCleared
+        try store.save(journal)
+        let scope = try XCTUnwrap(store.recoveryScope(expected: journal, validateContext: { contextIsCurrent }))
+        let confirmed = reads
+        for _ in 0..<50 { XCTAssertTrue(scope.allowsLibraryPurge) }
+        XCTAssertEqual(reads, confirmed)
+        contextIsCurrent = false; XCTAssertFalse(scope.allowsLibraryPurge)
+        contextIsCurrent = true; XCTAssertTrue(scope.allowsLibraryPurge)
+        try store.save(LibrarySignOutJournal(sourceUserID: journal.sourceUserID))
+        XCTAssertFalse(scope.allowsLibraryPurge)
+        try store.save(journal); XCTAssertTrue(scope.allowsLibraryPurge)
+        try store.clear(); XCTAssertFalse(scope.allowsLibraryPurge)
+    }
+
     func testLegacyUpgradePreservesPhaseAndOperationAcrossColdRetry() throws {
         var bytes: Data? = try JSONSerialization.data(withJSONObject: ["version": 1,
             "sourceUserID": UUID().uuidString, "phase": "sourceCleared"])

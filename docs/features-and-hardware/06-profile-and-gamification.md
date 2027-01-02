@@ -654,9 +654,10 @@ and the
 Settings exposes **Review pending changes**. Sign-in and sign-out preserve
 pending source work and return users to retry/repair before changing identity.
 Completed sign-out starts a distinct guest with an empty private library. A
-committed interruption displays **Finishing sign out**; an unresolved merge
-displays **Signed in; finishing library transfer**. Authentication, restoration,
-mutation acknowledgment and media availability are separate statuses. See
+committed sign-out displays **Signing you out** until it ends; an unresolved
+merge displays **Signed in; finishing library transfer**. Authentication,
+restoration, mutation acknowledgment and media availability are separate
+statuses. See
 [guest library transitions](../backend-and-data/21-guest-library-transitions.md).
 
 Before commitment, **Cancel** cancels only the account-change request, and
@@ -665,7 +666,7 @@ confirms sign-out again afterward. Pending-change review provides scan retry,
 affected-item/library routes and synchronization retry. It does not add an
 implicit discard action. A refused change reopens photo storage for the same
 account, so the listed captures can be retried or deleted straight away. After
-commitment, **Retry** resumes sign-out recovery.
+commitment, **Try again** resumes a sign-out that stopped.
 `LibraryTransitionPresentationDependencies` owns the live route, queue retry,
 synchronization and restoration-snapshot adapters; the overlay and
 pending-change view retain presentation state.
