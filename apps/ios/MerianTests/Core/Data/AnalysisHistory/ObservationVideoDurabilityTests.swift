@@ -32,20 +32,34 @@ struct ObservationVideoDurabilityTests {
         let source = try ObservationReanalysisSource.captureForVideo(observationID: history.observationID,
             ownerID: fixture.fixture.owner, container: history.container)
         let media = try await VideoAudioFixture(channels: audio ? 1 : nil)
-        let trace = VideoDurabilityPreparationTrace()
-        let cohort: ObservationVideoCohort
-        do {
-            cohort = try await ObservationVideoCohortPreparer(validate: { phase in await trace.record(phase) })
-                .prepare(source: media.videoURL, directory: media.outputDirectory,
-                    observationID: source.observationID, analysisID: UUID(), sourceAnalysisID: source.analysisID,
-                    descriptions: [], cropCenterBasisPoints: 5000, inferenceLongEdge: 768)
-        } catch {
-            let phase = await trace.lastCompletedPhase
-            Issue.record("Video fixture cohort preparation failed; last completed phase: \(phase)")
-            throw error
+        var prepared: ObservationVideoCohort?
+        for attempt in 1...2 where prepared == nil {
+            let trace = VideoDurabilityPreparationTrace()
+            do {
+                prepared = try await ObservationVideoCohortPreparer(validate: { phase in await trace.record(phase) })
+                    .prepare(source: media.videoURL, directory: media.outputDirectory,
+                        observationID: source.observationID, analysisID: UUID(), sourceAnalysisID: source.analysisID,
+                        descriptions: [], cropCenterBasisPoints: 5000, inferenceLongEdge: 768)
+            } catch where attempt == 1 && Self.ranOutOfTime(error) {
+                continue
+            } catch {
+                let phase = await trace.lastCompletedPhase
+                Issue.record("Video fixture cohort preparation failed; last completed phase: \(phase)")
+                throw error
+            }
         }
+        let cohort = try #require(prepared)
         return Seed(root: root, storeURL: url, container: history.container, source: source,
                     preparation: try .init(request: cohort.request, source: source), cohort: cohort, media: media)
+    }
+    /// The app stops preparing a video after 30 seconds. An overloaded test
+    /// machine can take longer before the code under test even starts, so the
+    /// fixture prepares once more. A second timeout still fails the test.
+    private static func ranOutOfTime(_ error: Error) -> Bool {
+        switch error {
+        case ObservationRetainedVideoClipError.timedOut, ObservationVideoFrameError.timedOut, ObservationVideoAudioError.timedOut: true
+        default: false
+        }
     }
     func producer(_ seed: Seed) -> ObservationVideoPreparationProducer {
         .init(files: .init(documents: seed.root), ownership: .init(), account: ObservationReanalysisProducerTests().account())

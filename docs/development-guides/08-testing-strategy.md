@@ -13525,6 +13525,9 @@ parameter leaves in diagnostic run
 append backpressure, including five-second failures before product assertions.
 Prepared inputs remove that setup dependency; they do not establish that later
 product cohort preparation or independent photo-status timeouts are resolved.
+Hosted runners still exceed the product's 30-second preparation limit at times,
+before the code under test starts. The shared durability fixture therefore
+prepares its cohort once more after such a timeout; a second one fails the test.
 Final exact-SHA native validation remains required, with original failures
 retained. `CaptureVideoReanalysisHostTests` continues to cancel and join host
 work before fixture teardown, using cancellation-aware short settlement sleeps.
