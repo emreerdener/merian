@@ -86,7 +86,17 @@ one-way.
   copies of the prepared photo, recordings and playback video to Documents, and
   the library record refers to those. A failed copy never blocks the result; it
   is tried again before release. These copies are presentation only and give no
-  custody of the originals.
+  custody of the originals. Signing out leaves them on the phone; deleting the
+  account erases them. The server keeps this media out of its scan row, so a
+  restored scan arrives without it. After each library sync
+  `LibraryMediaRestorer` gives such scans their copies back, newest first: it
+  reads the first History entry, uses a kept file whose size and SHA-256 match,
+  and downloads the rest through `resolve-history-media`. A scan changes only
+  once all its files are verified. Account work is held for each step but not
+  for the download, so a slow connection cannot delay signing out. Three
+  failures in a row end the pass until the next sync, where scans that failed go
+  last. A scan without originals online is not asked for again until the app
+  restarts.
 
 ## Accepted whole-library erasure integration — November 21, 2026
 

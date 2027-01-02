@@ -38,6 +38,9 @@ struct ObservationHistoryCloudClient {
         throw ObservationHistoryError.unavailable
     }
 
+    /// The server has no History for this scan, so trying again cannot help.
+    static func isMissing(_ error: Error) -> Bool { (error as? PostgrestError)?.code == "P0002" }
+
     static let live = Self.live(manager: .shared)
 
     static func live(manager: SupabaseManager) -> Self {

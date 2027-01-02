@@ -476,9 +476,12 @@ separate protocol-8 contract. `ObservationHistoryPhotoReference` validates V2
 manifests without converting private references to public captured media.
 `ObservationHistoryPhotoLoader` resolves completed, locally admitted photos
 through `resolve-history-photo`, with account/deletion checks, ephemeral bounded
-transport and content hashes. Delivery URLs and bytes are never stored. It
-returns verified Data. The separately injected History adapter downsamples this
-data for one private preview; normal app access remains disabled. See the
+transport and content hashes. Delivery URLs and bytes are never stored. The one
+exception to keeping bytes is the person's own library copy, which
+[`LibraryMediaRestorer`](../SharedMediaStorage/README.md#accepted-capture-recovery-and-removal)
+downloads through `resolve-history-media` after signing in again. It returns
+verified Data. The separately injected History adapter downsamples this data for
+one private preview; normal app access remains disabled. See the
 [private resolution contract](../../../../../../docs/backend-and-data/05-api-contracts.md#prepared-protocol-8-reads-and-private-photo-resolution).
 `ObservationHistoryPhotoTests` shares the mixed V1/V2 server fixture and covers
 admission, replay, private references, ticket denial, content validation and

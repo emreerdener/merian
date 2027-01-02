@@ -481,5 +481,12 @@ struct CapturedMediaCloudHydrationTests {
             imageStorageURLs: [],
             videoStorageURLs: []
         ))
+        // A private capture's row can carry only the person's note.
+        #expect(!CloudMediaReplacementPolicy.shouldReplace(
+            existing: local,
+            hydratedItems: [.description(ObservationContext(freeText: "Note"))],
+            imageStorageURLs: [],
+            videoStorageURLs: []
+        ))
     }
 }

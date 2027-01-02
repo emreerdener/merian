@@ -21,6 +21,7 @@ final class ScanRepository {
     private let historicalCloudClient: HistoricalSyncCloudClient
     var appUpdateCoordinator: AppUpdateCoordinator?
     let libraryRestoration = LibraryRestorationState()
+    lazy var libraryMedia = TestExecutionCoordinator.isRunningTests ? nil : LibraryMediaRestorer()
     private let mediaRecoveryRegistrationService =
         ScanMediaRecoveryRegistrationService()
     private var mediaRecoveryRegistrationTask: Task<Void, Never>?
@@ -293,6 +294,9 @@ final class ScanRepository {
             restoredAllPages = true
             appUpdateCoordinator?.historySucceeded(accountID: accountWorkLease.session.userID)
             Task { @MainActor in
+                AppDIContainer.shared.appEventPublisher.send(.scanLibraryChanged)
+            }
+            libraryMedia?.restore(accountID: accountWorkLease.session.userID, in: container) {
                 AppDIContainer.shared.appEventPublisher.send(.scanLibraryChanged)
             }
 

@@ -358,6 +358,12 @@ enum CloudMediaReplacementPolicy {
             + existing.videoReferences
             + existing.videoThumbnailReferences
         let hasRemoteVisual = existingVisualReferences.contains(where: \.isRemote)
+        // A row without a photo or video says nothing about local ones: the server
+        // keeps a private capture's media out of its scan row.
+        if !existingVisualReferences.isEmpty, !hasRemoteVisual,
+           !hydrated.summary.hasImage, !hydrated.summary.hasVideo {
+            return false
+        }
         let hasRemoteVideo = existing.videoReferences.contains(where: \.isRemote)
         let onlyLocalOrMissingVisuals = existingVisualReferences.isEmpty || !hasRemoteVisual
         let repairsMissingVideo = !existing.summary.hasVideo && hydrated.summary.hasVideo

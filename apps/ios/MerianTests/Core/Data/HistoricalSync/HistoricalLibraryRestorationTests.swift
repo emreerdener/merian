@@ -1,4 +1,5 @@
 import Foundation
+import Supabase
 import SwiftData
 import Testing
 
@@ -175,4 +176,186 @@ extension ScanRepositoryTests {
         #expect(collections.map(\.id) == [retainedId])
     }
 
+}
+
+// MARK: - Private captures
+
+extension ScanRepositoryTests {
+    @Test(arguments: [false, true])
+    func privateCaptureShowsItsOwnMediaAfterSigningInAgain(filesStayedOnThePhone: Bool) async throws {
+        let capture = try PrivateCaptureFixture(), container = try ScanRepositoryTestSupport.makeContext().container
+        defer { try? FileManager.default.removeItem(at: capture.documents) }
+        try capture.saveRow(in: container)
+        if filesStayedOnThePhone {
+            for file in capture.files { try file.bytes.write(to: capture.documents.appendingPathComponent(file.name)) }
+        }
+        var changes = 0
+        let restorer = LibraryMediaRestorer(loader: capture.loader(), documents: capture.documents)
+        await restorer.restore(accountID: capture.owner, in: container) { changes += 1 }.value
+        let shown: [SerializedMediaItem] = [.image(.documents(capture.files[0].name)), .audio(.documents(capture.files[1].name)),
+            .description(ObservationContext(freeText: PrivateCaptureFixture.note))]
+        #expect(try capture.media(in: container) == shown)
+        for file in capture.files {
+            #expect(try Data(contentsOf: capture.documents.appendingPathComponent(file.name)) == file.bytes)
+        }
+        #expect(capture.resolved == (filesStayedOnThePhone ? 0 : 2))
+        #expect(changes == 2)
+
+        // The next sync still finds a row without media. It must not undo this.
+        let row = try JSONDecoder().decode(HistoricalScanResponse.self, from: Data("""
+        {"id":"\(capture.scanID)","image_storage_urls":[],"video_storage_urls":[],"audio_storage_urls":[],
+         "user_observation_context":{"free_text":"\(PrivateCaptureFixture.note)"}}
+        """.utf8))
+        try await HistoricalDatabaseActor(modelContainer: container).reconcileScanPage(responses: [row])
+        #expect(try capture.media(in: container) == shown)
+        await restorer.restore(accountID: capture.owner, in: container) { changes += 1 }.value
+        #expect(capture.fetched == 1 && changes == 2)
+    }
+
+    @Test(arguments: ["altered", "signedOut", "deleted"])
+    func privateCaptureKeepsNoMediaItCannotVerifyOrShow(_ problem: String) async throws {
+        let capture = try PrivateCaptureFixture(), container = try ScanRepositoryTestSupport.makeContext().container
+        defer { try? FileManager.default.removeItem(at: capture.documents) }
+        try capture.saveRow(in: container)
+        if problem == "altered" { capture.served = Data(repeating: 9, count: capture.files[0].bytes.count) }
+        capture.onResolve = { count in
+            if problem == "signedOut" { capture.signedIn = false }
+            if problem == "deleted", count == 2 {
+                let context = ModelContext(container)
+                try context.delete(model: LocalScanRecord.self); try context.save()
+            }
+        }
+        var changes = 0
+        await LibraryMediaRestorer(loader: capture.loader(), documents: capture.documents)
+            .restore(accountID: capture.owner, in: container) { changes += 1 }.value
+        #expect(try FileManager.default.contentsOfDirectory(atPath: capture.documents.path).isEmpty)
+        if problem == "deleted" {
+            #expect(try ModelContext(container).fetchCount(FetchDescriptor<LocalScanRecord>()) == 0)
+        } else {
+            #expect(try capture.media(in: container) == [.description(ObservationContext(freeText: PrivateCaptureFixture.note))])
+            #expect(changes == 0)
+        }
+    }
+
+    @Test func mediaRestoreSkipsScansWithoutOriginalsAndStopsWhenTheServerIsUnreachable() async throws {
+        let capture = try PrivateCaptureFixture(), container = try ScanRepositoryTestSupport.makeContext().container
+        defer { try? FileManager.default.removeItem(at: capture.documents) }
+        let context = ModelContext(container)
+        for _ in 0..<5 {
+            context.insert(LocalScanRecord(id: UUID().uuidString.lowercased(), speciesId: "fixture", scientificName: "Fixture", commonName: "Fixture"))
+        }
+        try context.save()
+        let restorer = LibraryMediaRestorer(loader: capture.loader(), documents: capture.documents)
+        capture.fetchError = URLError(.notConnectedToInternet)
+        await restorer.restore(accountID: capture.owner, in: container) {}.value
+        #expect(capture.fetched == 3)
+        await restorer.restore(accountID: capture.owner, in: container) {}.value
+        #expect(Set(capture.requested).count == 5)
+        capture.fetched = 0; capture.fetchError = PostgrestError(code: "P0002", message: "analysis_history_not_found")
+        await restorer.restore(accountID: capture.owner, in: container) {}.value
+        #expect(capture.fetched == 5)
+        await restorer.restore(accountID: capture.owner, in: container) {}.value
+        #expect(capture.fetched == 5)
+    }
+}
+
+/// One photo, one recording and a note, saved online as private evidence. The
+/// scan row restored from the server lists the note only.
+@MainActor
+private final class PrivateCaptureFixture {
+    struct File { let mediaID: UUID, type: String, name: String, bytes: Data }
+    static let note = "Found under a log"
+
+    let owner = UUID(), scan = UUID(), analysis = UUID()
+    let documents: URL
+    let files: [File]
+    var scanID: String { scan.uuidString.lowercased() }
+    var signedIn = true, fetched = 0, resolved = 0, requested: [String] = []
+    var fetchError: (any Error)?
+    var served: Data?
+    var onResolve: (Int) throws -> Void = { _ in }
+    private let page: Data
+
+    init() throws {
+        documents = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        let scanID = scan.uuidString.lowercased(), generation = UUID().uuidString.lowercased()
+        func file(_ type: String, _ suffix: String, _ bytes: Data) -> File {
+            let id = UUID()
+            return File(mediaID: id, type: type, name: "\(scanID)_\(id.uuidString.lowercased())_capture.\(suffix)", bytes: bytes)
+        }
+        files = [file("image/jpeg", "jpg", Data(repeating: 1, count: 80)), file("audio/wav", "wav", Data(repeating: 2, count: 90))]
+        var fields = ["merian.initial-evidence", "1", scanID, generation, "8", "3"]
+        func artifact(_ id: UUID, _ type: String, _ bytes: Data) -> [String: Any] {
+            let sha = SharedMediaAcquisitionEncoding.digest(bytes)
+            fields += [id.uuidString.lowercased(), type, String(bytes.count), sha]
+            return ["media_id": id.uuidString.lowercased(), "content_type": type, "byte_count": bytes.count, "sha256": sha]
+        }
+        fields.append("image")
+        let original = artifact(UUID(), "image/heic", Data(repeating: 3, count: 120))
+        let photo = artifact(files[0].mediaID, files[0].type, files[0].bytes)
+        fields += ["prepared_image_top_left_v1", "0", "audio"]
+        let recording = artifact(files[1].mediaID, files[1].type, files[1].bytes)
+        let prepared = artifact(UUID(), "audio/wav", Data(repeating: 4, count: 60))
+        fields += ["description", Self.note]
+        let digest = SharedMediaAcquisitionEncoding.digest(Data(fields.map { "\($0.utf8.count):\($0)," }.joined().utf8))
+
+        let text = try DatabaseActorTestSupport.loadRepositorySource(at:
+            "services/supabase/functions/_shared/analysisHistory/fixtures/page-v8-originals.json")
+        var page = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        let sample = try #require((page["items"] as? [[String: Any]])?.first?["snapshot"] as? String)
+        var snapshot = try #require(JSONSerialization.jsonObject(with: Data(sample.utf8)) as? [String: Any])
+        var result = try #require(snapshot["result"] as? [String: Any]); result["scan_id"] = scanID
+        snapshot["observation_id"] = scanID; snapshot["analysis_id"] = analysis.uuidString.lowercased()
+        snapshot["result"] = result; snapshot["request_digest"] = digest
+        snapshot["initial_evidence"] = ["schema_version": 1, "owner_id": owner.uuidString.lowercased(), "scan_id": scanID,
+            "generation": generation, "evidence_digest": digest]
+        snapshot["evidence_manifest"] = ["schema_version": 8, "items": [
+            ["kind": "image", "source": original, "prepared": photo, "coordinate_basis": "prepared_image_top_left_v1", "focus_region": NSNull()],
+            ["kind": "audio", "source": recording, "prepared": prepared], ["kind": "description", "text": Self.note]
+        ] as [[String: Any]]]
+        page["owner_id"] = owner.uuidString.lowercased(); page["observation_id"] = scanID
+        page["items"] = [["ordinal": 1, "snapshot": try #require(String(
+            bytes: JSONSerialization.data(withJSONObject: snapshot, options: [.sortedKeys]), encoding: .utf8))]]
+        self.page = try JSONSerialization.data(withJSONObject: page)
+    }
+
+    func loader() -> ObservationHistoryMediaLoader {
+        let bytes = Dictionary(uniqueKeysWithValues: files.map { ($0.mediaID.uuidString.lowercased(), $0) }), served = served
+        return ObservationHistoryMediaLoader(account: ObservationHistoryCloudClient(
+            begin: { [self] account in
+                guard signedIn else { throw ObservationHistoryError.accountChanged }
+                return AccountBoundWorkLease(id: UUID(), session: AuthTransitionSession(userID: account, isAnonymous: false))
+            }, isCurrent: { [self] _ in signedIn }, finish: { _ in },
+            fetch: { [self] request in
+                fetched += 1; requested.append(request.observation_id)
+                if let fetchError { throw fetchError }
+                return page
+            }), resolve: { [self] request in
+                resolved += 1
+                try onResolve(resolved)
+                let file = try #require(bytes[request.media_id])
+                return try JSONDecoder().decode(ObservationHistoryMediaTicket.self, from: JSONSerialization.data(withJSONObject: [
+                    "schema_version": 1, "owner_id": owner.uuidString.lowercased(), "observation_id": request.observation_id,
+                    "analysis_id": request.analysis_id, "media_id": request.media_id, "content_type": file.type,
+                    "byte_count": file.bytes.count, "sha256": SharedMediaAcquisitionEncoding.digest(file.bytes),
+                    "url": "https://00000000000000000000000000000000.r2.cloudflarestorage.com/synthetic",
+                    "expires_at_ms": Int64(Date().addingTimeInterval(25).timeIntervalSince1970 * 1000)
+                ]))
+            }, download: { ticket in
+                if let served { return served }
+                return try #require(bytes[ticket.media_id]).bytes
+            })
+    }
+
+    func saveRow(in container: ModelContainer) throws {
+        let context = ModelContext(container)
+        let record = LocalScanRecord(id: scanID, speciesId: "fixture", scientificName: "Fixture", commonName: "Fixture")
+        record.replaceCapturedMedia(with: [.description(ObservationContext(freeText: Self.note))])
+        context.insert(record); try context.save()
+    }
+
+    func media(in container: ModelContainer) throws -> [SerializedMediaItem] {
+        try #require(ModelContext(container).fetch(FetchDescriptor<LocalScanRecord>()).first).capturedMediaSnapshot.items
+    }
 }

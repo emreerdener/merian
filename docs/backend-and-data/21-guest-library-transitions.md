@@ -5,9 +5,11 @@ A's identity; signing into an existing account transfers A through the existing
 provider-bound merge protocol. A completed sign-out clears the local private
 library and creates guest B. It leaves the photo, video and sound files the app
 saved in Documents, where guest B cannot see them, because a file can be the
-only copy. Deleting an account erases all of them. Cross-device restoration
-requires signing into the same permanent account. Guest-only device transfer and
-recovery through backups are not promised.
+only copy. Deleting an account erases all of them. Signing in again restores the
+scans, and private captures get their media back from those files or from the
+account's private originals online. Cross-device restoration requires signing
+into the same permanent account. Guest-only device transfer and recovery through
+backups are not promised.
 
 ## Ownership and completion inventory
 
