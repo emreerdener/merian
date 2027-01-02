@@ -335,6 +335,37 @@ struct LibraryMutationInventoryTests {
         #expect(noted.queuedScans == 1 && noted.attentionJobs == 1, "\(noted)")
     }
 
+    /// The server credits a Field Trip goal when its scan arrives. The note the
+    /// phone keeps must not outlast that and hold the account on its own.
+    @Test func goalNoteHoldsSignOutOnlyWithAnUnsentScan() throws {
+        let harness = try Harness(), waiting = UUID().uuidString.lowercased(), finished = UUID().uuidString.lowercased()
+        for id in [waiting, finished, UUID().uuidString.lowercased()] {
+            harness.context.insert(ActiveOfflineQueuedScanGoalHint(scanId: id, userFieldTripId: UUID().uuidString, itemId: UUID().uuidString))
+        }
+        for id in [waiting, finished] { harness.context.insert(OfflineQueuedScan(id: id)) }
+        harness.context.insert(LocalScanRecord(id: finished, speciesId: "fixture", scientificName: "Fixture", commonName: "Fixture"))
+        try harness.context.save()
+        let unsent = try harness.inventory(erases: true)
+        #expect(unsent.queuedScans == 1 && unsent.goalHints == 1 && unsent.issue == .pendingChanges, "\(unsent)")
+
+        harness.context.insert(LocalScanRecord(id: waiting, speciesId: "fixture", scientificName: "Fixture", commonName: "Fixture"))
+        try harness.context.save()
+        let signOut = try harness.inventory(erases: true)
+        #expect(signOut.isReady && signOut.heldBy.isEmpty, "\(signOut)")
+        #expect(try harness.inventory().goalHints == 3)
+    }
+
+    @Test func deletingAScanTakesItsGoalNote() throws {
+        let harness = try Harness(), id = UUID().uuidString.lowercased()
+        let record = LocalScanRecord(id: id, speciesId: "fixture", scientificName: "Fixture", commonName: "Fixture")
+        harness.context.insert(record)
+        harness.context.insert(ActiveOfflineQueuedScanGoalHint(scanId: id, userFieldTripId: UUID().uuidString, itemId: UUID().uuidString))
+        try harness.context.save()
+        _ = try LocalScanErasure.stage(record, origin: .explicitUserDeletion, requestingAccountID: harness.owner, context: harness.context)
+        try harness.context.save()
+        #expect(try harness.context.fetchCount(FetchDescriptor<ActiveOfflineQueuedScanGoalHint>()) == 0)
+    }
+
     @Test(arguments: ["other account", "damaged", "selection"])
     func onlyAnIntactHistoryHoldOfThisAccountLeavesSignOutFree(_ kind: String) throws {
         let harness = try Harness(), id = UUID(), key = id.uuidString.lowercased()

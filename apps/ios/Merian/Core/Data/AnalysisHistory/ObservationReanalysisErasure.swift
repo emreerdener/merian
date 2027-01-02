@@ -62,6 +62,7 @@ enum LocalScanErasure {
         try ObservationPublicationPersistence.removeForDeletion(scanID, context: context)
         try ObservationAnalysisReviewPersistence.removeForDeletion(scanID, context: context)
         try ProtectedInsightChatPersistence.removeForDeletion(scanID, context: context)
+        try context.deletePreferredGoalHint(scanId: scanID)
         context.delete(record)
         return children
     }

@@ -26,8 +26,9 @@ struct LibraryMutationInventory: Equatable, Sendable {
 
     /// What only repeats a scan the account already holds online: its queue row,
     /// its upload job, and the note that History has still to list it. Erasing
-    /// the library loses nothing with them, so they never hold a sign-out. A
-    /// library that moves to another account keeps them, and still waits.
+    /// the library loses nothing with them, so they never hold a sign-out, and
+    /// neither does its Field Trip goal note. A library that moves to another
+    /// account keeps them, and still waits.
     struct SavedWork: Equatable, Sendable {
         var scanIDs: Set<String> = []
         var jobIDs: Set<String> = []
@@ -182,6 +183,12 @@ struct LibraryMutationInventory: Equatable, Sendable {
         }
         let finishedRows = try erasesSharedMedia
             ? saved.scanIDs.union(SharedMediaStorageLookup.finishedCaptureQueueRows(in: context)) : []
+        // A scan carries its Field Trip goal to the server, which credits it on
+        // arrival. The note kept here then only repeats that, so for an erase it
+        // counts with a scan still to be sent, and not after that scan is gone.
+        let unsentRows = Set(queued.map { $0.id.lowercased() }).subtracting(finishedRows)
+        let goalHints = try context.fetch(FetchDescriptor<ActiveOfflineQueuedScanGoalHint>())
+            .filter { !erasesSharedMedia || unsentRows.contains($0.scanId.lowercased()) }.count
         var inventory = try Self(
             queuedScans: queued.filter { !finishedRows.contains($0.id.lowercased()) }.count,
             pendingJobs: pendingJobCount,
@@ -190,7 +197,7 @@ struct LibraryMutationInventory: Equatable, Sendable {
             collectionTombstones: context.fetchCount(FetchDescriptor<ScanCollection>(
                 predicate: #Predicate { $0.isPendingDeletion }
             )),
-            goalHints: context.fetchCount(FetchDescriptor<ActiveOfflineQueuedScanGoalHint>()),
+            goalHints: goalHints,
             localOnlyChanges: localOnlyChanges
         )
         for (kind, count) in [("queuedScans", inventory.queuedScans), ("pendingDeletions", inventory.pendingDeletions),

@@ -21,9 +21,11 @@ a scan already saved in the library never holds it: the account has that result
 online. `LibraryMutationInventory.savedWork` names what such a scan can leave
 behind: its queue row, its upload job in any state, and an intact History
 enrollment hold of the same account. A queue row still counts while it carries a
-note the saved scan lacks. Unsent details, a pending History selection, a
-damaged or unknown job, and every deletion the server has not confirmed still
-block.
+note the saved scan lacks. A Field Trip goal note counts only together with a
+scan still to be sent: the scan request already carries the goal, and the server
+credits it on arrival. Deleting a scan deletes its goal note. Unsent details, a
+pending History selection, a damaged or unknown job, and every deletion the
+server has not confirmed still block.
 
 Shared capture storage follows the same rule. Opening it adds two bookkeeping
 rows and every finished capture leaves released ones, so a row is not evidence
