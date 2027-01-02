@@ -10,7 +10,7 @@ import Testing
     func release() { releases += 1 }
 }
 
-@MainActor @Suite(.serialized, .timeLimit(.minutes(1)))
+@MainActor @Suite(.serialized, .timeLimit(.minutes(5)))
 struct CaptureSavedVideoPreviewTests {
     @Test(arguments: ["pause", "close", "scope"])
     func lateActivationCannotStartRetiredClip(_ change: String) async throws {

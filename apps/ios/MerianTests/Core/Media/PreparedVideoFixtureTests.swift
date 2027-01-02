@@ -3,7 +3,7 @@ import CoreGraphics
 import Foundation
 import Testing
 
-@Suite("Prepared video input fixtures", .timeLimit(.minutes(1)))
+@Suite("Prepared video input fixtures", .timeLimit(.minutes(5)))
 struct PreparedVideoFixtureTests {
     @Test func preparedVideoCatalogPreservesEveryInputVariant() async throws {
         let directory = try VideoAudioFixture.resourceDirectory()

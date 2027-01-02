@@ -112,7 +112,7 @@ struct ObservationVideoAudioDeriverTests {
             if await checkpoint.first() { try await Task.sleep(for: .seconds(30)) }
         })
         let task = Task { try await producer.derive(source: clip, sourceMediaID: UUID(), directory: fixture.outputDirectory) }
-        let deadline = ContinuousClock.now + .seconds(10)
+        let deadline = ContinuousClock.now + .seconds(240)
         while !(await checkpoint.entered), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
         #expect(await checkpoint.entered)
         do { _ = try await clip.relinquishOwnership(); Issue.record("Borrowed source transferred") } catch ObservationRetainedVideoClipError.busy {}

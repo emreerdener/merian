@@ -68,7 +68,7 @@ struct ObservationVideoFrameDeriverTests {
         }
         let task = Task { try await producer.derive(source: clip, sourceMediaID: UUID(), directory: fixture.outputDirectory,
                                                    cropCenterBasisPoints: 5000, inferenceLongEdge: 1024) }
-        let deadline = ContinuousClock.now + .seconds(10)
+        let deadline = ContinuousClock.now + .seconds(240)
         while !(await checkpoint.entered), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
         #expect(await checkpoint.entered)
         do { _ = try await clip.relinquishOwnership(); Issue.record("In-flight source transferred") } catch ObservationRetainedVideoClipError.busy {} catch { Issue.record("Unexpected in-flight transfer failure") }

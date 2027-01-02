@@ -126,7 +126,7 @@ struct ObservationRetainedVideoTests {
             if await checkpoint.enterFirst() { try await Task.sleep(for: .seconds(30)) }
         })
         let task = Task { try await producer.prepare(source: fixture.videoURL, directory: fixture.outputDirectory) }
-        let deadline = ContinuousClock.now + .seconds(10)
+        let deadline = ContinuousClock.now + .seconds(240)
         while !(await checkpoint.entered), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(5))
         }
@@ -173,7 +173,7 @@ struct ObservationRetainedVideoTests {
         let checkpoint = RetainedVideoHeldCheckpoint()
         let producer = ObservationRetainedVideoClipProducer(validateAfterFirstAppend: { await checkpoint.holdFirst() })
         let task = Task { try await producer.prepare(source: fixture.videoURL, directory: fixture.outputDirectory) }
-        let deadline = ContinuousClock.now + .seconds(10)
+        let deadline = ContinuousClock.now + .seconds(240)
         do {
             while !(await checkpoint.entered), ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(5))

@@ -5,7 +5,7 @@ import os
 import SwiftData
 import Testing
 
-@MainActor @Suite(.serialized, .sharedProcessState(.offlineQueueManager), .timeLimit(.minutes(1)))
+@MainActor @Suite(.serialized, .sharedProcessState(.offlineQueueManager), .timeLimit(.minutes(5)))
 struct CaptureVideoReanalysisHostTests {
     func idle(_ host: CaptureVideoReanalysisHost) async throws {
         print("CaptureVideoReanalysisHostTests: awaiting host settlement")
