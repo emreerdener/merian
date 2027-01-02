@@ -355,7 +355,7 @@ extension LocalScanRecord {
         )
     }
 
-    private static func isResolvedBiologicalName(_ value: String) -> Bool {
+    static func isResolvedBiologicalName(_ value: String) -> Bool {
         let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalized.isEmpty else { return false }
         return normalized != unresolvedBiologicalScientificName.lowercased()

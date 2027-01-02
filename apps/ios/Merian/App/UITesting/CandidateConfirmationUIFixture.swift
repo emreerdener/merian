@@ -8,10 +8,14 @@ import SwiftData
 final class CandidateConfirmationUIFixture {
     private let delivery = ObservationAnalysisReviewDeliveryOwner()
     private let lookup = ObservationConfirmationUndoOwner()
+    /// Confirms the saved name of a result without an explicit primary.
+    private let ordinary: Bool
     private var applied: ObservationAnalysisReviewRequest?
     private var response: ObservationAnalysisReviewReceipt?
     private(set) var revision = 1
     private(set) var generation: UInt64 = 0
+
+    init(ordinary: Bool = false) { self.ordinary = ordinary }
 
     var undoConfiguration: IdentificationHistoryReviewAccess.ConfirmationUndoConfiguration {
         .init(owner: lookup, fetch: { _, _, validate in
@@ -23,10 +27,10 @@ final class CandidateConfirmationUIFixture {
     func reviewRevision(_ analysis: String) -> Int { applied?.analysisID.uuidString.lowercased() == analysis ? 1 : 0 }
     func authority(_ analysis: String) -> [String: Any]? {
         guard let applied, applied.analysisID.uuidString.lowercased() == analysis else { return nil }
-        return ["user_review_state": "user_overridden", "user_confirmed_identification": false,
-            "user_identification_override": "Limenitis archippus",
+        return ["user_review_state": ordinary ? "ai_confirmed" : "user_overridden", "user_confirmed_identification": ordinary,
+            "user_identification_override": ordinary ? NSNull() : "Limenitis archippus",
             "confirmed_species_identity": ["version": 1, "species_id": "00000000-0000-4000-8000-00000000000b",
-                "scientific_name": "Limenitis archippus", "common_name": NSNull(), "gbif_taxon_key": 1],
+                "scientific_name": ordinary ? "Danaus plexippus" : "Limenitis archippus", "common_name": NSNull(), "gbif_taxon_key": 1],
             "confirmed_species_identity_revision": 1, "confirmed_species_id": "00000000-0000-4000-8000-00000000000b",
             "ai_identification_review": ["version": 1, "revision": 1, "state": "clear",
                 "origin_scan_id": PublicationConsentUIFixture.observation, "origin_identification": NSNull(),
@@ -43,7 +47,7 @@ final class CandidateConfirmationUIFixture {
                   request.observationID.uuidString.lowercased() == PublicationConsentUIFixture.observation,
                   request.analysisID.uuidString.lowercased() == PublicationConsentUIFixture.selected,
                   request.expectedObservationRevision == 1, request.expectedReviewRevision == 0,
-                  request.decision == .confirmCandidate(expected) else { throw ObservationHistoryError.resultConflict }
+                  request.decision == (ordinary ? .confirmPrimary : .confirmCandidate(expected)) else { throw ObservationHistoryError.resultConflict }
             if let applied {
                 guard applied == request, let response else { throw ObservationHistoryError.resultConflict }
                 return response

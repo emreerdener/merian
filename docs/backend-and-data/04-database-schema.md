@@ -8354,6 +8354,16 @@ schema-1 replay and default-false rollout gates are preserved. The
 [confirmation contract](05-api-contracts.md#prepared-analysis-bound-confirmation)
 defines supported evidence and explicit legacy exclusions.
 
+`20270102030529_confirm_saved_species_without_primary.sql` lets that owner
+confirm an ordinary result, which has no explicit primary. The ungranted, pure
+`internal.observation_saved_species_name` resolver returns the frozen top-level
+name only when no primary is stored or required and the evidence is not an
+imported baseline (manifest 3). The change patches exact predicates in the
+current function and stops on source drift; locks, replay, verification, gates,
+grants and stored columns are unchanged. Deploy it before any native build that
+offers Confirm for these results: older servers refuse them with
+`species_review_requires_primary`, which native delivery holds for attention.
+
 ### Private community binding and reconciliation
 
 `20261004050937_prepare_analysis_community_authority.sql` adds the default-false

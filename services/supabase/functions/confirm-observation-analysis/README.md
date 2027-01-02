@@ -27,8 +27,10 @@ and deletion before updating only the named child's authority. Applied,
 stale-revision and definitive-negative receipts are immutable; infrastructure
 failure leaves an intent retryable. A completed retry uses no further lookup
 budget; unfinished lookup attempts use the existing dictionary limiter. No AI
-provider dispatch or complimentary scan credit is involved. Community authority
-and legacy evidence without an explicit primary remain unsupported.
+provider dispatch or complimentary scan credit is involved. `confirm_primary`
+also accepts an ordinary result without an explicit primary, using its frozen
+scientific name. Community authority and imported legacy evidence without an
+explicit primary remain unsupported.
 
 `handler_test.ts` covers orchestration, exact parsing, proof/query binding,
 completed recovery, negative outcomes, authentication, rate refusal,

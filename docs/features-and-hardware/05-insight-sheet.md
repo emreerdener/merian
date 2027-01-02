@@ -262,7 +262,10 @@ An unreviewed species-level primary result offers confirmation independently of
 confidence or the availability of alternative candidates. Existing eligibility
 guards still exclude unresolved, human/non-biological, already confirmed or
 corrected results and pending/blocked review states. History-enrolled results
-continue to use their exact-version review capabilities.
+continue to use their exact-version review capabilities. Ordinary results save a
+species name without an explicit primary record; they offer the same Confirm,
+and the server verifies that saved name before applying it. Confirm is hidden
+when the saved name is plainly not a species or the result was imported.
 
 The overflow contains Identification history, community help (or View community
 request for an existing request), and the existing reanalysis/status actions.
@@ -2585,11 +2588,11 @@ generation.
   Correct/Incorrect menu actions. Older cards expose those menu actions, which
   affect only that version. Card actions use the native menu, with Correct and
   Incorrect as paired quick actions carrying green and red symbols. Correct is
-  disabled when the result recorded no primary identification to confirm, and
-  Ask the community is disabled when its format cannot be shared; neither
-  silently does nothing. Existing name/candidate and community-consent forms
-  remain auxiliary forms, not a full identification-preview destination. Unknown
-  completion dates are omitted rather than replaced by import time.
+  disabled when the result saved no species to confirm, and Ask the community is
+  disabled when its format cannot be shared; neither silently does nothing.
+  Existing name/candidate and community-consent forms remain auxiliary forms,
+  not a full identification-preview destination. Unknown completion dates are
+  omitted rather than replaced by import time.
 - Visible cards request their exact version's first immutable picture: a photo,
   or a clip's first frame. Dated photo results use the existing
   account/deletion-fenced private-photo resolver; later formats use the
