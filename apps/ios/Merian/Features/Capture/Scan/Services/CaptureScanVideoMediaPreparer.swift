@@ -93,7 +93,6 @@ actor CaptureScanVideoFrameGenerator {
 
 enum CaptureScanVideoMediaPreparer {
     private static let inferenceFrameSampleCount = 5
-    private static let audioExtractionTimeout: TimeInterval = 5
     #if DEBUG
     // These unit fixtures verify decoded pixels and journal identity. On a
     // simulator, AVFoundation may need to start the software codecs first. That
@@ -107,9 +106,11 @@ enum CaptureScanVideoMediaPreparer {
         return false
         #endif
     }
+    private static var audioExtractionTimeout: TimeInterval { useFixtureDeadline ? 240 : 5 }
     static var framePreparationTimeout: TimeInterval { useFixtureDeadline ? 240 : 8 }
     static var playbackPreparationTimeout: TimeInterval { useFixtureDeadline ? 240 : 10 }
     #else
+    private static let audioExtractionTimeout: TimeInterval = 5
     private static let framePreparationTimeout: TimeInterval = 8
     private static let playbackPreparationTimeout: TimeInterval = 10
     #endif

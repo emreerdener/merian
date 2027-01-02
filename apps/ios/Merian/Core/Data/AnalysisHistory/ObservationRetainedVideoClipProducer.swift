@@ -8,6 +8,18 @@ enum ObservationRetainedVideoClipError: Error {
     case readerFailure(Int), writerFailure(Int), incompleteStream
 }
 
+/// Each saved-video step has 30 seconds. A busy CI simulator can block longer
+/// while its first codec starts, so only the simulator unit-test host waits
+/// longer. Detached workers drop task-local values, so this is host-wide.
+enum ObservationVideoStepLimit {
+    static var duration: Duration {
+        #if DEBUG && targetEnvironment(simulator)
+        if TestExecutionCoordinator.isRunningUnitTests, TestExecutionCoordinator.isXCTestRuntimeLoaded { return .seconds(240) }
+        #endif
+        return .seconds(30)
+    }
+}
+
 /// Temporary ownership only. Durable history staging must explicitly take ownership.
 actor ObservationRetainedVideoClip {
     nonisolated let url: URL
@@ -209,7 +221,7 @@ actor ObservationRetainedVideoClipProducer {
         guard writer.startWriting() else { throw ObservationRetainedVideoClipError.writerFailure((writer.error as NSError?)?.code ?? 0) }
         guard reader.startReading() else { throw ObservationRetainedVideoClipError.readerFailure((reader.error as NSError?)?.code ?? 0) }
         writer.startSession(atSourceTime: .zero)
-        let deadline = ContinuousClock.now + .seconds(30)
+        let deadline = ContinuousClock.now + ObservationVideoStepLimit.duration
         var finished = Set<Int>()
         var counts = [Int](repeating: 0, count: pairs.count)
         var validated = false

@@ -86,7 +86,7 @@ struct ObservationVideoCohortPreparerTests {
             if phase == .frames, await checkpoint.first() { try await Task.sleep(for: .seconds(30)) }
         }
         let task = Task { try await prepare(preparer, fixture) }
-        let deadline = ContinuousClock.now + .seconds(10)
+        let deadline = ContinuousClock.now + .seconds(240)
         while !(await checkpoint.entered), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
         #expect(await checkpoint.entered)
         do { _ = try await prepare(preparer, fixture); Issue.record("Occupied preparer accepted work") } catch ObservationVideoCohortError.busy {}

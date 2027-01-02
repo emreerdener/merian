@@ -2612,6 +2612,13 @@ existing rules.
   10-second playback deadlines, cancellation, resource cleanup and all original
   assertions still apply outside those scopes. A fixture pass cannot establish
   device latency.
+- On January 2, 2027, hosted simulators blocked the first codec use for over 100
+  seconds. Current fixture video operations therefore allow 240 seconds instead
+  of 60, including companion audio. The saved-video clip, frame and audio
+  workers keep their 30-second step limit, except in the Debug simulator
+  unit-test host, where it is also 240 seconds: they run detached, so a
+  task-local override cannot reach them. Suites that decode real video use a
+  five-minute test limit. None of this changes an app build's deadlines.
 - The Debug host changed. Run the six UI checks, runtime requalification and
   complete Startup Safety on the new source. Verify the unsigned archive and
   exact-SHA backend gate independently. The branch discovery run cannot qualify

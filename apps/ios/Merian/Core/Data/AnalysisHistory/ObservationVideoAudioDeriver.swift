@@ -80,7 +80,7 @@ actor ObservationVideoAudioDeriver {
         guard reader.canAdd(output) else { throw ObservationVideoAudioError.invalidPCM }
         reader.add(output)
         guard reader.startReading() else { throw ObservationVideoAudioError.invalidPCM }
-        let deadline = ContinuousClock.now + .seconds(30)
+        let deadline = ContinuousClock.now + ObservationVideoStepLimit.duration
         var pcm = Data()
         var timeline = ObservationVideoAudioTimeline()
         var buffers = 0
