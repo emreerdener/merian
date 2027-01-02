@@ -6,6 +6,11 @@ enum HistoricalScanPageDecoder {
         case explore_posts
     }
 
+    /// Keeps decoding a full page off the thread that asks for it.
+    static func decodeInBackground(_ data: Data) async throws -> HistoricalScanPageDecodeResult {
+        try await Task.detached(priority: .userInitiated) { try decode(data) }.value
+    }
+
     static func decode(
         _ data: Data,
         using decoder: JSONDecoder = PostgrestClient.Configuration.jsonDecoder

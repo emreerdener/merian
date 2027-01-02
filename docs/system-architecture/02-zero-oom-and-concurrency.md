@@ -2736,7 +2736,6 @@ next network request begins. In-memory scan accumulation is now O(page_size) —
 always 200 records — regardless of how large the user's library grows.
 
 ```swift
-let dbActor = HistoricalDatabaseActor(modelContainer: container)
 var scanOffset = 0
 while true {
     let rawPage = try await historicalCloudClient.fetchScanPage(
@@ -2746,10 +2745,10 @@ while true {
             pageSize: pageSize
         )
     )
-    let decodedPage = try HistoricalScanPageDecoder.decode(rawPage)
+    let decodedPage = try await HistoricalScanPageDecoder.decodeInBackground(rawPage)
     let page = decodedPage.responses
     if !page.isEmpty {
-        try await dbActor.reconcileScanPage(responses: page)
+        try await HistoricalDatabaseActor.reconcile(page, in: container)
     }
     if decodedPage.remoteRowCount < pageSize { break }
     scanOffset += pageSize
@@ -2764,6 +2763,25 @@ caching is used so there is no stale-ID risk across pages. The actor propagates
 local read and save failures so the repository can retry instead of advancing
 after a false empty result. Collection reconciliation also checks cancellation
 before its absent-remote prune and commit boundaries.
+
+### Library pages do not hold up the screen
+
+Two SwiftData behaviors, both confirmed on iOS 18.0 and iOS 27.0, decide where
+this work runs:
+
+- A model actor runs its work on the thread that asks for it. `await`ing one
+  from the main actor blocks the main thread for the whole call, wherever the
+  actor was created. Ask from a `Task.detached` to keep work off the main
+  thread.
+- A save writes the whole row, not the changed property. If two contexts read
+  the same scan, the second save puts back the first one's old values.
+
+`HistoricalDatabaseActor.reconcile(_:in:)` therefore splits each page. A
+background task compares the page with the library and saves the new scans.
+Scans that differ from the cloud, and new favorites (which join the shared
+Favorites folder), are saved from the main actor, where no edit on screen can
+fall between reading a row and saving it. A scan that matches the cloud is not
+written at all, so an ordinary launch rewrites nothing.
 
 ### Chunk-Process-Save Pattern (`HistoricalDatabaseActor.updateExistingScans`)
 

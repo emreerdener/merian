@@ -1522,15 +1522,15 @@ See the focused
   `HistoricalSyncPolicy.collectionPageSize`). Each raw PostgREST scan page is
   split into rows and decoded with the SDK's production decoder; malformed rows
   are quarantined with a bounded coding path while valid neighbors reconcile
-  immediately through one reused `HistoricalDatabaseActor`. Pagination advances
-  by the raw remote row count, never the surviving decoded count, so quarantine
-  cannot repeat or skip a page. Collections remain accumulated until every scan
-  page has reconciled, then pass once to `syncCollectionsDown`. The scan
-  projection includes the existing nullable `is_biological_subject` field:
-  inserts use the cloud value when present and retain the legacy `true` default
-  only for older null rows, while updates apply only a non-null remote value.
-  Classification is never inferred from stored reasoning. Historical actor reads
-  and saves are throwing boundaries: storage failure aborts the pass for retry,
+  immediately through `HistoricalDatabaseActor`. Pagination advances by the raw
+  remote row count, never the surviving decoded count, so quarantine cannot
+  repeat or skip a page. Collections remain accumulated until every scan page
+  has reconciled, then pass once to `syncCollectionsDown`. The scan projection
+  includes the existing nullable `is_biological_subject` field: inserts use the
+  cloud value when present and retain the legacy `true` default only for older
+  null rows, while updates apply only a non-null remote value. Classification is
+  never inferred from stored reasoning. Historical actor reads and saves are
+  throwing boundaries: storage failure aborts the pass for retry,
   invalid-timestamp rows are excluded from the inserted count, and cancellation
   rolls back pending collection pruning. **Never reorder the push and pull** —
   reversing them causes unsynced local collections to be treated as obsolete and

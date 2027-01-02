@@ -2358,11 +2358,13 @@ quarantined; valid rows in the same page continue reconciling.
 
 ### Streaming Reconciliation (`reconcileScanPage` + `syncCollectionsDown`)
 
-A single `HistoricalDatabaseActor` instance is created and each fetched page is
-processed immediately via `reconcileScanPage(responses:)` before the next page
-is fetched. This prevents the full cloud scan list from accumulating in memory —
-at 10 k+ scans, the old "accumulate-then-reconcile" approach could hold 100 MB+
-of `HistoricalScanResponse` structs in RAM simultaneously and trigger JetSam OOM
+Each fetched page is processed immediately via
+`HistoricalDatabaseActor.reconcile(_:in:)` before the next page is fetched. New
+scans are saved in the background; only scans that changed are updated on the
+main thread, and unchanged scans are left alone. This prevents the full cloud
+scan list from accumulating in memory — at 10 k+ scans, the old
+"accumulate-then-reconcile" approach could hold 100 MB+ of
+`HistoricalScanResponse` structs in RAM simultaneously and trigger JetSam OOM
 kills.
 
 A response is left out of the page while its scan waits for a confirmed cloud

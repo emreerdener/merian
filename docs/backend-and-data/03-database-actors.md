@@ -537,8 +537,13 @@ pagination, account-lease checks, and app-event orchestration.
 
 **Responsibilities:**
 
-- `reconcileScanPage(responses:)` — primary entry point for streaming
-  reconciliation; called once per page fetched from the cloud. Computes the
+- `reconcile(_:in:)` — primary entry point for streaming reconciliation; called
+  once per page fetched from the cloud. Compares the page and saves its new
+  scans from a background task, then updates the scans that changed from the
+  main actor. Unchanged scans are not written. See
+  [Library pages do not hold up the screen](../system-architecture/02-zero-oom-and-concurrency.md#library-pages-do-not-hold-up-the-screen).
+- `reconcileScanPage(responses:)` — reconciles a page in one call on the asking
+  thread; used for single scans and for a page's changed scans. Computes the
   existing-ID set fresh each call via a chunked `FetchDescriptor` with
   `propertiesToFetch = [\.id]` (ID-only column projection), then delegates to
   `updateExistingScans` and `ingestScans` for the page. Returns the count of
@@ -576,7 +581,7 @@ let dbActor = HistoricalDatabaseActor(modelContainer: container)
 
 // ScanRepository supplies one decoded page, then releases it before fetching
 // the next raw page through HistoricalSyncCloudClient.
-try await dbActor.reconcileScanPage(responses: decodedPage.responses)
+try await HistoricalDatabaseActor.reconcile(decodedPage.responses, in: container)
 
 // Collections are small in count — still fully accumulated, then synced once
 try await dbActor.syncCollectionsDown(remoteCollections: allCollections)

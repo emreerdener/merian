@@ -8,12 +8,19 @@ enum HistoricalPrimaryIdentification {
         var local = record.localAIIdentificationReview
         // Validate equal revisions before staging any associated legacy fields.
         let authority = try AIIdentificationReview.merging(stored: local.authority, incoming: review)
+        var changed = local.authority != authority
         if review.revision >= (local.authority?.revision ?? 0), record.primaryIdentification == nil {
+            let confirmed = response.user_confirmed_identification ?? false
+            let state = response.reviewState ?? .unreviewed
+            changed = changed || record.userIdentificationOverride != response.user_identification_override
+                || record.userConfirmedIdentification != confirmed
+                || record.confirmedSpeciesId != response.reviewConfirmedSpeciesID || record.userReviewState != state
             record.userIdentificationOverride = response.user_identification_override
-            record.userConfirmedIdentification = response.user_confirmed_identification ?? false
+            record.userConfirmedIdentification = confirmed
             record.confirmedSpeciesId = response.reviewConfirmedSpeciesID
-            record.userReviewState = response.reviewState ?? .unreviewed
+            record.userReviewState = state
         }
+        guard changed else { return false }
         local.authority = authority
         record.aiIdentificationReviewData = try local.storedData()
         return true

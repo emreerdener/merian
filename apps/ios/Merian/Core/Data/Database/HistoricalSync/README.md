@@ -34,6 +34,9 @@ collection result before pruning, and publishes library/share-state effects.
   contract.
 - Advance scan pagination by raw remote row count, not accepted DTO count.
 - Reconcile collections only after every scan page has completed.
+- Ask for page work from a background task, and rewrite an already saved scan
+  only from the main actor and only when it changed. SwiftData saves whole rows,
+  so a background rewrite could undo an edit made on screen.
 - Preserve throwing local-read/save boundaries and rollback before
   cancellation-driven collection pruning.
 - Map each accepted cloud page through the shared immutable scan-media recovery

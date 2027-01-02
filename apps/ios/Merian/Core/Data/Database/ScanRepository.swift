@@ -208,7 +208,7 @@ final class ScanRepository {
                         pageSize: scanPageSize
                     )
                 )
-                let decodedPage = try HistoricalScanPageDecoder.decode(rawPage)
+                let decodedPage = try await HistoricalScanPageDecoder.decodeInBackground(rawPage)
                 let page = decodedPage.responses
                 guard historicalCloudClient
                     .isAccountWorkCurrent(accountWorkLease) else {
@@ -224,9 +224,8 @@ final class ScanRepository {
                     if scanOffset == 0 {
                         MerianLog.data.debug("🔄 Merian Sync: Streaming remote scan pages (page size: \(scanPageSize, privacy: .public))…")
                     }
-                    totalNewRecords += try await dbActor.reconcileScanPage(
-                        responses: page
-                    )
+                    // Reads and adds in the background; see `reconcile`.
+                    totalNewRecords += try await HistoricalDatabaseActor.reconcile(page, in: container)
                     guard historicalCloudClient
                         .isAccountWorkCurrent(accountWorkLease) else {
                         return

@@ -43,6 +43,39 @@ extension ScanRepositoryTests {
         #expect(try verification.fetch(FetchDescriptor<OfflineJobRecord>()).first?.status == .pending)
     }
 
+    /// SwiftData saves whole rows. Only the main thread may rewrite a scan that
+    /// is already saved, or a note typed during a sync would be lost.
+    @Test func syncAddsScansInTheBackgroundAndRewritesOnlyChangedOnes() async throws {
+        let container = try ScanRepositoryTestSupport.makeContext().container
+        let owner = UUID(), plain = UUID().uuidString.lowercased(), favorite = UUID().uuidString.lowercased()
+        func page(location: String) throws -> [HistoricalScanResponse] {
+            try [(plain, false), (favorite, true)].map { id, isFavorite in
+                var response = try JSONDecoder().decode(HistoricalScanResponse.self, from: Data("""
+                {"id":"\(id)","timestamp":"2026-01-01T00:00:00Z","semantic_location":"\(isFavorite ? "Meadow" : location)","custom_tags":["tag"]}
+                """.utf8))
+                response.library_details = HistoricalLibraryDetails(owner_id: owner, field_notes: "Cloud note", is_favorite: isFavorite)
+                return response
+            }
+        }
+        let saves = SaveThreads(container)
+
+        #expect(try await HistoricalDatabaseActor.reconcile(page(location: "Forest"), in: container) == 2)
+        #expect(saves.take() == [.background, .main], "The favorite joins a shared folder, so it is saved on the main thread.")
+
+        let main = container.mainContext
+        let onScreen = try #require(main.fetch(FetchDescriptor<LocalScanRecord>(predicate: #Predicate { $0.id == plain })).first)
+        #expect(onScreen.locationName == "Forest" && onScreen.fieldNotes == "Cloud note")
+
+        #expect(try await HistoricalDatabaseActor.reconcile(page(location: "Forest"), in: container) == 0)
+        #expect(saves.take().isEmpty, "An unchanged library must not be rewritten.")
+
+        #expect(try await HistoricalDatabaseActor.reconcile(page(location: "Lake"), in: container) == 0)
+        #expect(saves.take() == [.main])
+        let scans = try main.fetch(FetchDescriptor<LocalScanRecord>())
+        #expect(scans.count == 2 && onScreen.locationName == "Lake")
+        #expect(scans.first { $0.id == favorite }?.collections?.map(\.name) == ["Favorites"])
+    }
+
     @Test func privateDetailsRestoreSurvivesReservedRemoteCollection() async throws {
         let context = try ScanRepositoryTestSupport.makeContext()
         let scanID = UUID().uuidString.lowercased()
@@ -357,5 +390,29 @@ private final class PrivateCaptureFixture {
 
     func media(in container: ModelContainer) throws -> [SerializedMediaItem] {
         try #require(ModelContext(container).fetch(FetchDescriptor<LocalScanRecord>()).first).capturedMediaSnapshot.items
+    }
+}
+
+/// Records which thread saved one container's library.
+private final class SaveThreads: @unchecked Sendable {
+    enum Place { case main, background }
+    private let lock = NSLock()
+    private var places: [Place] = []
+    private var token: (any NSObjectProtocol)?
+
+    init(_ container: ModelContainer) {
+        token = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { [weak self] note in
+            guard (note.object as? ModelContext)?.container === container, let self else { return }
+            lock.withLock { self.places.append(Thread.isMainThread ? .main : .background) }
+        }
+    }
+
+    deinit { token.map(NotificationCenter.default.removeObserver) }
+
+    func take() -> [Place] {
+        lock.withLock {
+            defer { places = [] }
+            return places
+        }
     }
 }
