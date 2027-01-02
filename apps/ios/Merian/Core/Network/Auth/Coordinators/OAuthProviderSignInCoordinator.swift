@@ -39,10 +39,7 @@ final class OAuthProviderSignInCoordinator {
                 .authorizeWithGoogle()
             switch outcome {
             case .presentationUnavailable:
-                dependencies.diagnostics.report(
-                    .googlePresentationUnavailable,
-                    nil
-                )
+                dependencies.diagnostics.report(.googlePresentationUnavailable, nil)
                 return
             case .missingIdentityToken:
                 try await dependencies.transition
