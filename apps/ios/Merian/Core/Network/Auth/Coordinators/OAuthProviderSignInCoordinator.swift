@@ -29,7 +29,7 @@ final class OAuthProviderSignInCoordinator {
             )
             return
         }
-        dependencies.transition.updateAwaitingProvider(transition)
+        dependencies.transition.updatePhase(transition, .awaitingProvider)
         defer { dependencies.transition.finish(transition) }
 
         let sourceSession = dependencies.transition.sourceSession(transition)
@@ -53,6 +53,8 @@ final class OAuthProviderSignInCoordinator {
                 )
                 return
             case .authorized(let authorization):
+                // The provider's screen has closed; the app takes over again.
+                dependencies.transition.updatePhase(transition, .installingSession)
                 try await dependencies.transition
                     .verifyExpectedSessionIfPresent(transition)
                 try MerianEnvironment.requireQualificationGoogleExchange(
@@ -88,7 +90,7 @@ final class OAuthProviderSignInCoordinator {
             )
             return
         }
-        dependencies.transition.updateAwaitingProvider(transition)
+        dependencies.transition.updatePhase(transition, .awaitingProvider)
 
         let attemptID = UUID()
         pendingAppleAuthorization = PendingAppleAuthorization(
@@ -164,6 +166,7 @@ final class OAuthProviderSignInCoordinator {
                 error
             )
         case .success(let authorization):
+            attempt.transitionBoundary.updatePhase(attempt.transition, .installingSession)
             startAppleCompletion(
                 authorization,
                 attempt: attempt

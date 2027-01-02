@@ -70,9 +70,9 @@ private final class OAuthProviderSignInCoordinatorHarness {
                     self.events.append("begin-\(provider.rawValue)")
                     return transition
                 },
-                updateAwaitingProvider: { transition in
+                updatePhase: { transition, phase in
                     XCTAssertEqual(self.activeTransition, transition)
-                    self.events.append("awaiting-provider")
+                    self.events.append(phase == .awaitingProvider ? "awaiting-provider" : phase.rawValue)
                 },
                 activeTransitionID: {
                     self.activeTransition?.id
@@ -282,6 +282,7 @@ final class OAuthProviderSignInCoordinatorTests: XCTestCase {
             "begin-google",
             "awaiting-provider",
             "authorize-google",
+            "installingSession",
             "verify-session",
             "complete",
             "diagnostic",
@@ -382,6 +383,10 @@ final class OAuthProviderSignInCoordinatorTests: XCTestCase {
             .apple
         )
         XCTAssertEqual(harness.diagnostics, [.completed(.apple)])
+        XCTAssertEqual(
+            harness.events.dropFirst(3).prefix(2),
+            ["installingSession", "complete"]
+        )
     }
 
     func testAppleBootstrapFailureFinishesSynchronously() {

@@ -2595,10 +2595,10 @@ import SwiftData
                 begin: { [weak self] provider in
                     self?.beginAuthTransition(.oauth(provider))
                 },
-                updateAwaitingProvider: { [weak self] transition in
+                updatePhase: { [weak self] transition, phase in
                     _ = self?.updateAuthTransition(
                         transition,
-                        phase: .awaitingProvider
+                        phase: phase
                     )
                 },
                 activeTransitionID: { [weak self] in

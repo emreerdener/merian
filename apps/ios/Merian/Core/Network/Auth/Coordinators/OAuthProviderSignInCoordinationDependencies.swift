@@ -8,7 +8,7 @@ typealias OAuthProviderSessionMutationObserver = @MainActor () -> Void
 
 struct OAuthProviderSignInTransitionBoundary {
     let begin: @MainActor (AuthTransitionProvider) -> AuthTransitionToken?
-    let updateAwaitingProvider: @MainActor (AuthTransitionToken) -> Void
+    let updatePhase: @MainActor (AuthTransitionToken, AuthTransitionPhase) -> Void
     let activeTransitionID: @MainActor () -> UUID?
     let sourceSession: @MainActor (AuthTransitionToken)
         -> AuthTransitionSession?
