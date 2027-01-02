@@ -149,6 +149,38 @@ struct ObservationAnalysisReviewTicketTests {
         }
     }
 
+    @Test func ordinarySavedSpeciesNameConfirmsWithoutExplicitPrimary() throws {
+        let name: [String: Any] = ["scientific_name": "Synthetic species"]
+        let saved = try ticket(resultPatch: name, version: 2, omittedResultKeys: ["identification_provenance"])
+        #expect(saved.canConfirmPrimary && !saved.canConfirmName && saved.canReject)
+        #expect(saved.primaryScientificName == "Synthetic species")
+        #expect(try saved.request(.confirmPrimary, operationID: UUID()).decision == .confirmPrimary)
+        #expect(throws: (any Error).self) { try saved.request(.confirmName("Synthetic other"), operationID: UUID()) }
+        // Imported, nonbiological and community-decided results stay held.
+        #expect(try !ticket(resultPatch: name, version: 3, omittedResultKeys: ["identification_provenance"]).canConfirmPrimary)
+        #expect(try !ticket(biological: false, resultPatch: name, version: 2, omittedResultKeys: ["identification_provenance"]).canConfirmPrimary)
+        // A name the request contract refuses must not offer a failing action.
+        for invalid in [" Synthetic padded", "Synthetic " + String(repeating: "a", count: 160)] {
+            #expect(try !ticket(resultPatch: ["scientific_name": invalid], version: 2, omittedResultKeys: ["identification_provenance"]).canConfirmPrimary)
+        }
+    }
+
+    @Test func savedSpeciesNameExcludesBroaderUnresolvedAndPrimaryOwnedNames() {
+        typealias Ticket = ObservationAnalysisReviewTicket
+        for name in ["Danaus plexippus", "Canis lupus familiaris", "Mentha × piperita"] {
+            #expect(Ticket.savedSpeciesName(in: ["scientific_name": name], version: 8) == name)
+        }
+        for name in ["Danaus", "Danaus sp.", "Danaus spp", "", "Taxonomy Unavailable", "Unknown Subject", "No Wildlife Detected"] {
+            #expect(Ticket.savedSpeciesName(in: ["scientific_name": name], version: 8) == nil)
+        }
+        let name = "Danaus plexippus"
+        #expect(Ticket.savedSpeciesName(in: ["scientific_name": name, "primary_identification": NSNull()], version: 8) == name)
+        #expect(Ticket.savedSpeciesName(in: ["scientific_name": name, "primary_identification": ["resolution": "genus"]], version: 8) == nil)
+        #expect(Ticket.savedSpeciesName(in: ["scientific_name": name,
+            "identification_provenance": ["schema": "merian_identify_primary_v1"]], version: 8) == nil)
+        #expect(Ticket.savedSpeciesName(in: ["scientific_name": name], version: 3) == nil)
+    }
+
     @Test func manualOverrideDoesNotBecomeRejectAndLongPrimaryDoesNotBecomeValidName() throws {
         let manual = try ticket(authorityPatch: ["user_review_state": "user_overridden"])
         #expect(!manual.canReject)

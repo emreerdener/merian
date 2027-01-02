@@ -5,6 +5,38 @@ import XCTest
     func testHistoryReturnToIdentificationConfirmsExactSavedCandidate() { exercise(.history) }
     func testConfidenceDismissalConfirmsExactSavedCandidate() { exercise(.confidence) }
 
+    func testOrdinaryResultConfirmsFromIdentification() { exerciseOrdinary(history: false) }
+    func testOrdinaryResultConfirmsFromHistory() { exerciseOrdinary(history: true) }
+
+    /// Newer results carry a saved name but no explicit primary record.
+    private func exerciseOrdinary(history: Bool) {
+        continueAfterFailure = false
+        let app = UITestAppLauncher.launchConfiguredApp(extraArguments: ["-seedPublicationConsentChooser", "-seedOrdinaryConfirmation"])
+        defer { app.terminate() }
+        let scans = app.segmentedControls.buttons["Scans"]
+        if !scans.waitForExistence(timeout: 5) {
+            let entry = app.buttons["MainTabBar_Naturebook"]
+            XCTAssertTrue(entry.waitForExistence(timeout: 10)); entry.tap()
+        }
+        XCTAssertTrue(scans.waitForExistence(timeout: 10)); scans.tap()
+        let tile = app.buttons["ScanTile_00000000-0000-4000-8000-000000000001"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 10)); tile.tap()
+        XCTAssertTrue(app.buttons["InsightTopMenu"].waitForExistence(timeout: 10))
+        UITestAppLauncher.openIdentification(app, history: history)
+        let slider = app.buttons[history ? "HistoryConfirmPrimary" : "IdentificationConfirm"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 20))
+        if !slider.isHittable { app.swipeUp() }
+        XCTAssertTrue(slider.isHittable)
+        let before = XCTAttachment(screenshot: app.screenshot())
+        before.name = "\(history ? "History" : "Identification") ordinary result offers Confirm"; before.lifetime = .keepAlways; add(before)
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)))
+        XCTAssertTrue(app.buttons[history ? "HistoryUndoConfirmation" : "ConfidenceUndoConfirmation"].waitForExistence(timeout: 20))
+        XCTAssertTrue(slider.waitForNonExistence(timeout: 5))
+        let after = XCTAttachment(screenshot: app.screenshot())
+        after.name = "\(history ? "History" : "Identification") ordinary result confirmed"; after.lifetime = .keepAlways; add(after)
+    }
+
     private enum Surface { case menu, history, confidence }
     private func exercise(_ surface: Surface) {
         continueAfterFailure = false

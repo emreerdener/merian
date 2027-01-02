@@ -42,7 +42,9 @@ extension UITestSeedCoordinator {
         self.container = container
         self.namedReview = namedReview
         undoReview = confirmationUndo ? .init(named: namedReview, rejected: ProcessInfo.processInfo.arguments.contains("-seedRejectionUndo")) : nil
-        candidateReview = candidateConfirmation ? .init() : nil
+        // The base fixture already matches an ordinary result: no explicit primary.
+        let ordinary = ProcessInfo.processInfo.arguments.contains("-seedOrdinaryConfirmation")
+        candidateReview = candidateConfirmation || ordinary ? .init(ordinary: ordinary) : nil
         let bytes = try UITestSeedCoordinator.uiTestPNGData()
         let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         self.bytes = bytes; self.digest = digest

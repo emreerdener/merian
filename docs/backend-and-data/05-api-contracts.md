@@ -14673,13 +14673,17 @@ Schema-1 POST accepts exactly eight fields: `schema_version: 1`,
 `scientific_name`. IDs are lowercase UUIDs, revisions are integers
 0–2,147,483,646, and the stored request is bounded to 2 KiB. `confirm_primary`
 requires a null name and derives the verification query from that child's
-immutable species-level primary identification. `confirm_name` requires a
-trimmed, control-free name of 1–160 characters and explicitly accepts a verified
-species, including from a broader primary answer. The request cannot supply
-owner identity, species UUID, taxonomy proof or review authority. Both actions
-require biological evidence with an explicit stored primary; imported legacy
-results without one remain viewable/restorable but cannot use this confirmation
-endpoint. Community authority remains held.
+immutable species-level primary identification. An ordinary result freezes its
+whole identification without an explicit primary; `confirm_primary` then uses
+that frozen top-level `scientific_name`. Species verification still decides the
+outcome, so a genus or unknown name returns `not_verified` and changes nothing.
+`confirm_name` requires a trimmed, control-free name of 1–160 characters and
+explicitly accepts a verified species, including from a broader primary answer.
+The request cannot supply owner identity, species UUID, taxonomy proof or review
+authority. Both actions require biological evidence. `confirm_name` and
+candidate corrections also require an explicit stored primary. Imported legacy
+results without one keep no frozen name: they remain viewable/restorable but
+cannot use this confirmation endpoint. Community authority remains held.
 
 A versioned candidate correction accepts schema 2 with the same fields and one
 additional `candidate_reference` object. Its exact fields are `version: 1`,
@@ -14744,13 +14748,14 @@ confirmation under the same operation UUID. Interrupted/unavailable lookups
 leave their intent recoverable and consume no confirmation outcome. A changed
 intent returns HTTP 409 `analysis_history_operation_conflict`; malformed input
 returns 400 `invalid_analysis_history`; missing/foreign/deleted history returns
-404 `analysis_history_not_found`; missing primary returns 409
-`species_review_requires_primary`; unsupported authority returns 422
-`species_not_verified`; closed holds or persistence unavailability return 503
-`analysis_history_unavailable`. Lookup unavailability returns 503
-`species_resolution_unavailable`, and dictionary rate refusal returns 429
-`rate_limited`. Responses use `Cache-Control: private, no-store`; diagnostics
-and stored/private payloads are not exposed.
+404 `analysis_history_not_found`; a result with neither an explicit primary nor
+an eligible frozen name returns 409 `species_review_requires_primary`;
+unsupported authority returns 422 `species_not_verified`; closed holds or
+persistence unavailability return 503 `analysis_history_unavailable`. Lookup
+unavailability returns 503 `species_resolution_unavailable`, and dictionary rate
+refusal returns 429 `rate_limited`. Responses use
+`Cache-Control: private, no-store`; diagnostics and stored/private payloads are
+not exposed.
 
 An applied confirmation updates only the named child's seven-field authority.
 Primary confirmation sets `ai_confirmed`; named confirmation sets

@@ -648,13 +648,24 @@ and species row, orders confidence before Current, uses sliders for all four
 colored actions, restores the native card menu and leaves only Back in the
 History toolbar. Thumbnails now cover V5 and later results.
 
-Two gaps need backend work and are not closed here:
+Two gaps needed backend work and were not closed by that change:
 
-- Ordinary V8 results record no `primary_identification`, so the server refuses
-  a direct confirmation (`species_review_requires_primary`). The app withholds
-  Confirm for them.
+- Ordinary V8 results record no `primary_identification`, so the server refused
+  a direct confirmation (`species_review_requires_primary`) and the app withheld
+  Confirm. See the January 2 follow-up below.
 - Community publication accepts only the older photo evidence format, so Ask the
   community is disabled for V4 and later results.
 
 Per-version Download media and Delete identification remain on the roadmap above
 and are not shown in the card menu until they work.
+
+## January 2, 2027 — Confirm for ordinary results
+
+Confirm now appears for results that save a species name without an explicit
+primary record. The server verifies the saved name before confirming it; the app
+hides Confirm when the saved name is plainly not a species, such as a genus.
+Imported results stay excluded because they keep no frozen name.
+
+Migration `20270102030529_confirm_saved_species_without_primary.sql` must be
+deployed before a build with this behavior is distributed. This is source
+preparation only; no deployment is claimed.

@@ -64,7 +64,8 @@ enum IdentificationHistoryPresentation {
             confidence: confidence.isVisible ? confidence.label : nil, review: review(entry.authority, biological: biological),
             isImported: entry.result.version == 3, confidenceStyle: confidence.style,
             thumbnailMediaID: entry.result.coverArtifact?.mediaID ?? entry.result.photos.first?.mediaID,
-            supportsConfirmation: saved?["primary_identification"] is [String: Any],
+            supportsConfirmation: biological && (saved?["primary_identification"] is [String: Any]
+                || saved.flatMap { ObservationAnalysisReviewTicket.savedSpeciesName(in: $0, version: entry.result.version) } != nil),
             supportsCommunityRequest: ObservationAnalysisReviewTicket.supportsPhotoPublication(version: entry.result.version))
     }
 

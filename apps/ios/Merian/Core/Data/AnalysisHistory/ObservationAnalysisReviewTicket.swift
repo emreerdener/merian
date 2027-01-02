@@ -86,7 +86,8 @@ struct ObservationAnalysisReviewTicket: Equatable {
             && context.revision < 2_147_483_647 && reviewRevision < 2_147_483_647
         ownerID = context.owner; self.observationID = observationID; analysisID = entry.result.analysisID
         selectedAnalysisID = context.selected; observationRevision = context.revision; self.reviewRevision = reviewRevision
-        primaryScientificName = primary?.scientificName
+        let savedName = Self.savedSpeciesName(in: result, version: entry.result.version)
+        primaryScientificName = primary?.scientificName ?? savedName
         canReject = available && authority.state != .userOverridden && (authority.aiReview?.state ?? .clear) == .clear
         canConfirmName = available && primary != nil
         candidateChoices = available && (try? ObservationAnalysisReviewWire.integer(envelope?["schema_version"])) == entry.result.version
@@ -99,7 +100,7 @@ struct ObservationAnalysisReviewTicket: Equatable {
         candidateConfidenceQualified = InferenceConfidencePolicy.bands(forInferenceTier: result["inference_tier"] as? String,
             provenance: provenance) != nil
         // Reuse the exact explicit-name wire validator, including UTF-16 bounds.
-        canConfirmPrimary = available && primary?.resolution == .species && primary?.scientificName.map {
+        canConfirmPrimary = available && (primary?.resolution == .species || savedName != nil) && primaryScientificName.map {
             (try? ObservationAnalysisReviewRequest(observationID: observationID, analysisID: entry.result.analysisID,
                 operationID: observationID, expectedObservationRevision: context.revision,
                 expectedReviewRevision: reviewRevision, decision: .confirmName($0))) != nil
@@ -112,6 +113,18 @@ struct ObservationAnalysisReviewTicket: Equatable {
         confirmationOperationID = confirmationAction != nil ? authority.aiReview?.operationID.flatMap(UUID.init(uuidString:)) : nil
         resultDigest = Data(SHA256.hash(data: entry.result.bytes))
         authorityDigest = Data(SHA256.hash(data: authority.data))
+    }
+
+    /// Ordinary results freeze a species name without an explicit primary. The
+    /// server verifies it on confirmation; this only hides names that plainly
+    /// aren't a species. Imported results (version 3) keep no trusted name.
+    static func savedSpeciesName(in result: [String: Any], version: Int) -> String? {
+        guard version != 3, result["primary_identification"] == nil || result["primary_identification"] is NSNull,
+              (result["identification_provenance"] as? [String: Any])?["schema"] as? String != "merian_identify_primary_v1",
+              let name = result["scientific_name"] as? String, LocalScanRecord.isResolvedBiologicalName(name) else { return nil }
+        let words = name.split(separator: " ")
+        guard words.count >= 2, !["sp", "sp.", "spp", "spp."].contains(words[1].lowercased()) else { return nil }
+        return name
     }
 
     /// Call synchronously at the actual tap and retain the returned request across

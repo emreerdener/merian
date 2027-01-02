@@ -1267,6 +1267,26 @@ Deno.test("candidate confirmation retains v1 replay and binds v2 provenance in b
   assert(!sql.includes("SET confirmation_api_enabled=TRUE"));
 });
 
+Deno.test("saved-name confirmation admits only ordinary frozen names and changes no gate or grant", async () => {
+  const sql = await migration(
+    "20270102030529_confirm_saved_species_without_primary",
+  );
+  for (
+    const fragment of [
+      "REVOKE ALL ON FUNCTION internal.observation_saved_species_name(JSONB,JSONB) FROM PUBLIC,anon,authenticated,service_role",
+      "p_manifest->'schema_version'<>'3'::JSONB",
+      "IS DISTINCT FROM 'merian_identify_primary_v1'",
+      "AND (name IS NULL OR p_request->>'action'<>'confirm_primary') THEN",
+      "saved_species_confirmation_source_drift",
+      "NOTIFY pgrst, 'reload schema'",
+    ]
+  ) assertStringIncludes(sql, fragment);
+  assert(
+    !/GRANT |CREATE OR REPLACE|UPDATE internal\.|INSERT INTO|resolve_verified/
+      .test(sql),
+  );
+});
+
 Deno.test("execution status is closed, owner locked and strictly non-dispatching", async () => {
   const sql = await migration(
     "20261007113127_prepare_owned_analysis_execution_status",
