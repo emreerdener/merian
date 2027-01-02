@@ -8,6 +8,33 @@ import Testing
 struct ObservationHistoryStateCacheTests {
     let support = ObservationHistoryStateSyncTests()
 
+    /// SwiftUI can re-evaluate Insight while a main-thread History save is
+    /// still inside the transaction gate. That inline read must not deadlock.
+    @Test func inlineReadDuringMainThreadSaveDoesNotDeadlock() throws {
+        let context = try InsightSheetTestSupport.createIsolatedContext()
+        let fixture = try PublicationConsentUIFixture(container: context.container, namedReview: false,
+            confirmationUndo: false, candidateConfirmation: true)
+        try fixture.seed(context: context); try context.save()
+        let container = context.container
+        var observed: [Bool] = []
+        let observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { _ in
+            guard Thread.isMainThread else { return }
+            MainActor.assumeIsolated {
+                observed.append(ObservationHistoryEnrollmentService.permitsLegacyMutation(
+                    scanID: PublicationConsentUIFixture.observation, container: container))
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        try ConfirmedSpeciesReviewPersistence.transaction {
+            let writer = ModelContext(container)
+            let record = try ObservationHistorySyncService.enrolledScan(PublicationConsentUIFixture.observation, context: writer)
+            record.hasBeenViewed.toggle()
+            try writer.save()
+        }
+        #expect(!observed.isEmpty)
+        #expect(observed.allSatisfy { !$0 }, "An enrolled scan must still refuse legacy changes.")
+    }
+
     @Test func equivalentNestedCandidateEncodingRetainsBoundDisplay() async throws {
         let context = try InsightSheetTestSupport.createIsolatedContext()
         let fixture = try PublicationConsentUIFixture(container: context.container, namedReview: false,

@@ -6,7 +6,8 @@ import Foundation
 /// review; immutable evidence and the separately acknowledged authority do.
 struct ObservationAnalysisReviewTicket: Equatable {
     let resultVersion: Int
-    var supportsPhotoPublicationFormat: Bool { (1...3).contains(resultVersion) }
+    var supportsPhotoPublicationFormat: Bool { Self.supportsPhotoPublication(version: resultVersion) }
+    static func supportsPhotoPublication(version: Int) -> Bool { (1...3).contains(version) }
     let ownerID: UUID
     let observationID: UUID
     let analysisID: UUID

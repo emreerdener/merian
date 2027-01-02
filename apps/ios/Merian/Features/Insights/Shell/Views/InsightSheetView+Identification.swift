@@ -99,7 +99,12 @@ extension InsightSheetView {
                         historyOpeningFailureContent(scanID: scanID, generation: generation)
                     } else if let historyModel {
                         IdentificationHistorySheet(model: historyModel, candidateRendering: dependencies.candidateRendering,
-                            isEmbedded: true, onClose: dismissActiveShellPresentation,
+                            isEmbedded: true, onClose: {
+                                // Back closes this session too. Only an invalidated
+                                // session still on screen may dismiss Identification.
+                                guard identificationHistoryVisible else { return }
+                                dismissActiveShellPresentation()
+                            },
                             onViewReanalysisProgress: reanalysisStatusAction(scanId: scanID, generation: generation).map { action in
                                 { stageIdentificationAction(scanID: scanID, generation: generation, engineGeneration: inferenceEngine.scanPresentationGeneration, action: action) }
                             }, onViewCommunityRequest: (allowsExplorePresentation ? presentedCommunityRequestId : nil).map { requestID in
@@ -112,7 +117,7 @@ extension InsightSheetView {
                 }
             }
             .presentationDetents([.large])
-            .presentationDragIndicator(.hidden)
+            .presentationDragIndicator(.visible)
             .onChange(of: identificationHistoryVisible) { _, visible in
                 if !visible { cancelHistoryOpening(); historyModel?.close(); historyModel = nil; historyOpeningFailed = false }
             }

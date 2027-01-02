@@ -20,30 +20,38 @@ request.
 
 The current card's menu omits Correct/Incorrect because its review controls are
 already inline. Older cards expose those actions in their menu without changing
-the selected identification. `IdentificationHistoryCardMenu` presents an
-anchored action popover so both the Correct label and icon are green, and both
-Incorrect elements are red. It dismisses before handing the exact-version action
-to the existing owner; disabling actions or changing the current card cancels
-pending menu choices. The card menu omits Review alternatives and Review
-decision. Alternatives remain in Identification; eligible review Undo remains
-inside the expanded current card. Pending-review recovery retains its separate
-status action.
+the selected identification. `IdentificationHistoryCardMenu` is the native
+`Menu`: a `ControlGroup` holds Correct and Incorrect with green and red symbols,
+followed by Use identification, Ask the community and Reanalyze species. Correct
+is disabled when the immutable result recorded no primary identification, and
+Ask the community when its format cannot be shared. Exact authority is still
+checked when an action is chosen; an action that turns out to be unavailable
+shows a message. The card menu omits Review alternatives and Review decision.
+Alternatives remain in Identification; eligible review Undo remains inside the
+expanded current card. Pending-review recovery retains its separate status
+action.
 
-Card and sheet ellipsis icons use the adaptive primary foreground color.
-Selection Undo is in the sheet's top-level options menu while its existing
-receipt-bound opportunity is available; it is not a link below the cards.
+Cards share `IdentificationSpeciesRow`, `ConfidenceStatusBadge` and
+`identificationCard()` with the Identification sheet. The toolbar has only the
+navigation Back control. Selection Undo appears there as a button while its
+existing receipt-bound opportunity is available. Pull to refresh reloads the
+page, and a visible Refresh control accompanies a message that needs it or an
+empty page. A standalone presentation adds its own Close.
 
-Card thumbnails use each version’s first immutable photo ID through the existing
-account/deletion-fenced photo resolver. Only visible cards request thumbnails;
-each row is attempted once per page generation. Reads and decoding are
-serialized; the cache retains at most 21 images downsampled to 160 pixels.
-Page/revision changes and dismissal cancel and clear it; successor loads join
-the previous task before reading. Missing media uses a neutral placeholder,
-never the selected scan’s cover or a species reference image. Original-media
-download and individual-version deletion are not implemented by this
-presentation change. Prepared progress and existing community-request links are
-supplied by the same scoped Shell host. Automatic prompts remain paused; no user
-data migration, deployment or device update is included.
+Card thumbnails use each version’s own first immutable picture: a photo, or a
+clip’s first frame. V2 photos use the existing account/deletion-fenced photo
+resolver; V5 and later use `ObservationHistoryMediaLoader` with the exact
+digest-bound artifact. Sound-only, V1 and imported V3 results have no retained
+picture. Only visible cards request thumbnails; each row is attempted once per
+page generation. Reads and decoding are serialized; the cache retains at most 21
+images downsampled to 192 pixels. Page/revision changes and dismissal cancel and
+clear it; successor loads join the previous task before reading. Missing media
+uses a neutral placeholder, never the selected scan’s cover or a species
+reference image. Original-media download and individual-version deletion are not
+implemented by this presentation change. Prepared progress and existing
+community-request links are supplied by the same scoped Shell host. Automatic
+prompts remain paused; no user data migration, deployment or device update is
+included.
 
 ## Identification navigation — November 13 presentation slice
 

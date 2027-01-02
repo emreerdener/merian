@@ -638,3 +638,23 @@ have passing evidence; the final targeted run passed 25 native tests and two UI
 tests with no failures or skips. Retained failures, fixes, exact results and
 unrun surfaces are recorded in `.artifacts/history-cards-redesign-20261113.md`.
 No release or user-data mutation is claimed.
+
+## January 1, 2027 — Identification and History presentation alignment
+
+The first slices were compared with the
+[Figma reference](https://www.figma.com/design/AVATuIm6rP8wxiYAJg1qGa/Merian?node-id=2555-12058).
+This source change removes the large confidence heading, shares one card surface
+and species row, orders confidence before Current, uses sliders for all four
+colored actions, restores the native card menu and leaves only Back in the
+History toolbar. Thumbnails now cover V5 and later results.
+
+Two gaps need backend work and are not closed here:
+
+- Ordinary V8 results record no `primary_identification`, so the server refuses
+  a direct confirmation (`species_review_requires_primary`). The app withholds
+  Confirm for them.
+- Community publication accepts only the older photo evidence format, so Ask the
+  community is disabled for V4 and later results.
+
+Per-version Download media and Delete identification remain on the roadmap above
+and are not shown in the card menu until they work.

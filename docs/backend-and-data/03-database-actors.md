@@ -510,10 +510,14 @@ History reconciliation and review prepare/apply share one synchronous, bounded
 process gate over fresh-context fetch, revision comparison and save. This closes
 the race between independent ModelActors: a context that previously observed an
 older revision must read the latest store before applying another response.
-There is no async suspension under the gate. Higher revisions win, lower ones
-are ignored, identical equal revisions are idempotent, and conflicting equal
-revisions fail. A saved clear retains its revision. Account transitions still
-drain the engine's review write tail before replacing the source account/store.
+There is no async suspension under the gate. The gate is recursive on its own
+thread: a main-thread save notifies `@Query` observers inline, so SwiftUI may
+evaluate an Insight body that reads `permitsLegacyMutation` before the save
+returns. Other threads remain excluded, and a body must only read. Higher
+revisions win, lower ones are ignored, identical equal revisions are idempotent,
+and conflicting equal revisions fail. A saved clear retains its revision.
+Account transitions still drain the engine's review write tail before replacing
+the source account/store.
 
 ### `HistoricalDatabaseActor`
 

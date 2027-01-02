@@ -8,17 +8,19 @@ struct ConfirmedView: View {
     var undoIdentifier = "ConfidenceUndoConfirmation"
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundColor(.green)
                 Text("Match confirmed")
-                    .font(.system(.headline))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundColor(.green)
                 Spacer()
                 if let onReset {
-                    Button("Undo", action: onReset)
-                    .font(.subheadline.weight(.semibold))
+                    Button(action: onReset) {
+                        Text("Undo").padding(12).contentShape(Rectangle()).padding(-12)
+                    }
+                    .font(.caption.weight(.semibold))
                     .foregroundColor(.green)
                     .buttonStyle(.plain)
                     .disabled(!undoEnabled)
@@ -27,18 +29,15 @@ struct ConfirmedView: View {
             }
 
             Text("You verified that the AI identified this subject correctly.")
-                .font(.subheadline)
+                .font(.footnote)
                 .foregroundColor(.secondary)
             if let unavailableReason {
                 Text(unavailableReason).font(.callout).foregroundStyle(.secondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
         .background(Color.green.opacity(0.1))
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(Color.green.opacity(0.2), lineWidth: 0.5)
-        )
     }
 }

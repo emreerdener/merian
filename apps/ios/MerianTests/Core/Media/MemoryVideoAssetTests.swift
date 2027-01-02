@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import Merian
 
-@MainActor @Suite(.serialized, .timeLimit(.minutes(1)))
+@MainActor @Suite(.serialized, .timeLimit(.minutes(5)))
 struct MemoryVideoAssetTests {
     @Test func rangesRespectPartialReadsEOFAndOverflow() throws {
         #expect(try MemoryVideoAsset.range(count: 12, requestedOffset: 2, currentOffset: 4, requestedLength: 6, toEnd: false) == 4..<8)

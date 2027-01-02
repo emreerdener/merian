@@ -14,12 +14,14 @@ struct OverriddenView: View {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundColor(.green)
                 Text("Your identification")
-                    .font(.system(.headline))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundColor(.green)
                 Spacer()
                 if let onUndo {
-                    Button("Undo", action: onUndo)
-                    .font(.subheadline.weight(.semibold))
+                    Button(action: onUndo) {
+                        Text("Undo").padding(12).contentShape(Rectangle()).padding(-12)
+                    }
+                    .font(.caption.weight(.semibold))
                     .foregroundColor(.green)
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(undoIdentifier)
@@ -43,12 +45,9 @@ struct OverriddenView: View {
                 Text(unavailableReason).font(.callout).foregroundStyle(.secondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
         .background(Color.green.opacity(0.1))
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(Color.green.opacity(0.2), lineWidth: 0.5)
-        )
     }
 }

@@ -19,6 +19,8 @@ struct ObservationInitialEvidenceTests {
         #expect(prepared.byteCount <= 5_242_880)
         let result = try decode(snapshot)
         let observation = try ObservationHistoryPage.uuid(snapshot["observation_id"])
+        // A card picture is the small prepared photo, never the full original.
+        #expect(result.coverArtifact == prepared)
         let context = try ObservationCompositionSource(ownerID: evidence.ownerID, observationID: observation, result: result)
         #expect(context.resolutionProtocol == 3)
         #expect(context.isRetainedOriginalImage(source))

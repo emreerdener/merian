@@ -47,7 +47,7 @@ import XCTest
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 10))
         let deck = app.navigationBars["Review alternatives"]
         if deck.exists, deck.buttons["Done"].isHittable { deck.buttons["Done"].tap() }
-        if app.buttons["HistorySheetActions"].exists { UITestAppLauncher.closeHistory(app) }
+        if app.navigationBars["History"].exists { UITestAppLauncher.closeHistory(app) }
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: menu)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
         UITestAppLauncher.openIdentification(app, history: true)

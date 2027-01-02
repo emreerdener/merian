@@ -11,9 +11,9 @@ struct SlideToConfirm: View {
     @State private var isCompleted = false
     @State private var hasPlayedEdgeHaptic = false
 
-    private let thumbSize: CGFloat = 44
-    private let trackHeight: CGFloat = 56
-    private let thumbInset: CGFloat = 6
+    private let thumbSize: CGFloat = 36
+    private let trackHeight: CGFloat = 60
+    private let thumbInset: CGFloat = 12
 
     var body: some View {
         GeometryReader { geometry in
@@ -32,7 +32,7 @@ struct SlideToConfirm: View {
                     .fill(color.opacity(progress * 0.18))
 
                 Text(label)
-                    .font(.headline)
+                    .font(.callout.weight(.semibold))
                     .foregroundColor(color)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -45,10 +45,6 @@ struct SlideToConfirm: View {
         }
         .frame(height: trackHeight)
         .clipShape(Capsule())
-        .overlay(
-            Capsule()
-                .strokeBorder(color.opacity(0.2), lineWidth: 0.5)
-        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityHint("Activate to confirm")
@@ -77,36 +73,27 @@ struct SlideToConfirm: View {
 
     private func thumb(maxOffset: CGFloat, progress: CGFloat) -> some View {
         Circle()
-            .fill(isCompleted ? color : color.opacity(0.9))
+            .fill(color)
             .frame(width: thumbSize, height: thumbSize)
-            .overlay(thumbSymbol(progress: progress))
-            .padding(.leading, thumbInset)
+            .overlay(thumbSymbol)
+            // The inset is part of the handle, so a 36-point circle still
+            // offers a full-height 60-point target.
+            .padding(thumbInset)
+            .contentShape(Rectangle())
             .offset(x: dragOffset)
-            .shadow(
-                color: color.opacity(0.25 + progress * 0.25),
-                radius: 8,
-                x: 0,
-                y: 4
-            )
             .gesture(dragGesture(maxOffset: maxOffset, progress: progress))
             .animation(.interactiveSpring(), value: dragOffset)
     }
 
-    @ViewBuilder
-    private func thumbSymbol(progress: CGFloat) -> some View {
+    @ViewBuilder private var thumbSymbol: some View {
         if isCompleted {
             ProgressView()
                 .tint(.white)
                 .transition(.scale.combined(with: .opacity))
         } else {
-            HStack(spacing: -8) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundColor(.white.opacity(0.5 + progress * 0.5))
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundColor(.white.opacity(0.25 + progress * 0.75))
-            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundColor(.white)
         }
     }
 

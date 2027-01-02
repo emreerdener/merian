@@ -10,6 +10,11 @@ struct IdentificationHistoryRow: Identifiable, Equatable {
     let isImported: Bool
     var confidenceStyle: ConfidenceBadgePresentation.Style = .unknown
     var thumbnailMediaID: UUID?
+    /// Format limits known from the immutable result. They only withhold an
+    /// action that cannot succeed; exact authority is still checked on use.
+    var supportsConfirmation = true
+    var supportsCommunityRequest = true
+    var isMarkedIncorrect: Bool { review == "Marked incorrect" }
 }
 
 struct IdentificationHistoryDetail {
@@ -46,15 +51,21 @@ enum IdentificationHistoryPresentation {
         } else { common = display?.commonName }
         let biological = display?.isBiological ?? (saved?["is_biological_subject"] as? Bool ?? true)
         let title = nonempty(common) ?? nonempty(scientific) ?? (biological ? "Saved identification" : "Non-biological result")
-        let confidence = ConfidenceBadgePresentation.resolve(confidenceScore: display?.confidenceScore,
-            inferenceTier: display?.inferenceTier,
-            provenance: display?.identificationProvenanceData.map(IdentificationResultProvenance.init(storedData:)),
-            hasUserOverride: false, isUserConfirmed: false, analyzingPhrase: nil)
+        let provenance = display?.identificationProvenanceData.map(IdentificationResultProvenance.init(storedData:))
+        let confidence = ConfidenceBadgePresentation.scored(confidenceScore: display?.confidenceScore,
+            inferenceTier: display?.inferenceTier, provenance: provenance)
+            // Without a comparable score, a reviewed version states its decision
+            // as Identification does, never "Needs review" beside its banner.
+            ?? .resolve(confidenceScore: display?.confidenceScore, inferenceTier: display?.inferenceTier,
+                provenance: provenance, hasUserOverride: false, isUserConfirmed: entry.authority?.confirmed == true,
+                analyzingPhrase: nil, review: entry.authority.map { LocalAIIdentificationReview(authority: $0.aiReview) } ?? .init())
         return IdentificationHistoryRow(id: entry.result.analysisID, title: String(title.prefix(200)),
             scientificName: scientific.map { String($0.prefix(200)) }, completedAt: entry.result.completedAt,
             confidence: confidence.isVisible ? confidence.label : nil, review: review(entry.authority, biological: biological),
             isImported: entry.result.version == 3, confidenceStyle: confidence.style,
-            thumbnailMediaID: entry.result.photos.first?.mediaID)
+            thumbnailMediaID: entry.result.coverArtifact?.mediaID ?? entry.result.photos.first?.mediaID,
+            supportsConfirmation: saved?["primary_identification"] is [String: Any],
+            supportsCommunityRequest: ObservationAnalysisReviewTicket.supportsPhotoPublication(version: entry.result.version))
     }
 
     static func detail(_ entry: ObservationHistoryListingService.Entry, context: ObservationHistoryListingService.Context, cached: Bool) throws -> IdentificationHistoryDetail {

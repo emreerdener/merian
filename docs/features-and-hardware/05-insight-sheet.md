@@ -236,22 +236,27 @@ The November 13 native presentation slice renames the confidence destination to
 **Identification**. The confidence badge and the menu's Identification shortcut
 share the Shell presentation. The sheet retains the existing confidence bands,
 model/provenance explanation, alternatives, confirmed/corrected/incorrect
-states, plan information and tips. The confidence heading and explanatory copy
-lead the content stack, above the identification summary card. Its summary uses
-the existing confirmation and incorrect-review sliders and review owners.
-Identification and History use light tinted confidence capsules from the same
-palette as the Insight badge and confidence scale: Strong/Confirmed green,
-Possible/Awaiting review orange, Weak/Unknown gray, Incorrect red, and Analyzing
-blue. The Current capsule is solid black in light mode and white in dark mode,
-with contrasting text. These styles do not change confidence thresholds. The
-confirmed and incorrect-review banners, including eligible Undo actions, are
-embedded inside the Identification summary and current History card. They
-replace the unreviewed sliders while a review is displayed. Incorrect cards
-offer community and reanalysis actions below the banner through the existing
-prepared routes; History resolves those actions against that exact version. Undo
-availability, pending-save messages and named-confirmation prompts retain their
-existing owners. Undo review is distinct from Undo identification change in the
-top-level History menu.
+states, plan information and tips. The identification summary card leads the
+content stack; there is no separate large confidence heading. The explanatory
+copy sits with the confidence scale in the Confidence score card. The summary
+badge shows the exact score in its match color, including while a confirmation
+or rejection banner is displayed; a correction, an unsettled review or an
+unqualified score keeps its status label instead. The summary uses the existing
+confirmation and incorrect-review sliders and review owners. Identification and
+History use light tinted confidence capsules from the same palette as the
+Insight badge and confidence scale: Strong/Confirmed green, Possible/Awaiting
+review orange, Weak/Unknown gray, Incorrect red, and Analyzing blue. History
+puts the confidence capsule first, followed by a neutral gray Current capsule;
+Identification omits Current because it always shows the current result. An
+older rejected card shows a red Incorrect capsule. These styles do not change
+confidence thresholds. The confirmed and incorrect-review banners, including
+eligible Undo actions, are embedded inside the Identification summary and
+current History card. They replace the unreviewed sliders while a review is
+displayed. Incorrect cards offer community and reanalysis sliders below the
+banner through the existing prepared routes; History resolves those actions
+against that exact version. Undo availability, pending-save messages and
+named-confirmation prompts retain their existing owners. Undo review is distinct
+from the temporary Undo identification change button in the History toolbar.
 
 An unreviewed species-level primary result offers confirmation independently of
 confidence or the availability of alternative candidates. Existing eligibility
@@ -262,7 +267,8 @@ continue to use their exact-version review capabilities.
 The overflow contains Identification history, community help (or View community
 request for an existing request), and the existing reanalysis/status actions.
 History is separated from the other actions, using the clipboard symbol;
-community actions use the people symbol. History card menus omit Review
+community actions use the people symbol. Ask the community stays visible but
+disabled when the result format cannot be shared. History card menus omit Review
 alternatives and Review decision. Alternatives remain in Identification, and
 review Undo is in the expanded current card. Older cards retain green Correct
 and red Incorrect actions with filled status icons; current cards omit those
@@ -2577,18 +2583,22 @@ generation.
   version's existing detail/review capability before invoking the existing
   owner. Current review controls use slides and are not duplicated as
   Correct/Incorrect menu actions. Older cards expose those menu actions, which
-  affect only that version. Card actions use an anchored popover with green
-  Correct text/icons and red Incorrect text/icons. Existing name/candidate and
-  community-consent forms remain auxiliary forms, not a full
-  identification-preview destination. Unknown completion dates are omitted
-  rather than replaced by import time.
-- Visible cards request their exact version's first immutable photo through the
-  existing account/deletion-fenced private-photo resolver. Reads and off-main
-  decoding are serialized; the cache retains at most 21 images downsampled to
-  160 pixels. Each row is attempted once per page generation, and page/revision
-  changes or dismissal cancel and clear the cache. Missing media uses neutral
-  placeholders, never another identification's cover or a species reference
-  image. Download and per-version deletion remain separate roadmap work.
+  affect only that version. Card actions use the native menu, with Correct and
+  Incorrect as paired quick actions carrying green and red symbols. Correct is
+  disabled when the result recorded no primary identification to confirm, and
+  Ask the community is disabled when its format cannot be shared; neither
+  silently does nothing. Existing name/candidate and community-consent forms
+  remain auxiliary forms, not a full identification-preview destination. Unknown
+  completion dates are omitted rather than replaced by import time.
+- Visible cards request their exact version's first immutable picture: a photo,
+  or a clip's first frame. Dated photo results use the existing
+  account/deletion-fenced private-photo resolver; later formats use the
+  digest-bound history-media loader. Reads and off-main decoding are serialized;
+  the cache retains at most 21 images downsampled to 192 pixels. Each row is
+  attempted once per page generation, and page/revision changes or dismissal
+  cancel and clear the cache. Missing media uses neutral placeholders, never
+  another identification's cover or a species reference image. Download and
+  per-version deletion remain separate roadmap work.
 - When a prepared assembler explicitly injects the historical reanalysis route,
   a source-qualified preview exposes **Reanalyze from this identification**.
   This preserves the exact historical source even when another result is
@@ -2605,8 +2615,9 @@ generation.
   and the operation outcome are admitted together. Choosing a result does not
   confirm it, clear rejection, publish it or issue Field Trip credit.
 - A successful current receipt exposes **Undo identification change** for 15
-  seconds in History's top-level options menu. Card and sheet ellipsis icons use
-  the adaptive primary foreground color. Undo is another conditional selection,
+  seconds as an Undo button in the History toolbar, which otherwise has only
+  Back. Pull to refresh reloads the page; a Refresh button appears beside a
+  message that needs it or an empty page. Undo is another conditional selection,
   tied to that receipt and its revision. A newer choice or authority revision
   invalidates it. Durable conflicts refresh current state and require a fresh
   preview; they never silently rebase the choice.

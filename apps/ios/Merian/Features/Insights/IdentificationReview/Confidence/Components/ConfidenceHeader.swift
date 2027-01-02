@@ -3,6 +3,7 @@ import SwiftUI
 struct ConfidenceHeader: View {
     let title: String
     var showsExplanation: Bool = true
+    static let explanation = "Naturebook’s confidence score is the AI model’s estimate of how likely the identification is to be correct, based on the available identification evidence."
     
     var body: some View {
         VStack(spacing: 16) {
@@ -12,7 +13,7 @@ struct ConfidenceHeader: View {
                     .foregroundStyle(.primary)
                 
                 if showsExplanation {
-                    Text("Naturebook’s confidence score is the AI model’s estimate of how likely the identification is to be correct, based on the available identification evidence.")
+                    Text(Self.explanation)
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)

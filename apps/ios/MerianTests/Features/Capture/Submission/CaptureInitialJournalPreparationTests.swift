@@ -21,8 +21,8 @@ struct CaptureInitialJournalPreparationTests {
             contentType: "audio/wav", context: .init(origin: .videoAudio, cameraVerticalCenter: nil))
         let plan = try await CaptureScanVideoMediaPreparer.$preparingFixtureVideo.withValue(true) {
             #if targetEnvironment(simulator)
-            #expect(CaptureScanVideoMediaPreparer.framePreparationTimeout == 60)
-            #expect(CaptureScanVideoMediaPreparer.playbackPreparationTimeout == 60)
+            #expect(CaptureScanVideoMediaPreparer.framePreparationTimeout == 240)
+            #expect(CaptureScanVideoMediaPreparer.playbackPreparationTimeout == 240)
             #endif
             return try await session.prepareReview()
         }

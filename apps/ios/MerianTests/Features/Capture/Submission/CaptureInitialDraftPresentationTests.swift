@@ -149,7 +149,10 @@ struct CaptureInitialDraftPresentationTests {
                 context: .init(origin: .videoAudio, cameraVerticalCenter: nil), review: nil)
         ])
         let saved = try #require(session.journal)
-        let presentation = try await session.editingPresentation()
+        // This checks retained bytes, not how quickly a simulator starts its codecs.
+        let presentation = try await CaptureScanVideoMediaPreparer.$preparingFixtureVideo.withValue(true) {
+            try await session.editingPresentation()
+        }
         let video = try #require(presentation.capture.videos.first)
         #expect(video.id == itemID && video.coverImage != nil)
         let audioPath = try #require(video.audioFilePath)

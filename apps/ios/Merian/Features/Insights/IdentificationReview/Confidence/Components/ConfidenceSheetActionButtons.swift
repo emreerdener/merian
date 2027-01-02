@@ -6,9 +6,10 @@ struct IdentificationRecoveryActions: View {
     var reanalysisTitle = "Reanalyze species"
     var onCommunity: (() -> Void)?
     var onReanalysis: (() -> Void)?
+    var feedback = IdentificationReviewFeedbackDependencies()
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 20) {
             if let onCommunity {
                 action(communityTitle, color: .blue, identifier: "IdentificationCommunityAction", perform: onCommunity)
             }
@@ -19,18 +20,10 @@ struct IdentificationRecoveryActions: View {
     }
 
     private func action(_ title: String, color: Color, identifier: String, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            HStack(spacing: 12) {
-                Image(systemName: "chevron.right").font(.headline)
-                    .foregroundStyle(.white).frame(width: 40, height: 40)
-                    .background(color, in: Circle())
-                Text(title).font(.headline).frame(maxWidth: .infinity)
-                Color.clear.frame(width: 40, height: 40).accessibilityHidden(true)
-            }
-            .foregroundStyle(color).padding(8)
-            .background(color.opacity(0.1), in: Capsule())
-        }
-        .buttonStyle(.plain).accessibilityIdentifier(identifier)
+        // Same control as Confirm and Mark as incorrect: identical-looking
+        // rows must not mix sliding with tapping.
+        SlideToConfirm(label: title, onConfirm: { perform() }, feedback: feedback, color: color)
+            .accessibilityIdentifier(identifier)
     }
 }
 
@@ -47,6 +40,7 @@ struct IdentificationReviewBanner: View {
     let reanalysisTitle: String
     var onCommunity: (() -> Void)?
     var onReanalysis: (() -> Void)?
+    var feedback = IdentificationReviewFeedbackDependencies()
 
     var body: some View {
         if let review, review.isUnresolved || review.needsAttention {
@@ -56,7 +50,7 @@ struct IdentificationReviewBanner: View {
                     ? unavailableReason ?? IdentificationReviewNotice.unavailableReason(review) : nil)
             if review.state == .aiRejected && !review.needsAttention {
                 IdentificationRecoveryActions(communityTitle: communityTitle, reanalysisTitle: reanalysisTitle,
-                    onCommunity: onCommunity, onReanalysis: onReanalysis)
+                    onCommunity: onCommunity, onReanalysis: onReanalysis, feedback: feedback)
             }
         } else if isConfirmed {
             ConfirmedView(onReset: onResetConfirmation, unavailableReason: confirmationUndoReason)

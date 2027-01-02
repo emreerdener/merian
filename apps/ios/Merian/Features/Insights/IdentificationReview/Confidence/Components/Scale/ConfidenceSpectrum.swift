@@ -4,6 +4,7 @@ struct ConfidenceSpectrum: View {
     let inferenceTier: String?
 
     var provenance: IdentificationResultProvenance?
+    var explanation: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -13,7 +14,8 @@ struct ConfidenceSpectrum: View {
                 let strongPct = Int(bands.strong * 100)
                 let possiblePct = Int(bands.possible * 100)
                 let isOpenAIPhoto = provenance?.supportsOpenAIPhotoDisplayBands == true
-                ModelInfoSection(inferenceTier: inferenceTier, provenance: provenance)
+                ModelInfoSection(inferenceTier: inferenceTier, provenance: provenance,
+                    explanation: isOpenAIPhoto ? nil : explanation)
                     .padding(.bottom, 24)
 
                 SpectrumNode(
@@ -55,7 +57,7 @@ struct ConfidenceSpectrum: View {
                 .padding(.top, 32)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
+        .identificationCard()
         .padding(.horizontal, 16)
     }
 }

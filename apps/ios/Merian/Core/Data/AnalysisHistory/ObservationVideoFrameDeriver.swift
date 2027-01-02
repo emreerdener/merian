@@ -84,10 +84,10 @@ actor ObservationVideoFrameDeriver {
         defer { if !complete { try? FileManager.default.removeItem(at: owned) } }
         let decoder = ObservationVideoFrameDecoder(asset: asset)
         let timeout = Task {
-            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            do { try await Task.sleep(for: ObservationVideoStepLimit.duration) } catch { return }
             await decoder.cancel()
         }
-        let deadline = ContinuousClock.now + .seconds(30)
+        let deadline = ContinuousClock.now + ObservationVideoStepLimit.duration
         do {
             let result = try await withTaskCancellationHandler {
                 var frames: [ObservationVideoProvenance.Frame] = []

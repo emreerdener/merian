@@ -61,6 +61,7 @@ struct PreparedHistoryReanalysisComposition {
          compositionStart: CaptureReanalysisAccess.CompositionStart? = nil,
          compositionContinuation: ReanalysisStatusAccess.CompositionContinuation? = nil,
          retainedPhotoOwner: (@MainActor () async throws -> SharedMediaNativeOriginalOwner)? = nil,
+         historyMedia: ObservationHistoryMediaLoader? = nil,
          documents: @escaping @MainActor () throws -> URL = {
              try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
          },
@@ -70,7 +71,7 @@ struct PreparedHistoryReanalysisComposition {
         self.audioHostOwner = audio != nil || audioSource != nil || freshVideo != nil ? (audioHostOwner ?? CaptureAudioReanalysisHostOwner()) : nil
         let photos = ObservationHistoryPhotoLoader(account: cloud, resolve: cloud.resolvePhoto, download: downloadPhoto)
         let session: (String, ModelContainer) throws -> IdentificationHistorySession = { id, container in
-            try IdentificationHistorySession(observation: id, container: container, cloud: cloud, photos: photos,
+            try IdentificationHistorySession(observation: id, container: container, cloud: cloud, photos: photos, media: historyMedia,
                 reviewWake: reviewWake, reviewGeneration: reviewGeneration, publication: publication, confirmationUndo: confirmationUndo, rejectionUndo: rejectionUndo, currentGeneration: generation, sessionIsCurrent: { currentOwner() == $0.userID && sessionIsCurrent($0) && containerIsCurrent(container) })
         }
         var history = IdentificationHistoryAccess.prepared(cloud: cloud, session: session)
@@ -201,6 +202,7 @@ struct PreparedHistoryReanalysisComposition {
                 freshVideo: freshVideoConfiguration(in: dependencies, cloud: cloud, client: MerianNetworkClient.shared),
                 compositionStart: compositionConfiguration(in: dependencies, cloud: cloud, client: MerianNetworkClient.shared),
                 compositionContinuation: compositionContinuation(in: dependencies, cloud: cloud, client: MerianNetworkClient.shared),
-                retainedPhotoOwner: { try await dependencies.nativeMediaLifecycle.nativeMediaOwnerForFeature() })
+                retainedPhotoOwner: { try await dependencies.nativeMediaLifecycle.nativeMediaOwnerForFeature() },
+                historyMedia: ObservationHistoryMediaLoader(account: cloud))
     }
 }

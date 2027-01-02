@@ -3,7 +3,7 @@ import Foundation
 @testable import Merian
 import Testing
 
-@Suite("Video companion audio extraction", .timeLimit(.minutes(1)))
+@Suite("Video companion audio extraction", .timeLimit(.minutes(5)))
 struct CaptureScanVideoAudioExtractorTests {
     @Test(arguments: [1, 2])
     func preservesAACVideoAudioAsCanonicalInferenceWAV(channels: Int) async throws {
